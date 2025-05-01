@@ -10,7 +10,6 @@
 		for (let i = 0; i < 20 + randomNumber; i++) {
 			randomString += String.fromCharCode(33 + Math.floor(Math.random() * 94));
 		}
-
 		return randomString;
 	}
 	window.onload = () => {
@@ -25,7 +24,7 @@
 			return (document.getElementById('login').style.display = 'block');
 		}
 
-		if(localStorage.getItem('oauth-state') !== atob(decodeURIComponent(state))){
+		if (localStorage.getItem('oauth-state') !== atob(decodeURIComponent(state))) {
 			return console.log('You may have been clickjacked!');
 		}
 

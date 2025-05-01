@@ -11,7 +11,13 @@ client.once('ready', async () => {
 
   const embed = new EmbedBuilder()
     .setTitle("🌿 BetterAlt Premium Supplements")
-    .setDescription("### 🧠 Original Pure Shilajit\nNatural supplement to enhance energy, mental clarity, and overall wellness.\n\n💎 **Premium Quality** • 🌿 **100% Natural** • ✨ **Lab Tested**\n\n📊 **Affiliate Commission:** `25%`")
+    .setDescription([
+      "🧠 **Original Pure Shilajit** — Energy, focus, and wellness boost.",
+      "💎 *Premium Quality*   •  🌿 *100% Natural*   •  ✨ *Lab Tested*",
+      "",
+      "📊 **Affiliate Commission:** `25%`",
+    ].join('\n'))
+    .setThumbnail("https://p19-oec-ttp.tiktokcdn-us.com/tos-useast5-i-omjb5zjo8w-tx/003a084215e44d44a0e0e7b4dd11c9a0~tplv-omjb5zjo8w-resize-jpeg:300:300.jpeg")
     .setImage("https://p19-oec-ttp.tiktokcdn-us.com/tos-useast5-i-omjb5zjo8w-tx/003a084215e44d44a0e0e7b4dd11c9a0~tplv-omjb5zjo8w-resize-jpeg:300:300.jpeg")
     .setColor(0x00b4db)
     .addFields(
@@ -33,7 +39,9 @@ client.once('ready', async () => {
       .setURL("https://vt.tiktok.com/ZTjwnbND/")
   );
 
-  await channel.send({ embeds: [embed], components: [buttons] });
+  await channel.send({
+    embeds: [embed], components: [buttons]
+  });
 
   console.log('Embed posted!');
 });
