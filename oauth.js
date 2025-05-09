@@ -1,6 +1,12 @@
 const { request } = require('undici');
 const express = require('express');
-const { clientId, clientSecret, port } = require('./config.json');
+require('dotenv').config();
+
+// Get environment variables
+const clientId = process.env.CLIENT_ID;
+const clientSecret = process.env.CLIENT_SECRET;
+const port = process.env.PORT || 53134;
+
 const app = express();
 
 app.get('/', async ({ query }, response) => {

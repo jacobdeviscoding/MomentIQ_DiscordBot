@@ -19,15 +19,16 @@ client.once('ready', async () => {
         )
         .setFooter({ text: "BetterAlt • Premium Health Supplements" });
 
+    const port = process.env.PORT || 53134;
     const buttons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setLabel("📦 Get Free Sample")
             .setStyle(ButtonStyle.Link)
-            .setURL("http://localhost:53134/?source=sample"),
+            .setURL(`http://localhost:${port}/?source=sample`),
         new ButtonBuilder()
             .setLabel("🛍️ Shop Now")
             .setStyle(ButtonStyle.Link)
-            .setURL("http://localhost:53134/?source=shop")
+            .setURL(`http://localhost:${port}/?source=shop`)
     );
     await channel.send({ embeds: [embed], components: [buttons] });
 
