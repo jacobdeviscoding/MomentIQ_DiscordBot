@@ -1,0 +1,6 @@
+-r base.txt
+# binary version not recommended for production.Just for local development.
+# psycopg2-binary==2.9.9
+# black==25.1.0
+# isort==6.0.0
+django_celery_beat==2.8.0
