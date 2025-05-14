@@ -1,14 +1,9 @@
 import time
 import requests
 from django.conf import settings
-from core.utils.tiktok import generate_signature
+from core.services.tiktok_creator import CreatorAuthService
 from rest_framework.exceptions import ValidationError, AuthenticationFailed
-from rest_framework.status import (
-    HTTP_401_UNAUTHORIZED,
-    HTTP_500_INTERNAL_SERVER_ERROR,
-    HTTP_400_BAD_REQUEST,
-    HTTP_408_REQUEST_TIMEOUT,
-)
+from tiktok.mixins.tiktok import TikTokAuthMixin
 
 
 class TikTokCreatorAPI:
@@ -16,6 +11,7 @@ class TikTokCreatorAPI:
     AUTH_URL = settings.AUTH_URL
     TOKEN_URL = settings.TOKEN_URL
     APP_SECRET = settings.APP_SECRET
+    APP_KEY = settings.APP_KEY
     TIKTOK_REFRESH_URL = settings.TIKTOK_REFRESH_URL
 
     def refresh_access_token(self, refresh_token):
@@ -38,84 +34,26 @@ class TikTokCreatorAPI:
         response = requests.get(self.TOKEN_URL, params=params)
         return response.json()
 
-    def get_authorized_shops(self, access_token):
-        """
-        Make a GET request to the TikTok API to retrieve authorized shops.
-        Raises exceptions for different error cases.
-        """
-        base_url = "https://open-api.tiktokglobalshop.com/authorization/202309/shops"
-        headers = {
-            "Content-Type": "application/json",
-            "x-tts-access-token": access_token,
+
+
+class ProductsAPI(TikTokAuthMixin):
+    def showcase_product(self, data: dict[str:any]):
+        showcase_products_url = (
+            f"{self.BASE_URL}affiliate_creator/202405/showcases/products/add"
+        )
+        self.user = data.get("discord_id")
+        payload = {
+            "add_type": data.get("add_type"),
+            "product_ids": data.get("product_ids"),
+            "product_link": data.get("product_link"),
         }
-        timestamp = int(time.time())
-
-        query_params = (
-            f"access_token={access_token}"
-            f"&app_key={self.APP_KEY}"
-            f"&timestamp={timestamp}"
+        signed_url = self.get_signed_url(showcase_products_url, payload)
+        resp = self._make_request(
+            method="post",
+            url=signed_url,
+            headers=self.base_headers,
+            timeout=30,
         )
 
-        unsigned_url = f"{base_url}?{query_params}"
-        signature = generate_signature(
-            url=unsigned_url, body=None, app_secret=self.APP_SECRET
-        )
-        signed_url = f"{unsigned_url}&sign={signature}"
-
-        try:
-            response = requests.get(signed_url, headers=headers)
-            response.raise_for_status()
-            data = response.json()
-            if "error" in data:
-                raise ValidationError(
-                    f"TikTok API error: {data.get('error_description', 'Unknown error')}"
-                )
-
-            if not data.get("data") or not data["data"].get("shops"):
-                raise ValidationError("No authorized shops found in the response")
-
-            return data
-
-        except Exception as e:
-            raise ValidationError(f"Unexpected error: {str(e)}")
-
-    def fetch_data(self, url, method="GET", headers=None, data=None):
-        """
-        Fetch data from the TikTok API using the provided method and headers.
-        Raises DRF exceptions based on the failure type.
-        """
-        try:
-            if method == "GET":
-                response = requests.get(url, headers=headers)
-            elif method == "POST":
-                response = requests.post(url, data=data, headers=headers)
-            else:
-                raise ValueError("Unsupported HTTP method provided")
-
-            response.raise_for_status()
-            return response.json()
-        # TODO: will optimize the exceptions
-        except requests.exceptions.Timeout:
-            raise ValidationError(
-                "Request to TikTok API timed out.", code=HTTP_408_REQUEST_TIMEOUT
-            )
-        except requests.exceptions.RequestException as e:
-            if e.response is not None and e.response.status_code == 401:
-                raise AuthenticationFailed(e.response.text, code=HTTP_401_UNAUTHORIZED)
-            else:
-                raise ValidationError(
-                    f"API request failed: {str(e)}", code=HTTP_400_BAD_REQUEST
-                )
-
-        except ValueError as e:
-            raise ValidationError(
-                f"Invalid method or error in request: {str(e)}",
-                code=HTTP_400_BAD_REQUEST,
-            )
-
-        except Exception as e:
-            raise ValidationError(
-                f"An unexpected error occurred: {str(e)}",
-                code=HTTP_500_INTERNAL_SERVER_ERROR,
-            )
-
+        result = resp.json()
+        return result
