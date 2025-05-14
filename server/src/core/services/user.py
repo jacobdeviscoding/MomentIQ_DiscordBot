@@ -1,3 +1,4 @@
+from django.db import transaction
 from core.models import User
 from core.logger import logger
 
@@ -5,21 +6,30 @@ from core.logger import logger
 class UserService:
 
     @staticmethod
-    def get_user(discord_id: str) -> User:
+    def get_create_user(discord_id: str) -> User:
         """
-        Retrieve a user by their Discord ID.
+        Register a new user with just their Discord ID.
 
         Args:
-            discord_id (str): The Discord ID of the user to retrieve.
+            discord_id (str): The Discord ID of the user to register
 
         Returns:
-            User: The user with the specified Discord ID.
-
-        Raises:
-            User.DoesNotExist: If no user with the given Discord ID exists.
+            tuple: (user, created) where user is the User instance and
+                created is a boolean indicating if a new user was created
         """
         try:
-            return User.objects.get(discord_id=discord_id)
+            with transaction.atomic():
+                user, created = User.objects.get_or_create(
+                    discord_id=discord_id,
+                    defaults={
+                        "is_active": True,
+                    },
+                )
+
+                if created:
+                    user.set_password(User.objects.make_random_password())
+                    user.save()
+                return user, created
         except User.DoesNotExist:
             logger.error(f"User with Discord ID {discord_id} not found")
             raise

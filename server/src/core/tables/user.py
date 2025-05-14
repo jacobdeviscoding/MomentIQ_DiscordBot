@@ -1,12 +1,12 @@
 import uuid
-from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
+from django.contrib.auth.models import AbstractBaseUser, CustomPermissionsMixin
 from django.db import models
 
 from ..managers import UserManager
 from ..mixins import CreatedAndUpdatedAtMixin
 
 
-class User(AbstractBaseUser, PermissionsMixin, CreatedAndUpdatedAtMixin):
+class User(AbstractBaseUser, CustomPermissionsMixin, CreatedAndUpdatedAtMixin):
     """Custom User models that use email instead of username for login"""
 
     first_name = models.CharField(max_length=300, null=True, blank=True)
@@ -17,7 +17,6 @@ class User(AbstractBaseUser, PermissionsMixin, CreatedAndUpdatedAtMixin):
     )
     is_staff = models.BooleanField(default=False)
     is_superuser = models.BooleanField(default=False)
-    
 
     USERNAME_FIELD = "discord_id"
 

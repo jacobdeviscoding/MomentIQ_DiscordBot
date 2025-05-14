@@ -1,0 +1,28 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Discord Bot",
+            "type": "debugpy",
+            "request": "launch",
+            "args": [
+                "runserver"
+            ],
+            "django": true,
+            "autoStartBrowser": false,
+            "program": "${workspaceFolder}/server/src/manage.py"
+        },
+        {
+            "name": "Playground",
+            "type": "debugpy",
+            "request": "launch",
+            "args": [
+                "runscript",
+                "playground"
+            ],
+            "django": true,
+            "autoStartBrowser": false,
+            "program": "${workspaceFolder}/server/src/manage.py"
+        }
+    ]
+}

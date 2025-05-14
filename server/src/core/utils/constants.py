@@ -1,0 +1,1 @@
+DJANGO_DEFAULT_DATE_FORMAT = "%Y-%m-%d"

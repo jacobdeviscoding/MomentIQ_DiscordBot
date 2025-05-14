@@ -1,11 +1,11 @@
 import hashlib
 import hmac
 import time
+from core.logger import logger
+import requests
 from urllib.parse import parse_qs, urlencode, urlparse
-
 from django.conf import settings
-
-from core.services.auth import TikTokAuthService
+from core.services.tiktok_creator import CreatorAuthService
 
 
 class TikTokAuthMixin:
@@ -17,36 +17,35 @@ class TikTokAuthMixin:
     """
 
     @property
-    def shop_auth_info(self):
+    def creator_auth_info(self):
         """Lazily fetch TikTok shop authorization info."""
-        if not hasattr(self, "_shop_auth_info"):
-            auth_info = TikTokAuthService().get_shop_auth_info(self.user)  # type: ignore
+        if not hasattr(self, "_creator_auth_info"):
+            auth_info = CreatorAuthService().get_creator_auth_info(self.user)  # type: ignore
             if not auth_info:
                 raise ValueError(
                     f"No shop authorization information found for user {self.user.id}"  # type: ignore
                 )
-            self._shop_auth_info = auth_info
-        return self._shop_auth_info
+            self._creator_auth_info = auth_info
+        return self._creator_auth_info
 
     @property
     def base_headers(self):
         """Return headers required for TikTok API requests."""
         return {
-            "x-tts-access-token": self.shop_auth_info.access_token,
+            "x-tts-access-token": self.creator_auth_info.access_token,
+            "Content-Type": "application/json",
         }
 
     def _get_base_params(self):
         """Return parameters required for TikTok API requests."""
         return {
-            "access_token": self.shop_auth_info.access_token,
+            "access_token": self.creator_auth_info.access_token,
             "app_key": settings.APP_KEY,
-            "shop_cipher": self.shop_auth_info.shop_cipher,
-            "shop_id": self.shop_auth_info.shop_id,
             "timestamp": self._generate_timestamp(),
         }
 
     def get_signed_url(
-        self, base_url, body=None, additional_params=None, include_shop_cipher=True
+        self, base_url, body=None, additional_params=None,
     ):
         """
         Generate a signed TikTok API URL.
@@ -58,8 +57,6 @@ class TikTokAuthMixin:
         :return: Fully signed request URL.
         """
         params = self._get_base_params()
-        if not include_shop_cipher:
-            params.pop("shop_cipher", None)
 
         query_string = self._build_query_params(params, additional_params)
         unsigned_url = f"{base_url}?{query_string}"
@@ -115,3 +112,25 @@ class TikTokAuthMixin:
             app_secret.encode("utf-8"), signature_string.encode("utf-8"), hashlib.sha256
         )
         return hmac_obj.hexdigest()
+
+    def _make_request(self, method, url, headers, data=None, timeout=30):
+        """Make HTTP request with retry logic for all exceptions."""
+        try:
+            logger.info(f"Making {method} request to {url}")
+
+            if method.lower() == "get":
+                response = requests.get(url=url, headers=headers, timeout=timeout)
+            elif method.lower() == "post":
+                response = requests.post(
+                    url=url, headers=headers, data=data, timeout=timeout
+                )
+            else:
+                raise ValueError(f"Unsupported HTTP method: {method}")
+
+            return response
+        except Exception as e:
+            error_type = type(e).__name__
+            error_msg = str(e)
+            logger.error(f"Request failed with {error_type}: {error_msg}")
+            time.sleep(1)
+            raise

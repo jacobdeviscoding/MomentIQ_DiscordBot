@@ -3,10 +3,6 @@ from core.mixins import CreatedAndUpdatedAtMixin
 from core.models import User
 
 
-class TTCreatorAuth(CreatedAndUpdatedAtMixin):
-    auth_code = models.CharField(max_length=255)
-
-
 class TTCreator(CreatedAndUpdatedAtMixin):
     class Region(models.TextChoices):
         US = "us"

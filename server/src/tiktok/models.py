@@ -1,6 +1,5 @@
-from django.db import models
-from .tables.creator import TTCreator, TTCreatorAuth
+from .tables.creator import TTCreator
 
 __all__ = [
-    "TTCreator", "TTCreatorAuth"
+    "TTCreator",
 ]
