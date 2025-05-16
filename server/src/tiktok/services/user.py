@@ -25,7 +25,6 @@ class UserService:
                         "is_active": True,
                     },
                 )
-
                 if created:
                     user.set_password(User.objects.make_random_password())
                     user.save()
@@ -38,3 +37,19 @@ class UserService:
                 f"Error retrieving user with Discord ID {discord_id}: {str(e)}"
             )
             raise
+
+    def check_if_user_exists(self, discord_id):
+        """
+        Check if a user with the given Discord ID exists in the database.
+
+        Args:
+            discord_id (str): The Discord ID of the user to check.
+
+        Returns:
+            bool: True if the user exists, False otherwise.
+        """
+        try:
+            user = User.objects.get(discord_id=discord_id)
+            return True
+        except User.DoesNotExist:
+            return False

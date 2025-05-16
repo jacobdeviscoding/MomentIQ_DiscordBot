@@ -5,7 +5,7 @@ from core.logger import logger
 import requests
 from urllib.parse import parse_qs, urlencode, urlparse
 from django.conf import settings
-from core.services.tiktok_creator import CreatorAuthService
+from tiktok.services.tiktok_creator import CreatorAuthService
 
 
 class TikTokAuthMixin:

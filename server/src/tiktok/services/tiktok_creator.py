@@ -1,5 +1,6 @@
 from typing import Optional, Tuple
 import requests
+from django.db import transaction
 from tiktok.models import TTCreator
 from core.logger import logger
 from core.utils.date_utils import (
@@ -11,7 +12,7 @@ from django.conf import settings
 
 
 class CreatorAuthService:
-
+    @transaction.atomic
     def update_or_create_auth_info(self, token_response, user):
         """
         Update or create TTCreator authentication information based on token response.
@@ -31,35 +32,26 @@ class CreatorAuthService:
         data = token_response.get("data")
         logger.info("Token response data fetched")
 
-        # Extract token data
         access_token = data.get("access_token")
         refresh_token = data.get("refresh_token")
         access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
         refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
 
-        try:
-            creator = TTCreator.objects.get(discord_id=user)
-
-            creator.access_token = access_token
-            creator.refresh_token = refresh_token
-            creator.access_expiry_time = access_expiry
-            creator.refresh_expiry_time = refresh_expiry
-            creator.save()
-
-            logger.info(f"Updated auth tokens for creator {creator}")
-            return creator
-
-        except TTCreator.DoesNotExist:
-            creator = TTCreator.objects.create(
-                discord_id=user,
-                access_token=access_token,
-                refresh_token=refresh_token,
-                access_expiry_time=access_expiry,
-                refresh_expiry_time=refresh_expiry,
-            )
-
+        # Use update_or_create to atomically update or create the record
+        creator, created = TTCreator.objects.update_or_create(
+            discord_id=user,
+            defaults={
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "access_expiry_time": access_expiry,
+                "refresh_expiry_time": refresh_expiry,
+            },
+        )
+        if created:
             logger.info(f"Created new creator with auth tokens: {creator}")
-            return creator
+        else:
+            logger.info(f"Updated auth tokens for creator {creator}")
+        return creator
 
     def get_creator_auth_info(self, user):
         """
@@ -107,3 +99,6 @@ class CreatorAuthService:
         }
         response = requests.get(self.TIKTOK_REFRESH_URL, params=params)
         return response.json()
+
+
+

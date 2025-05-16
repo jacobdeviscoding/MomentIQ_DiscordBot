@@ -71,3 +71,26 @@ class CreatorAPI(TikTokAuthMixin):
 
         except RequestException as e:
             raise RequestException(f"Failed to showcase product: {str(e)}")
+
+    def get_creator_stats(self, discord_id):
+        try:
+            seller_search_creator_on_marketplace = (
+                f"{self.BASE_URL}/affiliate_seller/202505/marketplace_creators/search"
+            )
+
+            self.user = discord_id
+            payload = {
+                "keyword": self.creator_auth_info.username,
+                "page_size": 1,
+            }
+            # additional_params = settings.SHOP_CIPHER  #TODO: include shop ciher
+            signed_url = self.get_signed_url(seller_search_creator_on_marketplace, payload) 
+            resp = self.get_signed_url(
+                signed_url, payload, # TODO: Add additional params
+            )
+            resp.raise_for_status()
+            result = resp.json()
+            return result
+        except Exception as e:
+            raise RequestException(f"Failed to search creator stats: {str(e)}")
+

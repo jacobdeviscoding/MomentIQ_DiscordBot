@@ -1,11 +1,11 @@
 from core.responses import ResponseMixin
 from integration.tiktok import TikTokCreatorAPI
-from rest_framework.exceptions import ValidationError
 from rest_framework import status
-from core.services.tiktok_creator import CreatorAuthService
-from core.services.user import UserService
+from tiktok.services.tiktok_creator import CreatorAuthService
+from src.tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
+from tiktok.commons import prepare_creator_auth_link
 
 
 class TiktokAuthHandler(ResponseMixin):
@@ -28,3 +28,12 @@ class TiktokAuthHandler(ResponseMixin):
         except Exception as e:
             logger.error(e)
             raise
+
+    def tiktok_auth_verify(self, request):
+        discord_id = request.query_params.get("discord_id")
+        if not UserService().check_if_user_exists(discord_id):
+            return self.success_response(
+                data=prepare_creator_auth_link(discord_id),
+                message="Please Auth the creator with TikTok App first.",
+            )
+        return self.success_response(message="User is already authenticated.")
