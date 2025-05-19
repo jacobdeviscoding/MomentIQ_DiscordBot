@@ -84,13 +84,15 @@ class CreatorAPI(TikTokAuthMixin):
                 "page_size": 1,
             }
             # additional_params = settings.SHOP_CIPHER  #TODO: include shop ciher
-            signed_url = self.get_signed_url(seller_search_creator_on_marketplace, payload) 
+            signed_url = self.get_signed_url(
+                seller_search_creator_on_marketplace, payload
+            )
             resp = self.get_signed_url(
-                signed_url, payload, # TODO: Add additional params
+                signed_url,
+                payload,  # TODO: Add additional params
             )
             resp.raise_for_status()
             result = resp.json()
             return result
         except Exception as e:
             raise RequestException(f"Failed to search creator stats: {str(e)}")
-

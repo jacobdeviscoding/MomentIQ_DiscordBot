@@ -28,7 +28,7 @@ class UserService:
                 if created:
                     user.set_password(User.objects.make_random_password())
                     user.save()
-                return user, created
+                return user
         except User.DoesNotExist:
             logger.error(f"User with Discord ID {discord_id} not found")
             raise

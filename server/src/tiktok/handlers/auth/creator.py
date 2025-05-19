@@ -1,11 +1,13 @@
+from django.http import HttpResponse
+from rest_framework.exceptions import ValidationError
 from core.responses import ResponseMixin
 from integration.tiktok import TikTokCreatorAPI
 from rest_framework import status
 from tiktok.services.tiktok_creator import CreatorAuthService
-from src.tiktok.services.user import UserService
+from tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
-from tiktok.commons import prepare_creator_auth_link
+from tiktok.commons import prepare_creator_auth_link, get_success_html, get_failure_html
 
 
 class TiktokAuthHandler(ResponseMixin):
@@ -25,9 +27,16 @@ class TiktokAuthHandler(ResponseMixin):
             user = UserService().get_create_user(state)
             response = self.creator_api.exchange_code_for_token(code)
             CreatorAuthService().update_or_create_auth_info(response, user)
-        except Exception as e:
-            logger.error(e)
-            raise
+            html_content = get_success_html()
+        except ValidationError as err:
+            print("Validation error: {}".format(err))
+            error_msg = "This shop  is already associated with another user"
+            html_content = get_failure_html(error_msg)
+        except Exception as err:
+            print("Exception: {}".format(err))
+            error_msg = "An error occurred"
+            html_content = get_failure_html(error_msg)
+        return HttpResponse(html_content, content_type="text/html")
 
     def tiktok_auth_verify(self, request):
         discord_id = request.query_params.get("discord_id")
