@@ -153,7 +153,7 @@ client.on(Events.InteractionCreate, async interaction => {
       // Show the confirmation message
       await interaction.reply({
         content: url 
-          ? `Are you sure you want to get the link for ${baseCustomId}?` 
+          ? `Are you sure you want to add to your showcase and request sample?` 
           : `Are you sure you want to proceed with ${baseCustomId}?`,
         components: [confirmRow],
         ephemeral: true
