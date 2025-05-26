@@ -1,4 +1,5 @@
 from typing import Any, Dict, Optional
+import json
 import requests
 from django.conf import settings
 from tiktok.mixins.tiktok import TikTokAuthMixin
@@ -27,6 +28,8 @@ class TikTokCreatorAPI:
 class CreatorAPI(TikTokAuthMixin):
     """API client for TikTok Products operations."""
 
+    BASE_URL = settings.API_BASE_URL
+
     def add_product_to_showcase(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """
         Add products to a TikTok showcase.
@@ -53,8 +56,8 @@ class CreatorAPI(TikTokAuthMixin):
         payload = {
             "add_type": data.get("add_type"),
             "product_ids": data.get("product_ids"),
-            "product_link": data.get("product_link"),
         }
+        payload = json.dumps(payload, separators=(",", ":"))
 
         try:
             signed_url = self.get_signed_url(showcase_products_url, payload)
@@ -63,6 +66,7 @@ class CreatorAPI(TikTokAuthMixin):
                 url=signed_url,
                 headers=self.base_headers,
                 timeout=30,
+                data=payload,
             )
 
             resp.raise_for_status()

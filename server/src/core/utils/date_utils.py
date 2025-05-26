@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 import pytz
+from django.utils import timezone
 from dateutil.relativedelta import relativedelta
 from django.conf import settings
 from django.utils.timezone import make_aware, now
@@ -11,12 +12,12 @@ from .constants import DJANGO_DEFAULT_DATE_FORMAT
 
 def get_current_time():
     """
-    The function `get_current_date` returns the current date in the timezone specified by the current
+    Returns the current time in the timezone specified by the current
     timezone setting.
-    :return: The function `get_current_date()` returns the current date in the timezone specified by
-    `timezone.get_current_timezone()`.
+    :return: The current time in the timezone specified by
+    timezone.get_current_timezone().
     """
-    return timezone.localtime(timezone.now(), timezone=timezone.get_current_timezone())
+    return timezone.localtime(timezone.now())
 
 
 def get_local_datetime(timezone: str | None = None) -> datetime:

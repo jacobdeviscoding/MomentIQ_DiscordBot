@@ -9,6 +9,7 @@ from core.utils.date_utils import (
     unix_to_datetime,
 )
 from django.conf import settings
+from core.models import User
 
 
 class CreatorAuthService:
@@ -58,13 +59,17 @@ class CreatorAuthService:
         Fetch the shop authorization information for the given user from the database.
         """
         try:
-            creator_info = TTCreator.objects.get(discord_id__discord_id=user)
-            after_2_days = get_date_days_from_now(2)
-            if creator_info.access_expiry_time < after_2_days:
-                return self._refresh_access_token_if_needed(creator_info)
-
+            user = User.objects.get(discord_id=user)
+            creator_info = user.tiktok_creator
+        except User.DoesNotExist:
+            raise ValueError("User with this discord_id does not exist")
         except TTCreator.DoesNotExist:
-            return None
+            raise ValueError("User exists but has no associated TTCreator")
+        after_2_days = get_date_days_from_now(2)
+        if creator_info.access_expiry_time < after_2_days:
+            return self._refresh_access_token_if_needed(creator_info)
+        return creator_info
+
 
     def _refresh_access_token_if_needed(self, user_credentials):
 

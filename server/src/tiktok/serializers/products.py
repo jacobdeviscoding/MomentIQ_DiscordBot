@@ -5,7 +5,6 @@ from rest_framework import serializers
 class ShowCaseProductAddSerializer(serializers.Serializer):
     ADD_TYPE_CHOICES = (
         ('PRODUCT_ID', 'PRODUCT_ID'),
-        ('PRODUCT_LINK', 'PRODUCT_LINK'),
     )
     
     add_type = serializers.ChoiceField(
@@ -21,10 +20,6 @@ class ShowCaseProductAddSerializer(serializers.Serializer):
         help_text="A list of product identifiers. Required when add_type is PRODUCT_ID. Max 20 items."
     )
     
-    product_link = serializers.CharField(
-        required=False,
-        help_text="A product URL. Required when add_type is PRODUCT_LINK."
-    )
     discord_id = serializers.CharField(
         max_length=255,
         help_text="User discord_id."
@@ -41,16 +36,6 @@ class ShowCaseProductAddSerializer(serializers.Serializer):
             if 'product_link' in data:
                 raise serializers.ValidationError({
                     "product_link": "This field should not be provided when add_type is PRODUCT_ID."
-                })
-        
-        elif add_type == 'PRODUCT_LINK':
-            if not data.get('product_link'):
-                raise serializers.ValidationError({
-                    "product_link": "This field is required when add_type is PRODUCT_LINK."
-                })
-            if 'product_ids' in data:
-                raise serializers.ValidationError({
-                    "product_ids": "This field should not be provided when add_type is PRODUCT_LINK."
                 })
         
         return data
