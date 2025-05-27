@@ -1,8 +1,8 @@
 from .base import *
 
 print("Dev Config file loaded")
-DEBUG = False
 
+DEBUG = False
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
 
 
