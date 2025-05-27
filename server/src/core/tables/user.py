@@ -1,12 +1,12 @@
 import uuid
-from django.contrib.auth.models import AbstractBaseUser, CustomPermissionsMixin
+from django.contrib.auth.models import AbstractBaseUser, PermissionsMixin
 from django.db import models
 
 from ..managers import UserManager
 from ..mixins import CreatedAndUpdatedAtMixin
 
 
-class User(AbstractBaseUser, CustomPermissionsMixin, CreatedAndUpdatedAtMixin):
+class User(AbstractBaseUser, PermissionsMixin, CreatedAndUpdatedAtMixin):
     """Custom User models that use email instead of username for login"""
 
     first_name = models.CharField(max_length=300, null=True, blank=True)
