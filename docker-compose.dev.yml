@@ -42,7 +42,7 @@ services:
                -c work_mem=32MB
                -c effective_cache_size=3GB
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d discordbot"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d dicord_bot"]
       interval: 10s
       timeout: 5s
       retries: 5
