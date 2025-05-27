@@ -9,3 +9,4 @@ drf-spectacular==0.28.0
 loguru==0.7.2
 chardet==5.2.0
 requests==2.32.3
+pytz==2025.2
