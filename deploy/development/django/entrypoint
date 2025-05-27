@@ -1,0 +1,46 @@
+#!/bin/bash
+
+set -o errexit
+set -o pipefail
+set -o nounset
+
+postgres_ready() {
+python << END
+import sys
+import psycopg2
+import os
+from urllib.parse import urlparse
+
+# Parse DATABASE_URL environment variable
+DATABASE_URL = os.getenv('DATABASE_URL')
+result = urlparse(DATABASE_URL)
+
+# Extract credentials from parsed URL
+db_name = result.path[1:]
+username = result.username
+password = result.password
+hostname = result.hostname
+port = result.port
+
+try:
+    psycopg2.connect(
+        dbname=db_name,
+        user=username,
+        password=password,
+        host=hostname,
+        port=port,
+    )
+except psycopg2.OperationalError:
+    sys.exit(-1)
+sys.exit(0)
+
+END
+}
+
+until postgres_ready; do  
+  >&2 echo 'Waiting for PostgreSQL to become available...'
+  sleep 1
+done
+>&2 echo 'PostgreSQL is available'
+
+exec "$@"

@@ -9,22 +9,13 @@ run:
 
 makemigrations:
 	cd server/src && python manage.py makemigrations
-
 migrate:
 	cd server/src && python manage.py migrate
-
-docker-prod-down:
-	docker compose -f docker-compose.prod.yml down
-docker-prod-up:
-	docker compose -f docker-compose.prod.yml up --build -d
 
 docker-dev-down:
 	docker compose -f docker-compose.dev.yml down
 docker-dev-up:
 	docker compose -f docker-compose.dev.yml up --build -d	
-
-docker-certificate:
-	docker compose -f docker-compose.prod.yml run --rm certbot /opt/certify-init.sh
 
 playground:
 	cd server/src && python manage.py runscript playground
