@@ -1,2 +1,3 @@
 
-TIKTOK_SHOWCASE_PRODUCT = "TikTok Add Creator Showcase Product"
+TIKTOK_SHOWCASE_PRODUCT = "Add Showcase Products"
+TIKTOK_AUTH = "TikTok Auth"

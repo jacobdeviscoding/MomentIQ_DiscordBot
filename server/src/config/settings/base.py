@@ -31,6 +31,7 @@ APP_SECRET = env.str("APP_SECRET")
 APP_KEY = env.str("APP_KEY")
 CREATOR_AUTH_WITH_APP_URL = env.str("CREATOR_AUTH_WITH_APP_URL")
 API_BASE_URL = env.str("API_BASE_URL")
+SWAGGER_ENABLE = env.bool("SWAGGER_ENABLE")
 
 
 # SECURITY WARNING: don't run with debug turned on in production!
@@ -51,6 +52,7 @@ INSTALLED_APPS = [
     "tiktok",
     # third-party apps
     "rest_framework",
+    "drf_spectacular",
 ]
 
 MIDDLEWARE = [
@@ -127,3 +129,15 @@ STATIC_URL = "static/"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+
+REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Discord Bot APIs",
+    "DESCRIPTION": "APIs for Discord Bot",
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+}
