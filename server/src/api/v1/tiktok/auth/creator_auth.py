@@ -9,45 +9,6 @@ from core.constants import TIKTOK_AUTH
 
 class TikTokCallBackView(APIView):
     permission_classes = [AllowAny]
-
-    @extend_schema(exclude=False)
-    @extend_schema(
-        tags=[TIKTOK_AUTH],
-        operation_id="tt_creator_auth",
-        summary="Callback URL for TikTok Creator authorization",
-        description="This endpoint is called by TikTok after the user authorizes the app. It handles the callback and retrieves the access token.",
-        parameters=[
-            OpenApiParameter(
-                name="state",
-                description="State parameter to maintain state between the request and callback.",
-                type=OpenApiTypes.STR,
-                location=OpenApiParameter.QUERY,
-            ),
-            OpenApiParameter(
-                name="code",
-                description="Authorization code received from TikTok after user authorization.",
-                type=OpenApiTypes.STR,
-            ),
-        ],
-        responses={
-            200: {
-                "description": "Successful authorization and token retrieval.",
-                "content": {
-                    "text/html": {
-                        "example": "<html><body><h1>Success</h1></body></html>",
-                    }
-                },
-            },
-            400: {
-                "description": "Bad request, missing parameters.",
-                "content": {
-                    "application/json": {
-                        "example": {"error": "code or state not provided"},
-                    }
-                },
-            },
-        },
-    )
     def post(self, request):
         return TiktokAuthHandler().tiktok_auth_callback(request)
 
