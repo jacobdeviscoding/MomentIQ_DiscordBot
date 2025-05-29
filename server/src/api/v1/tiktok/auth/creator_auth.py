@@ -9,6 +9,8 @@ from core.constants import TIKTOK_AUTH
 
 class TikTokCallBackView(APIView):
     permission_classes = [AllowAny]
+
+    @extend_schema(exclude=True)
     def post(self, request):
         return TiktokAuthHandler().tiktok_auth_callback(request)
 
