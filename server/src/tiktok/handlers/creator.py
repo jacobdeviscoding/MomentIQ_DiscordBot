@@ -22,11 +22,13 @@ class ShowCaseProductHandler(ResponseMixin):
                 errors=serializer.errors,
             )
         discord_id = serializer.validated_data.get("discord_id")
+
         if not UserService().check_if_user_exists(discord_id):
             return self.success_response(
                 data=prepare_creator_auth_link(discord_id),
                 message="Please Auth the creator with TikTok App first.",
             )
+        
         self.creator_api.add_product_to_showcase(serializer.validated_data)
         return self.success_response(
             message="Successfully added the show case product."

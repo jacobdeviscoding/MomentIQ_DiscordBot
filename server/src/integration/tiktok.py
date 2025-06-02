@@ -55,7 +55,7 @@ class CreatorAPI(TikTokAuthMixin):
 
         payload = {
             "add_type": data.get("add_type"),
-            "product_ids": data.get("product_ids"),
+            "product_link": data.get("product_links"),
         }
         payload = json.dumps(payload, separators=(",", ":"))
 
