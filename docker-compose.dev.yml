@@ -10,7 +10,28 @@ services:
       - backend-wsgi
     volumes:
       - static-data:/vol/static
+      - certbot-web:/vol/www
+      - certbot-certs:/etc/letsencrypt
     restart: unless-stopped
+    environment:
+      - DOMAIN=${DOMAIN}
+  
+  certbot:
+    build:
+      context: .
+      dockerfile: ./deploy/development/certbot/Dockerfile
+    command: echo "Skipping..."
+    container_name: discord_bot_certbot
+    volumes:
+      - static-data:/vol/static
+      - certbot-web:/vol/www
+      - proxy-dhparams:/vol/proxy
+      - certbot-certs:/etc/letsencrypt
+    environment:
+      - EMAIL=${SSL_CERT_EMAIL}
+      - DOMAIN=${DOMAIN}
+    depends_on:
+      - proxy
   
   backend-wsgi:
     build:
@@ -50,3 +71,6 @@ services:
 volumes:
   postgres_data:
   static-data:
+  certbot-web:
+  proxy-dhparams:
+  certbot-certs:
