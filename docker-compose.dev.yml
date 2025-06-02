@@ -6,12 +6,14 @@ services:
     container_name: discord_bot_proxy
     ports:
       - 80:80
+      - 443:443
     depends_on:
       - backend-wsgi
     volumes:
       - static-data:/vol/static
       - certbot-web:/vol/www
       - certbot-certs:/etc/letsencrypt
+      - proxy-dhparams:/vol/proxy
     restart: unless-stopped
     environment:
       - DOMAIN=${DOMAIN}
