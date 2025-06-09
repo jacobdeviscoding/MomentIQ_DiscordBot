@@ -33,7 +33,7 @@ const client = new Client({
 app.use(cors({
   origin: ['https://momentiq-admin.vercel.app', 'http://localhost:5173'],
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE'],
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 // Add button interaction handler
