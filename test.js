@@ -10,25 +10,23 @@ client.once('ready', async () => {
 
     const embed = new EmbedBuilder()
         .setTitle("🌿 BetterAlt Premium Supplements")
-        .setDescription("### 🧠 Original Pure Shilajit\nNatural supplement to enhance energy, mental clarity, and overall wellness.\n\n💎 **Premium Quality** • 🌿 **100% Natural** • ✨ **Lab Tested**\n\n📊 **Affiliate Commission:** `25%`")
-        .setImage("https://p19-oec-ttp.tiktokcdn-us.com/tos-useast5-i-omjb5zjo8w-tx/003a084215e44d44a0e0e7b4dd11c9a0~tplv-omjb5zjo8w-resize-jpeg:300:300.jpeg")
-        .setColor(0x00b4db)
+        .setDescription("💎 **Premium Quality** • 🌿 **100% Natural**")
+        .setThumbnail("https://p19-oec-ttp.tiktokcdn-us.com/tos-useast5-i-omjb5zjo8w-tx/003a084215e44d44a0e0e7b4dd11c9a0~tplv-omjb5zjo8w-resize-jpeg:300:300.jpeg")
+        .setColor(0x02b4db)
         .addFields(
-            { name: "📦 Request Free Sample", value: "Get your sample [here](https://affiliate-us.tiktok.com/api/v1/share/AJ5CyVhknRXv)", inline: true },
-            { name: "🛍️ TikTok Shop", value: "Visit our [store](https://vt.tiktok.com/ZTjwnbND/)", inline: true }
+            { name: "P1: $29.99", value: "💵 $7.50 (25%)", inline: true },
         )
         .setFooter({ text: "BetterAlt • Premium Health Supplements" });
 
-    const port = process.env.PORT || 53134;
     const buttons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setLabel("📦 Get Free Sample")
-            .setStyle(ButtonStyle.Link)
-            .setURL(`http://localhost:${port}/?source=sample`),
+            .setStyle(ButtonStyle.Primary)
+            .setCustomId("get_free_sample"),
         new ButtonBuilder()
             .setLabel("🛍️ Shop Now")
-            .setStyle(ButtonStyle.Link)
-            .setURL(`http://localhost:${port}/?source=shop`)
+            .setStyle(ButtonStyle.Primary)
+            .setCustomId("shop_now")
     );
     await channel.send({ embeds: [embed], components: [buttons] });
 
