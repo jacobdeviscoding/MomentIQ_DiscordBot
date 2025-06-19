@@ -26,7 +26,7 @@ class TiktokAuthHandler(ResponseMixin):
         try:
             user = UserService().get_create_user(state)
             response = self.creator_api.exchange_code_for_token(code)
-            CreatorAuthService().update_or_create_auth_info(response, user)
+            CreatorAuthService().update_or_create_auth_info(response, user, state)
             html_content = get_success_html()
         except ValidationError as err:
             print("Validation error: {}".format(err))

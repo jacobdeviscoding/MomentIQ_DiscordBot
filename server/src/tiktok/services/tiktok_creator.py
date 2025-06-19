@@ -10,11 +10,14 @@ from core.utils.date_utils import (
 )
 from django.conf import settings
 from core.models import User
+from tiktok.handlers.creator import CreatorAPI
 
 
 class CreatorAuthService:
     @transaction.atomic
-    def update_or_create_auth_info(self, token_response, user):
+    def update_or_create_auth_info(
+        self, token_response: dict[str:str], user: User, state: str
+    ) -> None:
         """
         Update or create TTCreator authentication information based on token response.
         Only updates access_token, refresh_token and their expiry times.
@@ -48,6 +51,10 @@ class CreatorAuthService:
                 "refresh_expiry_time": refresh_expiry,
             },
         )
+        creator_profile = CreatorAPI().get_creator_profile(state)
+        creator_user_id = creator_profile.get("data").get("creator_user_id")
+        creator.creator_user_id = creator_user_id
+        creator.save()
         if created:
             logger.info(f"Created new creator with auth tokens: {creator}")
         else:
@@ -69,7 +76,6 @@ class CreatorAuthService:
         if creator_info.access_expiry_time < after_2_days:
             return self._refresh_access_token_if_needed(creator_info)
         return creator_info
-
 
     def _refresh_access_token_if_needed(self, user_credentials):
 
@@ -104,6 +110,3 @@ class CreatorAuthService:
         }
         response = requests.get(self.TIKTOK_REFRESH_URL, params=params)
         return response.json()
-
-
-
