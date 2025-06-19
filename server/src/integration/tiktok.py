@@ -79,7 +79,7 @@ class CreatorAPI(TikTokAuthMixin):
     def get_creator_stats(self, discord_id):
         try:
             seller_search_creator_on_marketplace = (
-                f"{self.BASE_URL}/affiliate_seller/202505/marketplace_creators/search"
+                f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/search"
             )
 
             self.user = discord_id
@@ -100,3 +100,137 @@ class CreatorAPI(TikTokAuthMixin):
             return result
         except Exception as e:
             raise RequestException(f"Failed to search creator stats: {str(e)}")
+
+    def get_the_showcase_products(self, discord_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Fetch the showcase products for a TikTok creator.
+
+        Args:
+            discord_id: The Discord ID of the user.
+
+        Returns:
+            List containing the showcase products or None if not found.
+        """
+        try:
+            products = []
+            self.user = discord_id
+            next_page_token = None
+            showcase_products_url = (
+                f"{self.BASE_URL}affiliate_creator/202405/showcases/products"
+            )
+            while True:
+                additional_params = {"page_size": 20}
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+
+                signed_url = self.get_signed_url(
+                    showcase_products_url, additional_params=additional_params
+                )
+                response = self._make_request(
+                    method="get",
+                    url=signed_url,
+                    headers=self.base_headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                page_products = response_data.get("products", [])
+                products.extend(page_products)
+                next_page_token = response_data.get("page_token")
+                if not next_page_token:
+                    break
+
+            return products
+
+        except RequestException as e:
+            raise RequestException(f"Failed to fetch showcase products: {str(e)}")
+
+    def remove_the_showcase_product(
+        self, discord_id: str, product_id: str
+    ) -> Dict[str, Any]:
+        """
+        Remove a product from the TikTok showcase.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            product_id: The ID of the product to remove.
+
+        Returns:
+            Dict containing the API response.
+        """
+        try:
+            self.user = discord_id
+            remove_url = f"{self.BASE_URL}affiliate_creator/202409/showcases/products"
+            payload = {
+                "product_ids": [product_id],
+            }
+            payload = json.dumps(payload, separators=(",", ":"))
+            signed_url = self.get_signed_url(remove_url, payload)
+
+            response = self._make_request(
+                method="delete",
+                url=signed_url,
+                headers=self.base_headers,
+                timeout=30,
+                data=payload,
+            )
+            response.raise_for_status()
+            return response.json()
+
+        except RequestException as e:
+            raise RequestException(f"Failed to remove showcase product: {str(e)}")
+
+    def search_sample_applications(self, discord_id: str) -> object:
+        try:
+            self.user = discord_id
+            sample_application_url = (
+                f"{self.BASE_URL}affiliate_seller/202409/sample_applications/search"
+            )
+            payload = {"creator_user_id": self.creator_auth_info.creator_user_id}
+            payload = json.dumps(payload, separators=(",", ":"))
+            signed_url = self.get_signed_url(sample_application_url, payload)
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=self.base_headers,
+                timeout=30,
+                data=payload,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise RequestException(f"Failed to search sample applications: {str(e)}")
+
+    def get_creator_marketplace_performance(self, discord_id: str) -> object:
+        try:
+            self.user = discord_id
+            marketplace_creator_url = f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/{self.creator_auth_info.creator_user_id}"
+            signed_url = self.get_signed_url(marketplace_creator_url)
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=self.base_headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise RequestException(f"Failed to get creator performance: {str(e)}")
+
+    def get_creator_profile(self, discord_id: str) -> object:
+        try:
+            self.user = discord_id
+            get_profile_url = f"{self.BASE_URL}affiliate_creator/202405/profiles"
+            signed_url = self.get_signed_url(get_profile_url)
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=self.base_headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise RequestException(f"Failed to get creator performance: {str(e)}")
+        
