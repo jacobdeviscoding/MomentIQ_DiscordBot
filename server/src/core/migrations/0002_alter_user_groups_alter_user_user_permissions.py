@@ -6,7 +6,6 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("auth", "0014_alter_user_groups_alter_user_user_permissions"),
         ("core", "0001_initial"),
     ]
 
