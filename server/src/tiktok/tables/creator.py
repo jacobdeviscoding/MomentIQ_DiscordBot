@@ -21,3 +21,20 @@ class TTCreator(CreatedAndUpdatedAtMixin):
 
     def __str__(self):
         return f"{self.username}-{self.creator_user_id}"
+
+
+class SellerAuthInfo(CreatedAndUpdatedAtMixin):
+    """
+    Model to store TikTok Seller authentication information.
+    """
+
+    access_token = models.CharField(max_length=255)
+    refresh_token = models.CharField(max_length=255, null=True, blank=True)
+    access_expiry_time = models.DateTimeField(null=True, blank=True)
+    refresh_expiry_time = models.DateTimeField(null=True, blank=True)
+    shop_id = models.CharField(max_length=255, null=True, blank=True)
+    shop_name = models.CharField(max_length=255, null=True, blank=True)
+    shop_cipher = models.CharField(max_length=255, null=True, blank=True)
+
+    def __str__(self):
+        return f"SellerAuthInfo-{self.shop_name or self.shop_id}"

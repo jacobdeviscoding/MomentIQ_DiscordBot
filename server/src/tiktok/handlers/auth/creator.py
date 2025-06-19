@@ -3,7 +3,7 @@ from rest_framework.exceptions import ValidationError
 from core.responses import ResponseMixin
 from integration.tiktok import TikTokCreatorAPI
 from rest_framework import status
-from tiktok.services.tiktok_creator import CreatorAuthService
+from tiktok.services.tiktok_creator import CreatorAuthService, SellerAuthService
 from tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
@@ -13,10 +13,17 @@ from tiktok.commons import prepare_creator_auth_link, get_success_html, get_fail
 class TiktokAuthHandler(ResponseMixin):
     def __init__(self) -> None:
         self.creator_api = TikTokCreatorAPI()
+        self.seller_auth_service = SellerAuthService()
 
     def tiktok_auth_callback(self, request):
         code = request.query_params.get("code")
         state = request.query_params.get("state")
+        if not state and code:
+            # If state is not provided, we cannot proceed with the Seller authentication
+            response = self.creator_api.exchange_code_for_token(code)
+            self.seller_auth_service.update_or_create_seller_auth_info(response)
+            html_content = get_success_html()
+            return HttpResponse(html_content, content_type="text/html")
         if not code or not status:
             return Response(
                 success=False,

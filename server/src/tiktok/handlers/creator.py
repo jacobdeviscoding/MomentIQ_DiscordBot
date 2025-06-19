@@ -3,7 +3,7 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from integration.tiktok import CreatorAPI
+from integration.tiktok import CreatorAPI, SellerAPI
 from ..serializers.products import ShowCaseProductAddSerializer
 from ..services.user import UserService
 from ..commons import prepare_creator_auth_link

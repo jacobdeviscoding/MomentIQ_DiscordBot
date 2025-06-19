@@ -22,7 +22,7 @@ APP_KEY = env.str("APP_KEY")
 CREATOR_AUTH_WITH_APP_URL = env.str("CREATOR_AUTH_WITH_APP_URL")
 API_BASE_URL = env.str("API_BASE_URL")
 SWAGGER_ENABLE = env.bool("SWAGGER_ENABLE")
-EXTERNAL_DB_URL = env.str("EXTERNAL_DB_URL")
+# EXTERNAL_DB_URL = env.str("EXTERNAL_DB_URL")
 
 
 INSTALLED_APPS = [
@@ -75,7 +75,7 @@ AUTH_USER_MODEL = "core.User"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 DATABASES = {
     "default": dj_database_url.config(default=DATABASE_URL),
-    "external_mysql": dj_database_url.config(default=EXTERNAL_DB_URL),
+    # "external_mysql": dj_database_url.config(default=EXTERNAL_DB_URL),
 }
 
 

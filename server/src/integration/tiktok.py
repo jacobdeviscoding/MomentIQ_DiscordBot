@@ -233,4 +233,39 @@ class CreatorAPI(TikTokAuthMixin):
             return response.json()
         except Exception as e:
             raise RequestException(f"Failed to get creator performance: {str(e)}")
-        
+
+
+class SellerAPI(TikTokAuthMixin):
+    """API client for TikTok Seller operations."""
+
+    BASE_URL = settings.API_BASE_URL
+
+    def get_authorized_shops(self, access_token: str) -> Dict[str, Any]:
+        """
+        Fetch authorized shops for the TikTok Seller.
+
+        Args:
+            access_token: The access token for the TikTok Seller.
+
+        Returns:
+            Dict containing the authorized shops.
+        """
+        try:
+            shops_url = (
+                "https://open-api.tiktokglobalshop.com/authorization/202309/shops"
+            )
+            headers = {
+                "Content-Type": "application/json",
+                "x-tts-access-token": access_token,
+            }
+            signed_url = self.get_signed_url(shops_url)
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except RequestException as e:
+            raise RequestException(f"Failed to fetch authorized shops: {str(e)}")

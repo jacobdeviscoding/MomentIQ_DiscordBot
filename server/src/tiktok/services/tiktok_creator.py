@@ -1,19 +1,20 @@
 from typing import Optional, Tuple
 import requests
 from django.db import transaction
-from tiktok.models import TTCreator
+from tiktok.models import TTCreator, SellerAuthInfo
 from core.logger import logger
 from core.utils.date_utils import (
     unix_timestamp_to_datetime,
     get_date_days_from_now,
     unix_to_datetime,
 )
+from rest_framework.exceptions import ValidationError
 from django.conf import settings
 from core.models import User
-from tiktok.handlers.creator import CreatorAPI
 
 
 class CreatorAuthService:
+
     @transaction.atomic
     def update_or_create_auth_info(
         self, token_response: dict[str:str], user: User, state: str
@@ -29,6 +30,8 @@ class CreatorAuthService:
         Returns:
             TTCreator: Updated or created TTCreator object
         """
+        from integration.tiktok import CreatorAPI
+
         if "access_token" not in token_response.get("data", {}):
             logger.error("No access token found in token response")
             raise ValueError("Invalid token response: Missing access token")
@@ -110,3 +113,65 @@ class CreatorAuthService:
         }
         response = requests.get(self.TIKTOK_REFRESH_URL, params=params)
         return response.json()
+
+
+class SellerAuthService:
+
+    def update_or_create_seller_auth_info(
+        self,
+        token_response: dict[str:str],
+    ) -> None:
+        """
+        Update or create SellerAuthInfo authentication information based on token response.
+        Only updates access_token, refresh_token and their expiry times.
+
+        Args:
+            token_response (dict): Response containing authentication tokens
+            user (User): User associated with the seller
+
+        Returns:
+            SellerAuthInfo: Updated or created SellerAuthInfo object
+        """
+        from integration.tiktok import SellerAPI
+
+        data = token_response.get("data")
+        access_token = data.get("access_token")
+        refresh_token = data.get("refresh_token")
+        access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
+        refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
+        shop_response = SellerAPI().get_authorized_shops(access_token)
+        shop_data = shop_response.get("data", {}).get("shops", [{}])[0]
+
+        # Use update_or_create to atomically update or create the record
+        seller_auth_info, created = SellerAuthInfo.objects.update_or_create(
+            defaults={
+                "access_token": access_token,
+                "refresh_token": refresh_token,
+                "access_expiry_time": access_expiry,
+                "refresh_expiry_time": refresh_expiry,
+                "shop_id": shop_data.get("id"),
+                "shop_name": shop_data.get("name"),
+                "shop_cipher": shop_data.get("cipher"),
+            },
+        )
+        if created:
+            logger.info(f"Created new seller auth info: {seller_auth_info}")
+        else:
+            logger.info(f"Updated seller auth info: {seller_auth_info}")
+        return seller_auth_info
+
+    def get_authorized_shops(self, access_token):
+        """
+        Make a GET request to the TikTok API to retrieve authorized shops.
+        Raises exceptions for different error cases.
+        """
+        headers = {
+            "Content-Type": "application/json",
+            "x-tts-access-token": access_token,
+        }
+
+        try:
+            ...
+
+        except Exception as e:
+            raise ValidationError(f"Unexpected error: {str(e)}")
