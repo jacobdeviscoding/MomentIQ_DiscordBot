@@ -13,7 +13,40 @@ from django.conf import settings
 from core.models import User
 
 
-class CreatorAuthService:
+class TikTokAccessTokenRefreshService:
+    def _refresh_access_token_if_needed(self, user_credentials):
+        logger.info(f"🔄 Refreshing access token")
+        refresh_response = self._refresh_access_token(user_credentials)
+        if refresh_response.get("error"):
+            logger.error(f"❌ Failed to refresh token for shop: {refresh_response}")
+            raise Exception(f"Failed to refresh token for shop: {refresh_response}")
+
+        data = refresh_response.get("data")
+        user_credentials.access_token = data.get("access_token")
+        user_credentials.refresh_token = data.get("refresh_token")
+        user_credentials.access_expiry_time = unix_to_datetime(
+            data.get("access_token_expire_in")
+        )
+        user_credentials.refresh_expiry_time = unix_to_datetime(
+            data.get("refresh_token_expire_in")
+        )
+        user_credentials.save()
+        logger.info(f"✅ Successfully refreshed access token for shop")
+
+        return user_credentials
+
+    def _refresh_access_token(self, refresh_token):
+        params = {
+            "app_key": settings.APP_KEY,
+            "app_secret": settings.APP_SECRET,
+            "refresh_token": refresh_token.refresh_token,
+            "grant_type": "refresh_token",
+        }
+        response = requests.get(settings.TIKTOK_REFRESH_URL, params=params)
+        return response.json()
+
+
+class CreatorAuthService(TikTokAccessTokenRefreshService):
 
     @transaction.atomic
     def update_or_create_auth_info(
@@ -80,42 +113,8 @@ class CreatorAuthService:
             return self._refresh_access_token_if_needed(creator_info)
         return creator_info
 
-    def _refresh_access_token_if_needed(self, user_credentials):
 
-        refresh_response = self._refresh_access_token(user_credentials)
-        if refresh_response.get("error"):
-            logger.error(
-                f"❌ Failed to refresh token for shop {user_credentials.discord_id}: {refresh_response}"
-            )
-            raise Exception(
-                f"Failed to refresh token for shop {user_credentials.discord_id}: {refresh_response}"
-            )
-
-        data = refresh_response.get("data")
-        user_credentials.access_token = data.get("access_token")
-        user_credentials.refresh_token = data.get("refresh_token")
-        user_credentials.access_expiry_time = unix_to_datetime(
-            data.get("access_token_expire_in")
-        )
-        user_credentials.refresh_expiry_time = unix_to_datetime(
-            data.get("refresh_token_expire_in")
-        )
-        user_credentials.save()
-
-        return user_credentials
-
-    def _refresh_access_token(self, refresh_token):
-        params = {
-            "app_key": settings.APP_KEY,
-            "app_secret": settings.APP_SECRET,
-            "refresh_token": refresh_token,
-            "grant_type": "refresh_token",
-        }
-        response = requests.get(self.TIKTOK_REFRESH_URL, params=params)
-        return response.json()
-
-
-class SellerAuthService:
+class SellerAuthService(TikTokAccessTokenRefreshService):
 
     def update_or_create_seller_auth_info(
         self,
@@ -175,3 +174,18 @@ class SellerAuthService:
 
         except Exception as e:
             raise ValidationError(f"Unexpected error: {str(e)}")
+
+    def get_seller_auth_info(self):
+        """
+        Fetch the shop authorization information for the given user from the database.
+        """
+        try:
+            seller_auth_info = SellerAuthInfo.objects.first()
+        except SellerAuthInfo.DoesNotExist:
+            raise ValueError("User with this discord_id does not exist")
+        except SellerAuthInfo.DoesNotExist:
+            raise ValueError("User exists but has no associated TTCreator")
+        after_2_days = get_date_days_from_now(2)
+        if seller_auth_info.access_expiry_time < after_2_days:
+            return self._refresh_access_token_if_needed(seller_auth_info)
+        return seller_auth_info

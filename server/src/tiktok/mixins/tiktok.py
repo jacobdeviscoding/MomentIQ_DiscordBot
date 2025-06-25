@@ -5,7 +5,7 @@ from core.logger import logger
 import requests
 from urllib.parse import parse_qs, urlencode, urlparse
 from django.conf import settings
-from tiktok.services.tiktok_creator import CreatorAuthService
+from tiktok.services.tiktok_creator import CreatorAuthService, SellerAuthService
 
 
 class TikTokAuthMixin:
@@ -29,6 +29,18 @@ class TikTokAuthMixin:
         return self._creator_auth_info
 
     @property
+    def seller_auth_info(self):
+        """Lazily fetch TikTok seller authorization info."""
+        if not hasattr(self, "_seller_auth_info"):
+            auth_info = SellerAuthService().get_seller_auth_info()
+            if not auth_info:
+                raise ValueError(
+                    f"No seller authorization information."  # type: ignore
+                )
+            self._seller_auth_info = auth_info
+        return self._seller_auth_info
+
+    @property
     def base_headers(self):
         """Return headers required for TikTok API requests."""
         return {
@@ -36,16 +48,36 @@ class TikTokAuthMixin:
             "Content-Type": "application/json",
         }
 
-    def _get_base_params(self):
+    def _get_base_params(self, shop, access_token, auth):
         """Return parameters required for TikTok API requests."""
-        return {
-            "access_token": self.creator_auth_info.access_token,
-            "app_key": settings.APP_KEY,
-            "timestamp": self._generate_timestamp(),
-        }
+        if auth:
+            return {
+                "access_token": access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+        elif shop:
+            return {
+                "shop_cipher": self.seller_auth_info.shop_cipher,
+                "access_token": self.seller_auth_info.access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+        else:
+            return {
+                "access_token": self.creator_auth_info.access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
 
     def get_signed_url(
-        self, base_url, body=None, additional_params=None,
+        self,
+        base_url,
+        body=None,
+        additional_params=None,
+        shop=False,
+        shop_access_token=None,
+        auth=False,
     ):
         """
         Generate a signed TikTok API URL.
@@ -56,7 +88,7 @@ class TikTokAuthMixin:
         :param include_shop_cipher: Whether to include shop_cipher in signed params.
         :return: Fully signed request URL.
         """
-        params = self._get_base_params()
+        params = self._get_base_params(shop, shop_access_token, auth)
 
         query_string = self._build_query_params(params, additional_params)
         unsigned_url = f"{base_url}?{query_string}"

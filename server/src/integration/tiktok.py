@@ -76,31 +76,6 @@ class CreatorAPI(TikTokAuthMixin):
         except RequestException as e:
             raise RequestException(f"Failed to showcase product: {str(e)}")
 
-    def get_creator_stats(self, discord_id):
-        try:
-            seller_search_creator_on_marketplace = (
-                f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/search"
-            )
-
-            self.user = discord_id
-            payload = {
-                "keyword": self.creator_auth_info.username,
-                "page_size": 1,
-            }
-            # additional_params = settings.SHOP_CIPHER  #TODO: include shop ciher
-            signed_url = self.get_signed_url(
-                seller_search_creator_on_marketplace, payload
-            )
-            resp = self.get_signed_url(
-                signed_url,
-                payload,  # TODO: Add additional params
-            )
-            resp.raise_for_status()
-            result = resp.json()
-            return result
-        except Exception as e:
-            raise RequestException(f"Failed to search creator stats: {str(e)}")
-
     def get_the_showcase_products(self, discord_id: str) -> Optional[Dict[str, Any]]:
         """
         Fetch the showcase products for a TikTok creator.
@@ -119,7 +94,7 @@ class CreatorAPI(TikTokAuthMixin):
                 f"{self.BASE_URL}affiliate_creator/202405/showcases/products"
             )
             while True:
-                additional_params = {"page_size": 20}
+                additional_params = {"page_size": 20, "origin": "LIVE"}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
 
@@ -136,7 +111,7 @@ class CreatorAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 page_products = response_data.get("products", [])
                 products.extend(page_products)
-                next_page_token = response_data.get("page_token")
+                next_page_token = response_data.get("next_page_token", None)
                 if not next_page_token:
                     break
 
@@ -202,22 +177,6 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to search sample applications: {str(e)}")
 
-    def get_creator_marketplace_performance(self, discord_id: str) -> object:
-        try:
-            self.user = discord_id
-            marketplace_creator_url = f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/{self.creator_auth_info.creator_user_id}"
-            signed_url = self.get_signed_url(marketplace_creator_url)
-            response = self._make_request(
-                method="get",
-                url=signed_url,
-                headers=self.base_headers,
-                timeout=30,
-            )
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            raise RequestException(f"Failed to get creator performance: {str(e)}")
-
     def get_creator_profile(self, discord_id: str) -> object:
         try:
             self.user = discord_id
@@ -255,10 +214,12 @@ class SellerAPI(TikTokAuthMixin):
                 "https://open-api.tiktokglobalshop.com/authorization/202309/shops"
             )
             headers = {
-                "Content-Type": "application/json",
                 "x-tts-access-token": access_token,
+                "Content-Type": "application/json",
             }
-            signed_url = self.get_signed_url(shops_url)
+            signed_url = self.get_signed_url(
+                shops_url, shop=True, shop_access_token=access_token, auth=True
+            )
             response = self._make_request(
                 method="get",
                 url=signed_url,
@@ -269,3 +230,23 @@ class SellerAPI(TikTokAuthMixin):
             return response.json()
         except RequestException as e:
             raise RequestException(f"Failed to fetch authorized shops: {str(e)}")
+
+    def get_creator_marketplace_performance(self, discord_id: str) -> object:
+        try:
+            self.user = discord_id
+            marketplace_creator_url = f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/{self.creator_auth_info.creator_user_id}"
+            signed_url = self.get_signed_url(marketplace_creator_url, shop=True)
+            headers = {
+                "x-tts-access-token": self.seller_auth_info.access_token,
+                "Content-Type": "application/json",
+            }
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise RequestException(f"Failed to get creator performance: {str(e)}")

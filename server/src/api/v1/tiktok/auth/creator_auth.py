@@ -11,7 +11,7 @@ class TikTokCallBackView(APIView):
     permission_classes = [AllowAny]
 
     @extend_schema(exclude=True)
-    def post(self, request):
+    def get(self, request):
         return TiktokAuthHandler().tiktok_auth_callback(request)
 
 
