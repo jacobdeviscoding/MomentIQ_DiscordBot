@@ -400,7 +400,7 @@ client.on(Events.InteractionCreate, async interaction => {
           await interaction.editReply({
             content: url 
               ? `Are you sure you want to add to your showcase and request sample?` 
-              : `Are you sure you want to proceed with ${product.name}?`,
+              : `Are you sure you want to request a sample?`,
             components: [confirmRow]
           });
         } catch (error) {
