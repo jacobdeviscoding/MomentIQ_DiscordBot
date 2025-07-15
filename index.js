@@ -43,6 +43,164 @@ client.on(Events.InteractionCreate, async interaction => {
     try {
       console.log(`Button clicked: ${interaction.customId} by ${interaction.user.tag}`);
 
+      // Handle product button interactions FIRST (for modal display)
+      // Check if it's a product button (either product_X format or custom buttonId)
+      const productData = global.lastProductData || [];
+      let product = null;
+      let productIndex = -1;
+
+      // First try to find by custom buttonId
+      if (productData.length > 0) {
+        productIndex = productData.findIndex(p => p.buttonId === interaction.customId);
+        if (productIndex !== -1) {
+          product = productData[productIndex];
+        }
+      }
+
+      // If not found by buttonId, try the old product_X format
+      if (!product && interaction.customId.startsWith('product_')) {
+        productIndex = parseInt(interaction.customId.split('_')[1]) - 1;
+        if (productData[productIndex]) {
+          product = productData[productIndex];
+        }
+      }
+
+      // If we found a product, show the modal
+      if (product) {
+        console.log(`Product button clicked: ${interaction.customId} by ${interaction.user.tag}`);
+        console.log(`Found product at index ${productIndex}:`, product);
+
+        // Create a modal with product details (like thread.js)
+        const modal = new ModalBuilder()
+          .setCustomId(`product_modal_${productIndex + 1}`)
+          .setTitle(`${product.name || 'Product'}${product.price ? ` - ${product.price}` : ''}`);
+
+        // Add product information to modal - showing all details
+        const descriptionInput = new TextInputBuilder()
+          .setCustomId('description')
+          .setLabel('Product Description')
+          .setStyle(TextInputStyle.Paragraph)
+          .setValue(product.description || 'No description available')
+          .setRequired(false);
+
+        const priceInput = new TextInputBuilder()
+          .setCustomId('price')
+          .setLabel('Price & Commission')
+          .setStyle(TextInputStyle.Short)
+          .setValue(`Price: ${product.price || 'TBD'} | Commission: ${product.commission || 'TBD'}`)
+          .setRequired(false);
+
+        const statsInput = new TextInputBuilder()
+          .setCustomId('stats')
+          .setLabel('Product Stats')
+          .setStyle(TextInputStyle.Short)
+          .setValue(`Rating: ⭐${product.rating || 'N/A'} | Sold: ${product.sold || '0'}+ units`)
+          .setRequired(false);
+
+        // Add inputs to modal
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(descriptionInput),
+          new ActionRowBuilder().addComponents(priceInput),
+          new ActionRowBuilder().addComponents(statsInput)
+        );
+
+        // Show the modal
+        await interaction.showModal(modal);
+        return; // Important: return here to prevent other handlers from running
+      }
+
+      // Handle sample request buttons
+      if (interaction.customId.startsWith('request_sample_')) {
+        const parts = interaction.customId.split('_');
+        const productIndex = parseInt(parts[2]);
+        const expectedUserId = parts[3]; // User ID from custom ID
+        const buttonId = parts[4]; // Button ID from custom ID
+        const actualUserId = interaction.user.id; // User ID from interaction
+        const productData = global.lastProductData || [];
+        const product = productData[productIndex];
+
+        console.log(`🎯 Sample request button clicked by user: ${interaction.user.id} (${interaction.user.tag})`);
+        console.log(`📦 Product: ${product?.name || 'Unknown'} (Index: ${productIndex})`);
+        console.log(`🔐 Expected User ID: ${expectedUserId}, Actual User ID: ${actualUserId}`);
+        console.log(`⏰ Timestamp: ${new Date().toISOString()}`);
+
+        // Verify user ID matches (security check)
+        if (expectedUserId !== actualUserId) {
+          console.error(`❌ Security error: User ID mismatch! Expected: ${expectedUserId}, Actual: ${actualUserId}`);
+          await interaction.reply({
+            content: 'Security error: User mismatch detected. Please try again.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        if (!product) {
+          await interaction.reply({
+            content: 'Product information not found.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        // First, acknowledge the interaction to prevent timeout
+        await interaction.deferUpdate();
+
+        try {
+          console.log(`🔐 Processing sample request for verified user ${interaction.user.id}, product: ${product.name}`);
+
+          // Use sampleRequestUrl if available, otherwise use product name
+          const productId = product.sampleRequestUrl || product.name;
+
+          // Call API to process the sample request (user is already verified from modal submission)
+          const showcaseResponse = await axios.post(
+            `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+            {
+              add_type: "PRODUCT_ID",
+              product_ids: [productId],
+              discord_id: interaction.user.id
+            },
+            {
+              headers: { 'Content-Type': 'application/json' },
+              timeout: 5000
+            }
+          );
+
+          console.log('✅ Sample request API response:', showcaseResponse.data);
+
+          // Check if the request was successful
+          if (showcaseResponse.data.success) {
+            console.log(`✅ Sample request successful for user ${interaction.user.id}, product: ${product.name}`);
+            await interaction.editReply({
+              content: `✅ Your sample request for **${product.name}** has been submitted! We'll process your request and contact you soon.`,
+              components: []
+            });
+          } else {
+            console.log(`❌ Sample request failed for user ${interaction.user.id}: ${showcaseResponse.data.message || 'Unknown error'}`);
+            await interaction.editReply({
+              content: `❌ Failed to process sample request: ${showcaseResponse.data.message || 'Unknown error'}`,
+              components: []
+            });
+          }
+        } catch (requestError) {
+          console.error(`❌ Error processing sample request for user ${interaction.user.id}:`, requestError);
+          await interaction.editReply({
+            content: `❌ Failed to process your sample request. Please try again later.`,
+            components: []
+          });
+        }
+        return; // Important: return here
+      }
+
+      // Handle cancel request button
+      if (interaction.customId === 'cancel_request') {
+        await interaction.update({
+          content: 'Request cancelled.',
+          components: [],
+          ephemeral: true
+        });
+        return;
+      }
+
       // Handle confirmation buttons (yes/no)
       if (interaction.customId.startsWith('yes_') || interaction.customId.startsWith('no_')) {
         try {
@@ -242,7 +400,7 @@ client.on(Events.InteractionCreate, async interaction => {
           await interaction.editReply({
             content: url 
               ? `Are you sure you want to add to your showcase and request sample?` 
-              : `Are you sure you want to proceed with ${baseCustomId}?`,
+              : `Are you sure you want to proceed with ${product.name}?`,
             components: [confirmRow]
           });
         } catch (error) {
@@ -273,6 +431,109 @@ client.on(Events.InteractionCreate, async interaction => {
       }
     }
   }
+
+
+
+  // Handle modal submissions (like thread.js)
+  if (interaction.isModalSubmit() && interaction.customId.startsWith('product_modal_')) {
+    try {
+      const productIndex = parseInt(interaction.customId.split('_')[2]) - 1;
+      const productData = global.lastProductData || [];
+      const product = productData[productIndex];
+
+      if (!product) {
+        await interaction.reply({
+          content: 'Product information not found.',
+          ephemeral: true
+        });
+        return;
+      }
+
+      // Log user information for tracking (like thread.js)
+      console.log(`🔍 Modal submitted by user: ${interaction.user.id} (${interaction.user.tag})`);
+      console.log(`📦 Product: ${product.name} (Index: ${productIndex})`);
+      console.log(`⏰ Timestamp: ${new Date().toISOString()}`);
+
+      // Defer the reply to prevent timeout
+      await interaction.deferReply({ ephemeral: true });
+
+      try {
+        console.log(`🔐 Verifying TikTok authorization for user ${interaction.user.id}`);
+
+        // Check if user is authenticated with TikTok
+        const tikTokAuthResponse = await axios.get(
+          `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+          { timeout: 3000 }
+        );
+
+        console.log('✅ TikTok auth verification response:', tikTokAuthResponse.data);
+
+        // If the API returns a URL, the user needs to authenticate
+        if (tikTokAuthResponse.data.success && tikTokAuthResponse.data.data && tikTokAuthResponse.data.data.startsWith('https://')) {
+          console.log(`❌ User ${interaction.user.id} needs to authenticate with TikTok`);
+
+          // Send the auth URL to the user
+          const authUrl = tikTokAuthResponse.data.data;
+
+          // Create button for TikTok auth
+          const authRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setLabel("Authenticate with TikTok")
+              .setStyle(ButtonStyle.Link)
+              .setURL(authUrl)
+          );
+
+          await interaction.editReply({
+            content: `Hi ${interaction.user.username}! You need to authenticate with TikTok before requesting a sample:`,
+            components: [authRow]
+          });
+          return;
+        }
+
+        console.log(`✅ User ${interaction.user.id} is authenticated with TikTok`);
+
+        // User is verified, show confirmation
+        const confirmRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`request_sample_${productIndex}_${interaction.user.id}_${product.buttonId || 'default'}`) // Include button ID for tracking
+            .setLabel('Request Sample')
+            .setStyle(ButtonStyle.Success),
+          new ButtonBuilder()
+            .setCustomId('cancel_request')
+            .setLabel('Cancel')
+            .setStyle(ButtonStyle.Secondary)
+        );
+
+        await interaction.editReply({
+          content: `Hi ${interaction.user.username}! Would you like to request a sample of **${product.name}**?`,
+          components: [confirmRow]
+        });
+
+      } catch (authError) {
+        console.error(`❌ Error verifying TikTok authorization for user ${interaction.user.id}:`, authError);
+        await interaction.editReply({
+          content: 'There was an error processing your request. Please try again later.'
+        });
+      }
+
+    } catch (error) {
+      console.error('Error handling modal submission:', error);
+
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({
+          content: 'There was an error processing your request.',
+          ephemeral: true
+        });
+      } else if (interaction.deferred) {
+        await interaction.editReply({
+          content: 'There was an error processing your request.'
+        });
+      }
+    }
+    return;
+  }
+
+
 });
 
 // Initialize Discord client if not in serverless environment
@@ -397,47 +658,172 @@ async function createAndSendEmbed(
     if (imageUrl) mainEmbed.setImage(imageUrl);
     if (thumbnailUrl) mainEmbed.setThumbnail(thumbnailUrl);
 
-    // Add regular fields if provided
+    // Add regular fields first (like GMV and Approval rate) - formatted as single lines
     if (fields && fields.length > 0) {
-      fields.forEach(field => {
+      console.log(`Adding ${fields.length} regular fields to main embed`);
+
+      // Combine all fields into a single field with formatted lines
+      const fieldLines = fields.map(field => {
         if (field.name && field.value) {
-          mainEmbed.addFields({
-            name: field.name,
-            value: field.value,
-            inline: field.inline || false
-          });
+          return `${field.name}: ${field.value}`;
         }
+        return null;
+      }).filter(line => line !== null);
+
+      if (fieldLines.length > 0) {
+        mainEmbed.addFields({
+          name: '\u200B', // Invisible character
+          value: fieldLines.join('\n'),
+          inline: false
+        });
+      }
+    }
+
+    // Create product fields for main embed (like thread.js)
+    const productFields = [];
+    const validProducts = products.filter(p => p.name && p.imageUrl);
+
+    // Store ALL product data globally for interaction handlers (not just valid ones)
+    // This ensures button indices match the original product array
+    global.lastProductData = products;
+    console.log(`Stored ${products.length} products globally:`, products.map(p => ({ name: p.name, hasImage: !!p.imageUrl })));
+
+    if (validProducts.length > 0) {
+      console.log(`Creating product fields for ${validProducts.length} products`);
+
+
+
+      validProducts.forEach((product, index) => {
+        // Format: Product Title, Price, Earn, Rating with sold count
+        let productInfo = `${product.name}\n`;
+        if (product.price) productInfo += `Price: ${product.price}\n`;
+        if (product.commission) productInfo += `Earn: ${product.commission} 💸\n`;
+
+        // Format rating with sold count: Rating: 4.8 (4.4k)
+        if (product.rating) {
+          let ratingText = `Rating: ${product.rating}`;
+          if (product.sold) {
+            const soldNum = parseInt(product.sold);
+            if (soldNum >= 1000) {
+              ratingText += ` (${(soldNum / 1000).toFixed(1)}k)`;
+            } else {
+              ratingText += ` (${product.sold})`;
+            }
+          }
+          productInfo += ratingText;
+        }
+
+        productFields.push({
+          name: `${index + 1}️⃣ ${product.name}`,
+          value: productInfo || 'Product info',
+          inline: true
+        });
       });
     }
 
-    // Create product embeds if provided
-    const productEmbeds = [];
-    if (products && products.length > 0) {
-      console.log(`Creating ${products.length} product embeds`); // Debug
-
-      products.forEach((product, index) => {
-        console.log(`Processing product ${index + 1}:`, product); // Debug
-
-        if (product.name && product.description && product.imageUrl) {
-          const productEmbed = new EmbedBuilder()
-            .setTitle(product.name)
-            .setDescription(product.description)
-            .setThumbnail(product.imageUrl) // Changed from setImage to setThumbnail
-            .setColor(color || 0x00b4db);
-
-          productEmbeds.push(productEmbed);
-          console.log(`Added product embed for ${product.name}`); // Debug
-        } else {
-          console.warn(`Product ${index + 1} is missing required fields`); // Debug
-        }
-      });
-    } else {
-      console.log('No products provided or products array is empty'); // Debug
+    // Add product fields to main embed (after regular fields)
+    if (productFields.length > 0) {
+      console.log(`Adding ${productFields.length} product fields to main embed`);
+      mainEmbed.addFields(productFields);
     }
 
-    // Create buttons if provided
-    const actionRow = new ActionRowBuilder();
+    // Create image gallery embeds (like thread.js)
+    const imageEmbeds = [];
+    const galleryUrl = 'https://momentiq.com'; // Gallery grouping URL
+
+    if (validProducts.length > 0) {
+      console.log(`Creating image gallery for ${validProducts.length} products`);
+
+      // Set main embed image to first product and add gallery URL
+      mainEmbed.setImage(validProducts[0].imageUrl);
+      mainEmbed.setURL(galleryUrl);
+      mainEmbed.setFooter({ text: "Click on the image to view all products" });
+
+      // Create additional image embeds for gallery (starting from second product)
+      // Show all images in the gallery
+      validProducts.slice(1).forEach((product, index) => {
+        const actualIndex = index + 1; // Since we start from second product
+
+        // Format: Price, Earn, Rating with sold count
+        let productDescription = '';
+        if (product.price) productDescription += `Price: ${product.price}\n`;
+        if (product.commission) productDescription += `Earn: ${product.commission} 💸\n`;
+
+        // Format rating with sold count: Rating: 4.8 (4.4k)
+        if (product.rating) {
+          let ratingText = `Rating: ${product.rating}`;
+          if (product.sold) {
+            const soldNum = parseInt(product.sold);
+            if (soldNum >= 1000) {
+              ratingText += ` (${(soldNum / 1000).toFixed(1)}k)`;
+            } else {
+              ratingText += ` (${product.sold})`;
+            }
+          }
+          productDescription += ratingText;
+        }
+
+        const imageEmbed = new EmbedBuilder()
+          .setURL(galleryUrl) // Same URL to group with main embed
+          .setTitle(`${actualIndex + 1}️⃣ ${product.name}`)
+          .setDescription(productDescription)
+          .setImage(product.imageUrl)
+          .setColor(color || 0x00b4db);
+
+        imageEmbeds.push(imageEmbed);
+      });
+    }
+
+    // Create product buttons (like thread.js)
+    const productButtons = [];
+    if (validProducts.length > 0) {
+      console.log(`Creating product buttons for ${validProducts.length} products`);
+
+      // Define smooth color styles for buttons (cycling through available Discord button styles)
+      const buttonStyles = [
+        ButtonStyle.Primary,    // Blue
+        ButtonStyle.Success,    // Green
+        ButtonStyle.Secondary,  // Gray
+        ButtonStyle.Danger,     // Red
+        ButtonStyle.Primary,    // Blue (repeat for 5th)
+        ButtonStyle.Success     // Green (repeat for 6th)
+      ];
+
+      // Create buttons in rows of 3
+      const buttonsPerRow = 3;
+      for (let i = 0; i < validProducts.length; i += buttonsPerRow) {
+        const actionRow = new ActionRowBuilder();
+
+        for (let j = i; j < Math.min(i + buttonsPerRow, validProducts.length); j++) {
+          const product = validProducts[j];
+          const buttonLabel = `${j + 1}️⃣ ${product.name}${product.price ? ` - ${product.price}` : ''}`;
+
+          // Truncate label if too long (Discord limit is 80 characters)
+          const truncatedLabel = buttonLabel.length > 80 ? buttonLabel.substring(0, 77) + '...' : buttonLabel;
+
+          // Use custom button ID from product data, or fall back to product index
+          const customId = product.buttonId || `product_${j + 1}`;
+
+          // Use different color for each button (cycling through styles)
+          const buttonStyle = buttonStyles[j % buttonStyles.length];
+
+          const productButton = new ButtonBuilder()
+            .setLabel(truncatedLabel)
+            .setStyle(buttonStyle)
+            .setCustomId(customId);
+
+          actionRow.addComponents(productButton);
+        }
+
+        productButtons.push(actionRow);
+      }
+    }
+
+    // Create regular buttons if provided (in addition to product buttons)
+    const regularButtons = [];
     if (buttons && buttons.length > 0) {
+      const actionRow = new ActionRowBuilder();
+
       buttons.forEach(button => {
         if (!button.label) {
           console.warn('Button missing label, skipping');
@@ -484,13 +870,21 @@ async function createAndSendEmbed(
 
         actionRow.addComponents(discordButton);
       });
+
+      if (actionRow.components.length > 0) {
+        regularButtons.push(actionRow);
+      }
     }
 
     let message;
 
-    // Combine all embeds
-    const allEmbeds = [mainEmbed, ...productEmbeds];
-    console.log(`Sending ${allEmbeds.length} embeds in total`); // Debug
+    // Combine all embeds (main embed + image gallery embeds)
+    const allEmbeds = [mainEmbed, ...imageEmbeds];
+    console.log(`Sending ${allEmbeds.length} embeds in total (1 main + ${imageEmbeds.length} gallery)`); // Debug
+
+    // Combine all components (product buttons + regular buttons)
+    const allComponents = [...productButtons, ...regularButtons];
+    console.log(`Sending ${allComponents.length} component rows`); // Debug
 
     // Check if it's a forum channel
     if (channel.type === 15) { // 15 is the channel type for forum channels
@@ -500,7 +894,7 @@ async function createAndSendEmbed(
         message: {
           content: description.substring(0, 100) + "...",
           embeds: allEmbeds,
-          components: actionRow.components.length > 0 ? [actionRow] : []
+          components: allComponents
         },
         reason: "Created via admin API"
       });
@@ -514,8 +908,8 @@ async function createAndSendEmbed(
       };
 
       // Only add components if we have any
-      if (actionRow.components.length > 0) {
-        messageOptions.components = [actionRow];
+      if (allComponents.length > 0) {
+        messageOptions.components = allComponents;
       }
 
       console.log('Sending message with options:', JSON.stringify(messageOptions, null, 2).substring(0, 500) + '...'); // Debug
