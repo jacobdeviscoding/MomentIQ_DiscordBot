@@ -1,10 +1,11 @@
-const { 
-  Client, 
-  GatewayIntentBits, 
-  EmbedBuilder, 
-  ActionRowBuilder, 
-  ButtonBuilder, 
-  ButtonStyle, 
+
+const {
+  Client,
+  GatewayIntentBits,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   Events,
   ModalBuilder,
   TextInputBuilder,
@@ -14,34 +15,199 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
+const app = express();
 
 // Get environment variables
 const clientId = process.env.CLIENT_ID;
 const clientSecret = process.env.CLIENT_SECRET;
 const port = process.env.PORT || 53134;
-const BACKEND_API_URL = process.env.BACKEND_API_URL || 'http://localhost:8000';
+const BACKEND_API_URL = process.env.BACKEND_API_URL;
 
 // Create Discord client with necessary intents
-const client = new Client({ 
+const client = new Client({
   intents: [
-    GatewayIntentBits.Guilds, 
+    GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMessages
-  ] 
+  ]
 });
-
+app.use(cors({
+  origin: ['https://momentiq-admin.vercel.app', 'http://localhost:5173'],
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
 // Add button interaction handler
 client.on(Events.InteractionCreate, async interaction => {
   // Handle button interactions
   if (interaction.isButton()) {
     try {
       console.log(`Button clicked: ${interaction.customId} by ${interaction.user.tag}`);
-      // Skip handling confirmation buttons here (they're handled separately)
+
+      // Handle product button interactions FIRST (for modal display)
+      // Check if it's a product button (either product_X format or custom buttonId)
+      const productData = global.lastProductData || [];
+      let product = null;
+      let productIndex = -1;
+
+      // First try to find by custom buttonId
+      if (productData.length > 0) {
+        productIndex = productData.findIndex(p => p.buttonId === interaction.customId);
+        if (productIndex !== -1) {
+          product = productData[productIndex];
+        }
+      }
+
+      // If not found by buttonId, try the old product_X format
+      if (!product && interaction.customId.startsWith('product_')) {
+        productIndex = parseInt(interaction.customId.split('_')[1]) - 1;
+        if (productData[productIndex]) {
+          product = productData[productIndex];
+        }
+      }
+
+      // If we found a product, show the modal
+      if (product) {
+        console.log(`Product button clicked: ${interaction.customId} by ${interaction.user.tag}`);
+        console.log(`Found product at index ${productIndex}:`, product);
+
+        // Create a modal with product details (like thread.js)
+        const modal = new ModalBuilder()
+          .setCustomId(`product_modal_${productIndex + 1}`)
+          .setTitle(`${product.name || 'Product'}${product.price ? ` - ${product.price}` : ''}`);
+
+        // Add product information to modal - showing all details
+        const descriptionInput = new TextInputBuilder()
+          .setCustomId('description')
+          .setLabel('Product Description')
+          .setStyle(TextInputStyle.Paragraph)
+          .setValue(product.description || 'No description available')
+          .setRequired(false);
+
+        const priceInput = new TextInputBuilder()
+          .setCustomId('price')
+          .setLabel('Price & Commission')
+          .setStyle(TextInputStyle.Short)
+          .setValue(`Price: ${product.price || 'TBD'} | Commission: ${product.commission || 'TBD'}`)
+          .setRequired(false);
+
+        const statsInput = new TextInputBuilder()
+          .setCustomId('stats')
+          .setLabel('Product Stats')
+          .setStyle(TextInputStyle.Short)
+          .setValue(`Rating: ⭐${product.rating || 'N/A'} | Sold: ${product.sold || '0'}+ units`)
+          .setRequired(false);
+
+        // Add inputs to modal
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(descriptionInput),
+          new ActionRowBuilder().addComponents(priceInput),
+          new ActionRowBuilder().addComponents(statsInput)
+        );
+
+        // Show the modal
+        await interaction.showModal(modal);
+        return; // Important: return here to prevent other handlers from running
+      }
+
+      // Handle sample request buttons
+      if (interaction.customId.startsWith('request_sample_')) {
+        const parts = interaction.customId.split('_');
+        const productIndex = parseInt(parts[2]);
+        const expectedUserId = parts[3]; // User ID from custom ID
+        const buttonId = parts[4]; // Button ID from custom ID
+        const actualUserId = interaction.user.id; // User ID from interaction
+        const productData = global.lastProductData || [];
+        const product = productData[productIndex];
+
+        console.log(`🎯 Sample request button clicked by user: ${interaction.user.id} (${interaction.user.tag})`);
+        console.log(`📦 Product: ${product?.name || 'Unknown'} (Index: ${productIndex})`);
+        console.log(`🔐 Expected User ID: ${expectedUserId}, Actual User ID: ${actualUserId}`);
+        console.log(`⏰ Timestamp: ${new Date().toISOString()}`);
+
+        // Verify user ID matches (security check)
+        if (expectedUserId !== actualUserId) {
+          console.error(`❌ Security error: User ID mismatch! Expected: ${expectedUserId}, Actual: ${actualUserId}`);
+          await interaction.reply({
+            content: 'Security error: User mismatch detected. Please try again.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        if (!product) {
+          await interaction.reply({
+            content: 'Product information not found.',
+            ephemeral: true
+          });
+          return;
+        }
+
+        // First, acknowledge the interaction to prevent timeout
+        await interaction.deferUpdate();
+
+        try {
+          console.log(`🔐 Processing sample request for verified user ${interaction.user.id}, product: ${product.name}`);
+
+          // Use sampleRequestUrl if available, otherwise use product name
+          const productId = product.sampleRequestUrl || product.name;
+
+          // Call API to process the sample request (user is already verified from modal submission)
+          const showcaseResponse = await axios.post(
+            `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+            {
+              add_type: "PRODUCT_ID",
+              product_ids: [productId],
+              discord_id: interaction.user.id
+            },
+            {
+              headers: { 'Content-Type': 'application/json' },
+              timeout: 5000
+            }
+          );
+
+          console.log('✅ Sample request API response:', showcaseResponse.data);
+
+          // Check if the request was successful
+          if (showcaseResponse.data.success) {
+            console.log(`✅ Sample request successful for user ${interaction.user.id}, product: ${product.name}`);
+            await interaction.editReply({
+              content: `✅ Your sample request for **${product.name}** has been submitted! We'll process your request and contact you soon.`,
+              components: []
+            });
+          } else {
+            console.log(`❌ Sample request failed for user ${interaction.user.id}: ${showcaseResponse.data.message || 'Unknown error'}`);
+            await interaction.editReply({
+              content: `❌ Failed to process sample request: ${showcaseResponse.data.message || 'Unknown error'}`,
+              components: []
+            });
+          }
+        } catch (requestError) {
+          console.error(`❌ Error processing sample request for user ${interaction.user.id}:`, requestError);
+          await interaction.editReply({
+            content: `❌ Failed to process your sample request. Please try again later.`,
+            components: []
+          });
+        }
+        return; // Important: return here
+      }
+
+      // Handle cancel request button
+      if (interaction.customId === 'cancel_request') {
+        await interaction.update({
+          content: 'Request cancelled.',
+          components: [],
+          ephemeral: true
+        });
+        return;
+      }
+
+      // Handle confirmation buttons (yes/no)
       if (interaction.customId.startsWith('yes_') || interaction.customId.startsWith('no_')) {
         try {
           // Extract the original customId and URL
           const isYes = interaction.customId.startsWith('yes_');
           const remainingPart = interaction.customId.substring(isYes ? 4 : 3); // Remove 'yes_' or 'no_'
-          
+
           let url = null;
           let baseCustomId = remainingPart;
           if (remainingPart.includes('|url:')) {
@@ -49,7 +215,7 @@ client.on(Events.InteractionCreate, async interaction => {
             baseCustomId = parts[0];
             url = parts[1];
           }
-          
+
           if (!isYes) {
             // User clicked "No" - just close the interaction
             await interaction.update({
@@ -58,64 +224,107 @@ client.on(Events.InteractionCreate, async interaction => {
             });
             return;
           }
-          
+
           // User clicked "Yes" - proceed with the action
-          
+
           // Acknowledge the interaction immediately to prevent timeout
           await interaction.update({
             content: 'Processing your request...',
             components: []
           });
-          
-          // Track the button click by sending to your backend
+
           try {
-            const trackingData = {
-              userId: interaction.user.id,
-              buttonId: baseCustomId,  // This is the original button's ID
-              username: interaction.user.username,
-              timestamp: new Date().toISOString(),
-              guildId: interaction.guild?.id,
-              channelId: interaction.channel?.id,
-              messageId: interaction.message?.id
-            };
-            
-            console.log('Sending tracking data to backend:', trackingData);
-            
-            // Send tracking data to your backend with a timeout
-            const response = await axios.post(
-              `${BACKEND_API_URL}/api/track-button-click`, 
-              trackingData,
-              { timeout: 2000 } // 2 second timeout to ensure we can still reply
+            console.log(`Verifying TikTok authorization for user ${interaction.user.id}`);
+
+            const tikTokAuthResponse = await axios.get(
+              `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+              { timeout: 3000 }
             );
-            
-            console.log('Backend tracking response:', response.data);
-          } catch (trackingError) {
-            // Don't fail the interaction if tracking fails
-            console.error('Error tracking button click:', trackingError);
-          }
-          
-          // Reply to the user with the final message
-          if (url) {
-            // If there's a URL, send it to the user
-            await interaction.editReply({ 
-              content: `Here's your link: ${url}`,
-              components: []
-            });
-          } else {
-            // No URL, just acknowledge the interaction
-            await interaction.editReply({ 
-              content: `Thanks for confirming!`,
+
+            console.log('TikTok auth verification response:', tikTokAuthResponse.data);
+
+            // If the API returns a URL, the user needs to authenticate
+            if (tikTokAuthResponse.data.success && tikTokAuthResponse.data.data && tikTokAuthResponse.data.data.startsWith('https://')) {
+              // Send the auth URL to the user
+              const authUrl = tikTokAuthResponse.data.data;
+
+              // Create button for TikTok auth
+              const authRow = new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                  .setLabel("Authenticate with TikTok")
+                  .setStyle(ButtonStyle.Link)
+                  .setURL(authUrl)
+              );
+
+              await interaction.editReply({
+                content: "You need to authenticate with TikTok before proceeding:",
+                components: [authRow]
+              });
+              return;
+            }
+
+            // User is authenticated with TikTok, proceed with adding to showcase
+            if (url) {
+              try {
+                console.log(`Adding product to showcase for user ${interaction.user.id}, product URL: ${url}`);
+                
+                // Call the API to add product to showcase
+                const showcaseResponse = await axios.post(
+                  `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+                  {
+                    add_type: "PRODUCT_ID",
+                    product_ids: [url],
+                    discord_id: interaction.user.id
+                  },
+                  { 
+                    headers: { 'Content-Type': 'application/json' },
+                    timeout: 5000 
+                  }
+                );
+                
+                console.log('Add to showcase response:', showcaseResponse.data);
+                
+                // Check if the request was successful
+                if (showcaseResponse.data.success) {
+                  await interaction.editReply({
+                    content: `✅ Product successfully added to your TikTok showcase!`,
+                    components: []
+                  });
+                } else {
+                  await interaction.editReply({
+                    content: `❌ Failed to add product to showcase: ${showcaseResponse.data.message || 'Unknown error'}`,
+                    components: []
+                  });
+                }
+              } catch (showcaseError) {
+                console.error('Error adding to showcase:', showcaseError);
+                await interaction.editReply({
+                  content: `❌ Failed to add product to showcase. Please try again later.`,
+                  components: []
+                });
+              }
+            } else {
+              // No URL, just acknowledge the interaction
+              await interaction.editReply({
+                content: `Thanks for confirming!`,
+                components: []
+              });
+            }
+          } catch (error) {
+            console.error('Error processing confirmation:', error);
+            await interaction.editReply({
+              content: 'There was an error processing your request.',
               components: []
             });
           }
         } catch (error) {
           console.error('Error handling confirmation button:', error);
-          
+
           // Try to respond to the user if possible
           if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ 
-              content: 'There was an error processing your request.', 
-              ephemeral: true 
+            await interaction.reply({
+              content: 'There was an error processing your request.',
+              ephemeral: true
             });
           } else {
             await interaction.editReply({
@@ -124,145 +333,207 @@ client.on(Events.InteractionCreate, async interaction => {
             });
           }
         }
+        return; // Important: return here to prevent the code below from executing
       }
-      // Extract URL and base customId
-      let url = null;
-      let baseCustomId = interaction.customId;
-      
-      if (interaction.customId.includes('|url:')) {
-        const parts = interaction.customId.split('|url:');
-        baseCustomId = parts[0];
-        url = parts[1];
+
+      // Handle regular buttons (not confirmation buttons)
+      if (interaction.isButton() && !interaction.customId.startsWith('yes_') && !interaction.customId.startsWith('no_')) {
+        try {
+          // Extract URL and base customId
+          let url = null;
+          let baseCustomId = interaction.customId;
+          
+          if (interaction.customId.includes('|url:')) {
+            const parts = interaction.customId.split('|url:');
+            baseCustomId = parts[0];
+            url = parts[1];
+          }
+          
+          // Log the interaction
+          console.log(`User ${interaction.user.id} clicked button ${baseCustomId}`);
+          
+          // First, defer the reply to prevent timeout
+          await interaction.deferReply({ ephemeral: true });
+          
+          console.log(`Verifying TikTok authorization for user ${interaction.user.tag}`);
+          
+          const tikTokAuthResponse = await axios.get(
+            `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+            { timeout: 3000 }
+          );
+          
+          console.log('TikTok auth verification response:', tikTokAuthResponse.data);
+          
+          // If the API returns a URL, the user needs to authenticate
+          if (tikTokAuthResponse.data.success && tikTokAuthResponse.data.data && tikTokAuthResponse.data.data.startsWith('https://')) {
+            // Send the auth URL to the user
+            const authUrl = tikTokAuthResponse.data.data;
+            
+            // Create button for TikTok auth
+            const authRow = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel("Authenticate with TikTok")
+                .setStyle(ButtonStyle.Link)
+                .setURL(authUrl)
+            );
+            
+            await interaction.editReply({
+              content: "We weren't able to verify your TikTok authorization.\nPlease complete the verification using this link:",
+              components: [authRow]
+            });
+            return;
+          }
+          
+          // Create the confirmation message
+          const confirmRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`yes_${baseCustomId}${url ? `|url:${url}` : ''}`)
+              .setLabel('Yes')
+              .setStyle(ButtonStyle.Success),
+            new ButtonBuilder()
+              .setCustomId(`no_${baseCustomId}`)
+              .setLabel('No')
+              .setStyle(ButtonStyle.Danger)
+          );
+          
+          // Show the confirmation message
+          await interaction.editReply({
+            content: url 
+              ? `Are you sure you want to add to your showcase and request sample?` 
+              : `Are you sure you want to request a sample?`,
+            components: [confirmRow]
+          });
+        } catch (error) {
+          console.error('Error handling button interaction:', error);
+          
+          // Try to respond to the user if possible
+          if (!interaction.replied && !interaction.deferred) {
+            await interaction.reply({ 
+              content: 'There was an error processing your request.', 
+              ephemeral: true 
+            });
+          } else if (interaction.deferred) {
+            await interaction.editReply({
+              content: 'There was an error processing your request.'
+            });
+          }
+        }
       }
-      
-      // Log the interaction
-      console.log(`User ${interaction.user.id} clicked button ${baseCustomId}`);
-      
-      // Create the confirmation message
-      const confirmRow = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`yes_${baseCustomId}${url ? `|url:${url}` : ''}`)
-          .setLabel('Yes')
-          .setStyle(ButtonStyle.Success),
-        new ButtonBuilder()
-          .setCustomId(`no_${baseCustomId}`)
-          .setLabel('No')
-          .setStyle(ButtonStyle.Danger)
-      );
-      
-      // Show the confirmation message
-      await interaction.reply({
-        content: url 
-          ? `Are you sure you want to add to your showcase and request sample?` 
-          : `Are you sure you want to proceed with ${baseCustomId}?`,
-        components: [confirmRow],
-        ephemeral: true
-      });
     } catch (error) {
       console.error('Error handling button interaction:', error);
-      
+
       // Try to respond to the user if possible
       if (!interaction.replied && !interaction.deferred) {
-        await interaction.reply({ 
-          content: 'There was an error processing your request.', 
-          ephemeral: true 
+        await interaction.reply({
+          content: 'There was an error processing your request.',
+          ephemeral: true
         });
       }
     }
   }
-  
-  // Handle confirmation button interactions
-  if (interaction.isButton() && (interaction.customId.startsWith('yes_') || interaction.customId.startsWith('no_'))) {
-    try {
-      console.log('url:', baseCustomId);
 
-      // Extract the original customId and URL
-      const isYes = interaction.customId.startsWith('yes_');
-      const remainingPart = interaction.customId.substring(isYes ? 4 : 3); // Remove 'yes_' or 'no_'
-      
-      let url = null;
-      let baseCustomId = remainingPart;
-      if (remainingPart.includes('|url:')) {
-        const parts = remainingPart.split('|url:');
-        baseCustomId = parts[0];
-        url = parts[1];
-      }
-      
-      if (!isYes) {
-        // User clicked "No" - just close the interaction
-        await interaction.update({
-          content: 'Action cancelled.',
-          components: []
+
+
+  // Handle modal submissions (like thread.js)
+  if (interaction.isModalSubmit() && interaction.customId.startsWith('product_modal_')) {
+    try {
+      const productIndex = parseInt(interaction.customId.split('_')[2]) - 1;
+      const productData = global.lastProductData || [];
+      const product = productData[productIndex];
+
+      if (!product) {
+        await interaction.reply({
+          content: 'Product information not found.',
+          ephemeral: true
         });
         return;
       }
-      
-      // User clicked "Yes" - proceed with the action
-      
-      // Acknowledge the interaction immediately to prevent timeout
-      await interaction.update({
-        content: 'Processing your request...',
-        components: []
-      });
-      
-      // Track the button click by sending to your backend
+
+      // Log user information for tracking (like thread.js)
+      console.log(`🔍 Modal submitted by user: ${interaction.user.id} (${interaction.user.tag})`);
+      console.log(`📦 Product: ${product.name} (Index: ${productIndex})`);
+      console.log(`⏰ Timestamp: ${new Date().toISOString()}`);
+
+      // Defer the reply to prevent timeout
+      await interaction.deferReply({ ephemeral: true });
+
       try {
-        const trackingData = {
-          userId: interaction.user.id,
-          buttonId: baseCustomId,  // This is the original button's ID
-          username: interaction.user.username,
-          timestamp: new Date().toISOString(),
-          guildId: interaction.guild?.id,
-          channelId: interaction.channel?.id,
-          messageId: interaction.message?.id
-        };
-        
-        console.log('Sending tracking data to backend:', trackingData);
-        
-        // Send tracking data to your backend with a timeout
-        const response = await axios.post(
-          `${BACKEND_API_URL}/api/track-button-click`, 
-          trackingData,
-          { timeout: 2000 } // 2 second timeout to ensure we can still reply
+        console.log(`🔐 Verifying TikTok authorization for user ${interaction.user.id}`);
+
+        // Check if user is authenticated with TikTok
+        const tikTokAuthResponse = await axios.get(
+          `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+          { timeout: 3000 }
         );
-        
-        console.log('Backend tracking response:', response.data);
-      } catch (trackingError) {
-        // Don't fail the interaction if tracking fails
-        console.error('Error tracking button click:', trackingError);
-      }
-      
-      // Reply to the user with the final message
-      if (url) {
-        // If there's a URL, send it to the user
-        await interaction.editReply({ 
-          content: `Here's your link: ${url}`,
-          components: []
-        });
-      } else {
-        // No URL, just acknowledge the interaction
-        await interaction.editReply({ 
-          content: `Thanks for confirming!`,
-          components: []
-        });
-      }
-    } catch (error) {
-      console.error('Error handling confirmation button:', error);
-      
-      // Try to respond to the user if possible
-      if (!interaction.replied && !interaction.deferred) {
-        await interaction.reply({ 
-          content: 'There was an error processing your request.', 
-          ephemeral: true 
-        });
-      } else {
+
+        console.log('✅ TikTok auth verification response:', tikTokAuthResponse.data);
+
+        // If the API returns a URL, the user needs to authenticate
+        if (tikTokAuthResponse.data.success && tikTokAuthResponse.data.data && tikTokAuthResponse.data.data.startsWith('https://')) {
+          console.log(`❌ User ${interaction.user.id} needs to authenticate with TikTok`);
+
+          // Send the auth URL to the user
+          const authUrl = tikTokAuthResponse.data.data;
+
+          // Create button for TikTok auth
+          const authRow = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setLabel("Authenticate with TikTok")
+              .setStyle(ButtonStyle.Link)
+              .setURL(authUrl)
+          );
+
+          await interaction.editReply({
+            content: `Hi ${interaction.user.username}! You need to authenticate with TikTok before requesting a sample:`,
+            components: [authRow]
+          });
+          return;
+        }
+
+        console.log(`✅ User ${interaction.user.id} is authenticated with TikTok`);
+
+        // User is verified, show confirmation
+        const confirmRow = new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`request_sample_${productIndex}_${interaction.user.id}_${product.buttonId || 'default'}`) // Include button ID for tracking
+            .setLabel('Request Sample')
+            .setStyle(ButtonStyle.Success),
+          new ButtonBuilder()
+            .setCustomId('cancel_request')
+            .setLabel('Cancel')
+            .setStyle(ButtonStyle.Secondary)
+        );
+
         await interaction.editReply({
+          content: `Hi ${interaction.user.username}! Would you like to request a sample of **${product.name}**?`,
+          components: [confirmRow]
+        });
+
+      } catch (authError) {
+        console.error(`❌ Error verifying TikTok authorization for user ${interaction.user.id}:`, authError);
+        await interaction.editReply({
+          content: 'There was an error processing your request. Please try again later.'
+        });
+      }
+
+    } catch (error) {
+      console.error('Error handling modal submission:', error);
+
+      if (!interaction.replied && !interaction.deferred) {
+        await interaction.reply({
           content: 'There was an error processing your request.',
-          components: []
+          ephemeral: true
+        });
+      } else if (interaction.deferred) {
+        await interaction.editReply({
+          content: 'There was an error processing your request.'
         });
       }
     }
+    return;
   }
+
+
 });
 
 // Initialize Discord client if not in serverless environment
@@ -271,14 +542,12 @@ if (process.env.NODE_ENV !== 'production') {
   client.once('ready', () => {
     console.log(`Bot logged in as ${client.user.tag}`);
   });
-  
+
   client.login(process.env.DISCORD_TOKEN);
 }
 
 // Setup Express server for admin website API
-const app = express();
 app.use(express.json());
-app.use(cors()); // Enable CORS for your Vercel frontend
 
 // Function to ensure Discord client is logged in
 async function ensureClientLoggedIn() {
@@ -293,20 +562,23 @@ async function ensureClientLoggedIn() {
 // API endpoint for admin to create embeds
 app.post('/api/create-embed', async (req, res) => {
   try {
-    const { 
-      channelId, 
-      title, 
-      description, 
-      imageUrl, 
+    const {
+      channelId,
+      title,
+      description,
+      imageUrl,
       thumbnailUrl,
       color,
       fields,
-      buttons
+      buttons,
+      products // Add products parameter
     } = req.body;
-    
+
     // Log the request for debugging
-    console.log('Received create-embed request with buttons:', buttons);
-    
+    console.log('Received create-embed request:');
+    console.log('- Buttons:', buttons);
+    console.log('- Products:', products); // Add this to debug products
+
     // Validate required fields
     if (!channelId) {
       return res.status(400).json({ error: 'Channel ID is required' });
@@ -317,28 +589,29 @@ app.post('/api/create-embed', async (req, res) => {
     if (!description) {
       return res.status(400).json({ error: 'Description is required' });
     }
-    
+
     // Validate admin authentication (implement proper auth)
     // This is a placeholder - implement actual auth
     if (!req.headers.authorization) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
-    
+
     // Ensure client is logged in (important for serverless)
     await ensureClientLoggedIn();
-    
+
     // Create and send embed to Discord
     const embed = await createAndSendEmbed(
-      channelId, 
-      title, 
-      description, 
+      channelId,
+      title,
+      description,
       imageUrl,
       thumbnailUrl,
       color,
       fields,
-      buttons
+      buttons,
+      products // Pass products to the function
     );
-    
+
     res.status(200).json({ success: true, embedId: embed.id });
   } catch (error) {
     console.error('Error creating embed:', error);
@@ -348,75 +621,227 @@ app.post('/api/create-embed', async (req, res) => {
 
 // Function to create and send embed to Discord
 async function createAndSendEmbed(
-  channelId, 
-  title, 
-  description, 
+  channelId,
+  title,
+  description,
   imageUrl,
   thumbnailUrl,
   color = 0x00b4db,
   fields = [],
-  buttons = []
+  buttons = [],
+  products = []
 ) {
   try {
     // Log the channel ID for debugging
     console.log(`Attempting to fetch channel with ID: ${channelId}`);
-    
+    console.log(`Products received:`, products); // Debug products
+
     // Check if the channel ID is valid
     if (!channelId || typeof channelId !== 'string' && typeof channelId !== 'number') {
       throw new Error(`Invalid channel ID format: ${channelId}`);
     }
-    
+
     const channel = await client.channels.fetch(channelId);
-    
+
     if (!channel) {
       throw new Error(`Channel not found with ID: ${channelId}`);
     }
-    
+
     console.log(`Successfully fetched channel: ${channel.name} (${channel.id}), type: ${channel.type}`);
-    
-    // Create the embed
-    const embed = new EmbedBuilder()
+
+    // Create the main embed
+    const mainEmbed = new EmbedBuilder()
       .setTitle(title)
       .setDescription(description)
       .setColor(color || 0x00b4db);
-      
-    if (imageUrl) embed.setImage(imageUrl);
-    if (thumbnailUrl) embed.setThumbnail(thumbnailUrl);
-    
-    // Add fields if provided
+
+    if (imageUrl) mainEmbed.setImage(imageUrl);
+    if (thumbnailUrl) mainEmbed.setThumbnail(thumbnailUrl);
+
+    // Add regular fields first (like GMV and Approval rate) - formatted as single lines
     if (fields && fields.length > 0) {
-      fields.forEach(field => {
+      console.log(`Adding ${fields.length} regular fields to main embed`);
+
+      // Combine all fields into a single field with formatted lines
+      const fieldLines = fields.map(field => {
         if (field.name && field.value) {
-          embed.addFields({ 
-            name: field.name, 
-            value: field.value, 
-            inline: field.inline || false 
-          });
+          return `${field.name}: ${field.value}`;
         }
+        return null;
+      }).filter(line => line !== null);
+
+      if (fieldLines.length > 0) {
+        mainEmbed.addFields({
+          name: '\u200B', // Invisible character
+          value: fieldLines.join('\n'),
+          inline: false
+        });
+      }
+    }
+
+    // Create product fields for main embed (like thread.js)
+    const productFields = [];
+    const validProducts = products.filter(p => p.name && p.imageUrl);
+
+    // Store ALL product data globally for interaction handlers (not just valid ones)
+    // This ensures button indices match the original product array
+    global.lastProductData = products;
+    console.log(`Stored ${products.length} products globally:`, products.map(p => ({ name: p.name, hasImage: !!p.imageUrl })));
+
+    if (validProducts.length > 0) {
+      console.log(`Creating product fields for ${validProducts.length} products`);
+
+
+
+      validProducts.forEach((product, index) => {
+        // Format: Product Title, Price, Earn, Rating with sold count
+        let productInfo = `${product.name}\n`;
+        if (product.price) productInfo += `Price: ${product.price}\n`;
+        if (product.commission) productInfo += `Earn: ${product.commission} 💸\n`;
+
+        // Format rating with sold count: Rating: 4.8 (4.4k)
+        if (product.rating) {
+          let ratingText = `Rating: ${product.rating}`;
+          if (product.sold) {
+            const soldNum = parseInt(product.sold);
+            if (soldNum >= 1000) {
+              ratingText += ` (${(soldNum / 1000).toFixed(1)}k)`;
+            } else {
+              ratingText += ` (${product.sold})`;
+            }
+          }
+          productInfo += ratingText;
+        }
+
+        productFields.push({
+          name: `${index + 1}️⃣ ${product.name}`,
+          value: productInfo || 'Product info',
+          inline: true
+        });
       });
     }
-    
-    // Create buttons if provided
-    const actionRow = new ActionRowBuilder();
+
+    // Add product fields to main embed (after regular fields)
+    if (productFields.length > 0) {
+      console.log(`Adding ${productFields.length} product fields to main embed`);
+      mainEmbed.addFields(productFields);
+    }
+
+    // Create image gallery embeds (like thread.js)
+    const imageEmbeds = [];
+    const galleryUrl = 'https://momentiq.com'; // Gallery grouping URL
+
+    if (validProducts.length > 0) {
+      console.log(`Creating image gallery for ${validProducts.length} products`);
+
+      // Set main embed image to first product and add gallery URL
+      mainEmbed.setImage(validProducts[0].imageUrl);
+      mainEmbed.setURL(galleryUrl);
+      mainEmbed.setFooter({ text: "Click on the image to view all products" });
+
+      // Create additional image embeds for gallery (starting from second product)
+      // Show all images in the gallery
+      validProducts.slice(1).forEach((product, index) => {
+        const actualIndex = index + 1; // Since we start from second product
+
+        // Format: Price, Earn, Rating with sold count
+        let productDescription = '';
+        if (product.price) productDescription += `Price: ${product.price}\n`;
+        if (product.commission) productDescription += `Earn: ${product.commission} 💸\n`;
+
+        // Format rating with sold count: Rating: 4.8 (4.4k)
+        if (product.rating) {
+          let ratingText = `Rating: ${product.rating}`;
+          if (product.sold) {
+            const soldNum = parseInt(product.sold);
+            if (soldNum >= 1000) {
+              ratingText += ` (${(soldNum / 1000).toFixed(1)}k)`;
+            } else {
+              ratingText += ` (${product.sold})`;
+            }
+          }
+          productDescription += ratingText;
+        }
+
+        const imageEmbed = new EmbedBuilder()
+          .setURL(galleryUrl) // Same URL to group with main embed
+          .setTitle(`${actualIndex + 1}️⃣ ${product.name}`)
+          .setDescription(productDescription)
+          .setImage(product.imageUrl)
+          .setColor(color || 0x00b4db);
+
+        imageEmbeds.push(imageEmbed);
+      });
+    }
+
+    // Create product buttons (like thread.js)
+    const productButtons = [];
+    if (validProducts.length > 0) {
+      console.log(`Creating product buttons for ${validProducts.length} products`);
+
+      // Define smooth color styles for buttons (cycling through available Discord button styles)
+      const buttonStyles = [
+        ButtonStyle.Primary,    // Blue
+        ButtonStyle.Success,    // Green
+        ButtonStyle.Secondary,  // Gray
+        ButtonStyle.Danger,     // Red
+        ButtonStyle.Primary,    // Blue (repeat for 5th)
+        ButtonStyle.Success     // Green (repeat for 6th)
+      ];
+
+      // Create buttons in rows of 3
+      const buttonsPerRow = 3;
+      for (let i = 0; i < validProducts.length; i += buttonsPerRow) {
+        const actionRow = new ActionRowBuilder();
+
+        for (let j = i; j < Math.min(i + buttonsPerRow, validProducts.length); j++) {
+          const product = validProducts[j];
+          const buttonLabel = `${j + 1}️⃣ ${product.name}${product.price ? ` - ${product.price}` : ''}`;
+
+          // Truncate label if too long (Discord limit is 80 characters)
+          const truncatedLabel = buttonLabel.length > 80 ? buttonLabel.substring(0, 77) + '...' : buttonLabel;
+
+          // Use custom button ID from product data, or fall back to product index
+          const customId = product.buttonId || `product_${j + 1}`;
+
+          // Use different color for each button (cycling through styles)
+          const buttonStyle = buttonStyles[j % buttonStyles.length];
+
+          const productButton = new ButtonBuilder()
+            .setLabel(truncatedLabel)
+            .setStyle(buttonStyle)
+            .setCustomId(customId);
+
+          actionRow.addComponents(productButton);
+        }
+
+        productButtons.push(actionRow);
+      }
+    }
+
+    // Create regular buttons if provided (in addition to product buttons)
+    const regularButtons = [];
     if (buttons && buttons.length > 0) {
+      const actionRow = new ActionRowBuilder();
+
       buttons.forEach(button => {
         if (!button.label) {
           console.warn('Button missing label, skipping');
           return;
         }
-        
+
         // Get the buttonId
         let customId = button.buttonId || button.customId;
         if (!customId) {
           console.warn('Button missing customId/buttonId, generating random ID');
           customId = `btn_${Math.random().toString(36).substring(2, 10)}`;
         }
-        
+
         // Store URL in the customId if it exists
         if (button.url) {
           customId = `${customId}|url:${button.url}`;
         }
-        
+
         // Map string style names to ButtonStyle enum
         let buttonStyle = ButtonStyle.Primary; // Default to Primary
         if (button.style) {
@@ -431,55 +856,69 @@ async function createAndSendEmbed(
             buttonStyle = button.style;
           }
         }
-        
+
         // Create the button - always use Primary/Secondary/etc, never Link
         const discordButton = new ButtonBuilder()
           .setLabel(button.label)
           .setStyle(buttonStyle)
           .setCustomId(customId);
-        
+
         // Add emoji if provided
         if (button.emoji) {
           discordButton.setEmoji(button.emoji);
         }
-        
+
         actionRow.addComponents(discordButton);
       });
+
+      if (actionRow.components.length > 0) {
+        regularButtons.push(actionRow);
+      }
     }
-    
+
     let message;
-    
+
+    // Combine all embeds (main embed + image gallery embeds)
+    const allEmbeds = [mainEmbed, ...imageEmbeds];
+    console.log(`Sending ${allEmbeds.length} embeds in total (1 main + ${imageEmbeds.length} gallery)`); // Debug
+
+    // Combine all components (product buttons + regular buttons)
+    const allComponents = [...productButtons, ...regularButtons];
+    console.log(`Sending ${allComponents.length} component rows`); // Debug
+
     // Check if it's a forum channel
     if (channel.type === 15) { // 15 is the channel type for forum channels
       // For forum channels, create a thread
       const thread = await channel.threads.create({
-        name: title, // Use the embed title as the thread name
+        name: title,
         message: {
-          content: description.substring(0, 100) + "...", // Short preview of description
-          embeds: [embed],
-          components: actionRow.components.length > 0 ? [actionRow] : []
+          content: description.substring(0, 100) + "...",
+          embeds: allEmbeds,
+          components: allComponents
         },
         reason: "Created via admin API"
       });
-      
+
       console.log(`Created forum thread: ${thread.name} (${thread.id})`);
       message = await thread.fetchStarterMessage();
     } else if (channel.isTextBased()) {
       // For regular text channels
       const messageOptions = {
-        embeds: [embed]
+        embeds: allEmbeds
       };
-      
+
       // Only add components if we have any
-      if (actionRow.components.length > 0) {
-        messageOptions.components = [actionRow];
+      if (allComponents.length > 0) {
+        messageOptions.components = allComponents;
       }
-      
+
+      console.log('Sending message with options:', JSON.stringify(messageOptions, null, 2).substring(0, 500) + '...'); // Debug
       message = await channel.send(messageOptions);
+      console.log('Message sent successfully with ID:', message.id); // Debug
     } else {
-      throw new Error(`Channel with ID ${channelId} cannot receive messages (not a text channel or forum)`);
+      throw new Error(`Channel with ID ${channelId} cannot receive messages`);
     }
-    
+
     return message;
   } catch (error) {
     console.error('Error sending embed:', error);
