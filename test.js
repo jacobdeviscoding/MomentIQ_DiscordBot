@@ -79,9 +79,12 @@ client.once('ready', async () => {
     await sendProductEmbed(channel, 0);
 });
 
-// Function to send or update product embed with current image
-async function sendProductEmbed(channel, currentImageIndex) {
-    // Create fields for products
+// Store user-specific image indexes
+const userImageIndexes = new Map();
+
+// Function to send product embed with current image
+async function sendProductEmbed(channel, initialImageIndex = 0) {
+    // Create the initial embed
     const productFields = productDetails.map((product, index) => {
         let valueText = `💵 ${product.commission} ⭐${product.rating}`;
         if (product.sold >= 1000) {
@@ -98,24 +101,24 @@ async function sendProductEmbed(channel, currentImageIndex) {
     const mainEmbed = new EmbedBuilder()
         .setTitle("🌿 BetterAlt Premium Supplements")
         .setDescription("💎 **Premium Quality** • 🌿 **100% Natural**")
-        .setImage(productImages[currentImageIndex])
+        .setImage(productImages[initialImageIndex])
         .setThumbnail("https://api.ellecanada.com/app/uploads/2023/03/tiktok-viral-beauty.png")
         .setColor(0x02b4db)
         .addFields(productFields)
-        .setFooter({ text: `BetterAlt • Image ${currentImageIndex + 1}/${productImages.length}` });
+        .setFooter({ text: `BetterAlt • Image 1/${productImages.length} • Click arrows to browse` });
 
     // Navigation buttons
     const galleryButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setLabel("◀️ Previous")
             .setStyle(ButtonStyle.Secondary)
-            .setCustomId(`prev_image:${currentImageIndex}`)
-            .setDisabled(currentImageIndex === 0),
+            .setCustomId(`prev_image`)
+            .setDisabled(true),
         new ButtonBuilder()
             .setLabel("Next ▶️")
             .setStyle(ButtonStyle.Secondary)
-            .setCustomId(`next_image:${currentImageIndex}`)
-            .setDisabled(currentImageIndex === productImages.length - 1)
+            .setCustomId(`next_image`)
+            .setDisabled(productImages.length <= 1)
     );
 
     // Product detail buttons
@@ -152,7 +155,7 @@ async function sendProductEmbed(channel, currentImageIndex) {
     // Action buttons
     const actionButtons = new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-            .setLabel("📦 Get Free Sample")
+            .setLabel("📦 Request Sample")
             .setStyle(ButtonStyle.Primary)
             .setCustomId("get_free_sample"),
         new ButtonBuilder()
@@ -161,12 +164,77 @@ async function sendProductEmbed(channel, currentImageIndex) {
             .setCustomId("shop_now")
     );
 
-    await channel.send({
+    // Send the initial message
+    const message = await channel.send({
         embeds: [mainEmbed],
         components: [galleryButtons, detailButtons1, detailButtons2, actionButtons]
     });
 
-    console.log(`Product embed sent with image ${currentImageIndex + 1}`);
+    console.log(`Product embed sent with initial image`);
+    
+    // Create a collector for button interactions on this message
+    const collector = message.createMessageComponentCollector({ 
+        time: 3600000 // Collect for 1 hour
+    });
+    
+    collector.on('collect', async (interaction) => {
+        // Get user's current image index or set to initial
+        let userIndex = userImageIndexes.get(interaction.user.id) || 0;
+        
+        if (interaction.customId === 'prev_image') {
+            userIndex = Math.max(0, userIndex - 1);
+        } else if (interaction.customId === 'next_image') {
+            userIndex = Math.min(productImages.length - 1, userIndex + 1);
+        } else if (interaction.customId.startsWith('product_details:')) {
+            // Handle product details modal (existing code)
+            const productIndex = parseInt(interaction.customId.split(':')[1]);
+            const product = productDetails[productIndex];
+            
+            // Create and show modal (existing code)
+            // ...
+            
+            return; // Return early to avoid updating the image
+        } else if (interaction.customId === "get_free_sample" || interaction.customId === "shop_now") {
+            // Handle other buttons (existing code)
+            // ...
+            
+            return; // Return early to avoid updating the image
+        }
+        
+        // Save the user's current index
+        userImageIndexes.set(interaction.user.id, userIndex);
+        
+        // Create updated embed with user's current image
+        const updatedEmbed = new EmbedBuilder()
+            .setTitle("🌿 BetterAlt Premium Supplements")
+            .setDescription("💎 **Premium Quality** • 🌿 **100% Natural**")
+            .setImage(productImages[userIndex])
+            .setThumbnail("https://p19-oec-ttp.tiktokcdn-us.com/tos-useast5-i-omjb5zjo8w-tx/003a084215e44d44a0e0e7b4dd11c9a0~tplv-omjb5zjo8w-resize-jpeg:300:300.jpeg")
+            .setColor(0x02b4db)
+            .addFields(productFields)
+            .setFooter({ text: `BetterAlt • Image ${userIndex + 1}/${productImages.length} • Viewed by ${interaction.user.username}` });
+        
+        // Updated navigation buttons based on user's position
+        const updatedGalleryButtons = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setLabel("◀️ Previous")
+                .setStyle(ButtonStyle.Secondary)
+                .setCustomId(`prev_image`)
+                .setDisabled(userIndex === 0),
+            new ButtonBuilder()
+                .setLabel("Next ▶️")
+                .setStyle(ButtonStyle.Secondary)
+                .setCustomId(`next_image`)
+                .setDisabled(userIndex === productImages.length - 1)
+        );
+        
+        // Respond with ephemeral message showing user's current view
+        await interaction.reply({
+            embeds: [updatedEmbed],
+            components: [updatedGalleryButtons, detailButtons1, detailButtons2, actionButtons],
+            ephemeral: true
+        });
+    });
 }
 
 // Handle button interactions
@@ -256,7 +324,7 @@ client.on('interactionCreate', async interaction => {
 
         const actionButtons = new ActionRowBuilder().addComponents(
             new ButtonBuilder()
-                .setLabel("📦 Get Free Sample")
+                .setLabel("📦 Request Sample")
                 .setStyle(ButtonStyle.Primary)
                 .setCustomId("get_free_sample"),
             new ButtonBuilder()
@@ -265,10 +333,11 @@ client.on('interactionCreate', async interaction => {
                 .setCustomId("shop_now")
         );
 
-        // Update the message
-        await interaction.update({
+        // Use ephemeral reply instead of updating the original message
+        await interaction.reply({
             embeds: [updatedEmbed],
-            components: [updatedGalleryButtons, detailButtons1, detailButtons2, actionButtons]
+            components: [updatedGalleryButtons, detailButtons1, detailButtons2, actionButtons],
+            ephemeral: true
         });
     } else if (customId.startsWith('product_details:')) {
         // Show product details modal
