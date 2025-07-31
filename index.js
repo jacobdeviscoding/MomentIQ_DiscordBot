@@ -238,7 +238,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
             const tikTokAuthResponse = await axios.get(
               `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
-              { timeout: 3000 }
+              { timeout: 10000 } // Increased timeout to 10 seconds
             );
 
             console.log('TikTok auth verification response:', tikTokAuthResponse.data);
@@ -312,23 +312,50 @@ client.on(Events.InteractionCreate, async interaction => {
             }
           } catch (error) {
             console.error('Error processing confirmation:', error);
+
+            // Handle specific error types
+            let errorMessage = 'There was an error processing your request. Please try again later.';
+
+            if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+              errorMessage = '⏱️ The request timed out. Our servers might be busy. Please try again in a moment.';
+            } else if (error.response?.status === 500) {
+              errorMessage = '🔧 Our servers are experiencing issues. Please try again in a few minutes.';
+            } else if (error.response?.status === 404) {
+              errorMessage = '❌ Service temporarily unavailable. Please try again later.';
+            } else if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
+              errorMessage = '🌐 Unable to connect to our servers. Please check your connection and try again.';
+            }
+
             await interaction.editReply({
-              content: 'There was an error processing your request.',
+              content: errorMessage,
               components: []
             });
           }
         } catch (error) {
           console.error('Error handling confirmation button:', error);
 
+          // Handle specific error types
+          let errorMessage = 'There was an error processing your request. Please try again later.';
+
+          if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+            errorMessage = '⏱️ The request timed out. Our servers might be busy. Please try again in a moment.';
+          } else if (error.response?.status === 500) {
+            errorMessage = '🔧 Our servers are experiencing issues. Please try again in a few minutes.';
+          } else if (error.response?.status === 404) {
+            errorMessage = '❌ Service temporarily unavailable. Please try again later.';
+          } else if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
+            errorMessage = '🌐 Unable to connect to our servers. Please check your connection and try again.';
+          }
+
           // Try to respond to the user if possible
           if (!interaction.replied && !interaction.deferred) {
             await interaction.reply({
-              content: 'There was an error processing your request.',
+              content: errorMessage,
               ephemeral: true
             });
           } else {
             await interaction.editReply({
-              content: 'There was an error processing your request.',
+              content: errorMessage,
               components: []
             });
           }
@@ -359,7 +386,7 @@ client.on(Events.InteractionCreate, async interaction => {
           
           const tikTokAuthResponse = await axios.get(
             `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
-            { timeout: 3000 }
+            { timeout: 10000 } // Increased timeout to 10 seconds
           );
           
           console.log('TikTok auth verification response:', tikTokAuthResponse.data);
@@ -405,16 +432,29 @@ client.on(Events.InteractionCreate, async interaction => {
           });
         } catch (error) {
           console.error('Error handling button interaction:', error);
-          
+
+          // Handle specific error types
+          let errorMessage = 'There was an error processing your request. Please try again later.';
+
+          if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+            errorMessage = '⏱️ The request timed out. Our servers might be busy. Please try again in a moment.';
+          } else if (error.response?.status === 500) {
+            errorMessage = '🔧 Our servers are experiencing issues. Please try again in a few minutes.';
+          } else if (error.response?.status === 404) {
+            errorMessage = '❌ Service temporarily unavailable. Please try again later.';
+          } else if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
+            errorMessage = '🌐 Unable to connect to our servers. Please check your connection and try again.';
+          }
+
           // Try to respond to the user if possible
           if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ 
-              content: 'There was an error processing your request.', 
-              ephemeral: true 
+            await interaction.reply({
+              content: errorMessage,
+              ephemeral: true
             });
           } else if (interaction.deferred) {
             await interaction.editReply({
-              content: 'There was an error processing your request.'
+              content: errorMessage
             });
           }
         }
@@ -422,10 +462,23 @@ client.on(Events.InteractionCreate, async interaction => {
     } catch (error) {
       console.error('Error handling button interaction:', error);
 
+      // Handle specific error types
+      let errorMessage = 'There was an error processing your request. Please try again later.';
+
+      if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+        errorMessage = '⏱️ The request timed out. Our servers might be busy. Please try again in a moment.';
+      } else if (error.response?.status === 500) {
+        errorMessage = '🔧 Our servers are experiencing issues. Please try again in a few minutes.';
+      } else if (error.response?.status === 404) {
+        errorMessage = '❌ Service temporarily unavailable. Please try again later.';
+      } else if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
+        errorMessage = '🌐 Unable to connect to our servers. Please check your connection and try again.';
+      }
+
       // Try to respond to the user if possible
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
-          content: 'There was an error processing your request.',
+          content: errorMessage,
           ephemeral: true
         });
       }
@@ -463,7 +516,7 @@ client.on(Events.InteractionCreate, async interaction => {
         // Check if user is authenticated with TikTok
         const tikTokAuthResponse = await axios.get(
           `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
-          { timeout: 3000 }
+          { timeout: 10000 } // Increased timeout to 10 seconds
         );
 
         console.log('✅ TikTok auth verification response:', tikTokAuthResponse.data);
@@ -511,22 +564,49 @@ client.on(Events.InteractionCreate, async interaction => {
 
       } catch (authError) {
         console.error(`❌ Error verifying TikTok authorization for user ${interaction.user.id}:`, authError);
+
+        // Handle specific error types
+        let errorMessage = 'There was an error processing your request. Please try again later.';
+
+        if (authError.code === 'ECONNABORTED' || authError.message.includes('timeout')) {
+          errorMessage = '⏱️ The authentication check timed out. Our servers might be busy. Please try again in a moment.';
+        } else if (authError.response?.status === 500) {
+          errorMessage = '🔧 Our authentication servers are experiencing issues. Please try again in a few minutes.';
+        } else if (authError.response?.status === 404) {
+          errorMessage = '❌ Authentication service temporarily unavailable. Please try again later.';
+        } else if (authError.code === 'ENOTFOUND' || authError.code === 'ECONNREFUSED') {
+          errorMessage = '🌐 Unable to connect to authentication servers. Please check your connection and try again.';
+        }
+
         await interaction.editReply({
-          content: 'There was an error processing your request. Please try again later.'
+          content: errorMessage
         });
       }
 
     } catch (error) {
       console.error('Error handling modal submission:', error);
 
+      // Handle specific error types
+      let errorMessage = 'There was an error processing your request. Please try again later.';
+
+      if (error.code === 'ECONNABORTED' || error.message.includes('timeout')) {
+        errorMessage = '⏱️ The request timed out. Our servers might be busy. Please try again in a moment.';
+      } else if (error.response?.status === 500) {
+        errorMessage = '🔧 Our servers are experiencing issues. Please try again in a few minutes.';
+      } else if (error.response?.status === 404) {
+        errorMessage = '❌ Service temporarily unavailable. Please try again later.';
+      } else if (error.code === 'ENOTFOUND' || error.code === 'ECONNREFUSED') {
+        errorMessage = '🌐 Unable to connect to our servers. Please check your connection and try again.';
+      }
+
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
-          content: 'There was an error processing your request.',
+          content: errorMessage,
           ephemeral: true
         });
       } else if (interaction.deferred) {
         await interaction.editReply({
-          content: 'There was an error processing your request.'
+          content: errorMessage
         });
       }
     }
