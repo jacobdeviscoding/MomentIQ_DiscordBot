@@ -1,3 +1,16 @@
+from enum import Enum
 
 TIKTOK_SHOWCASE_PRODUCT = "Add Showcase Products"
 TIKTOK_AUTH = "TikTok Auth"
+
+
+class CeleryQueue(Enum):
+    URGENT = "urgent"
+    DEFAULT = "default"
+
+    def __str__(self):
+        return self.value
+
+    def task_name(self, identifier):
+        """Convenience method for creating a task name"""
+        return f"{self.value}:{identifier}"

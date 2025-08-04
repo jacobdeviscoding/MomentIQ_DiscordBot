@@ -10,6 +10,8 @@ from ..commons import prepare_creator_auth_link
 from tiktok.utils.stats import check_creator_qualify_brand_stats
 from tiktok.utils.check_commission_rate import (
     get_products_with_higher_commission,
+    prepare_payload_to_add_showcase_products,
+    prepare_payload_to_remove_showcase_products,
 )
 
 
@@ -46,18 +48,19 @@ class ShowCaseProductHandler(ResponseMixin):
                     status_code=status.HTTP_400_BAD_REQUEST,
                 )
 
-            # TODO: Once we will get the DB of Products along with commission rates, check if anyother product has more commission rate than the one user is trying to add.
             creator_showcase_products = self.creator_api.get_the_showcase_products(
                 discord_id=discord_id,
             )
-            # TODO: Get product id using product link, so we can get the product object from client DB to check the commision rate
             results = get_products_with_higher_commission(
                 serializer.validated_data.get("products"), creator_showcase_products
             )
-
-            self.creator_api.add_product_to_showcase(serializer.validated_data)
+            to_remove_from_showcase = prepare_payload_to_remove_showcase_products(results)
+            to_add_showcase = prepare_payload_to_add_showcase_products(results)
+            if to_remove_from_showcase:
+                self.creator_api.remove_the_showcase_product(discord_id, to_remove_from_showcase)
+            self.creator_api.add_product_to_showcase(to_add_showcase, discord_id)
             return self.success_response(
-                message="Successfully added the show case product."
+                message="Successfully added the showcase product."
             )
         except ValidationError as e:
             logger.error(f"Validation error: {e}")

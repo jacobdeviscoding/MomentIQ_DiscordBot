@@ -1,6 +1,9 @@
 from django.db import transaction
 from core.models import User
+from tiktok.models import TTCreator
 from core.logger import logger
+from typing import Tuple, Optional, List, Dict
+from tiktok.external_db import ExternalDBReader
 
 
 class UserService:
@@ -53,3 +56,38 @@ class UserService:
             return True
         except User.DoesNotExist:
             return False
+
+
+class CreatorService:
+    external_db = ExternalDBReader(db_alias="external_db")
+
+    def get_all_creators(self):
+        """
+        Retrieve all creators from the database.
+
+        Returns:
+            QuerySet: A queryset containing all User instances with is_creator=True.
+        """
+        return TTCreator.objects.all().select_related('discord_id')
+
+    def is_product_in_tap_campaign(self, product_id: str) -> Tuple[bool, dict]:
+        """
+        Check if a product is part of any Tap Campaign.
+
+        Args:
+            product_id (str): The ID of the product to check.
+
+        Returns:
+            bool: True if the product is in a Tap Campaign, False otherwise.
+        """
+        if not product_id:
+            return False, {}
+        query = """
+            SELECT product_link
+            FROM products
+            WHERE product_id = %s
+        """
+        result = self.external_db.fetch_one(query, (product_id,))
+        if result is None:
+            return False, {}
+        return True, result

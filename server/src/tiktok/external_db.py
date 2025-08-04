@@ -29,6 +29,7 @@ class ExternalDBReader:
             raise ImproperlyConfigured(
                 f"Database alias '{self.db_alias}' not found in settings.DATABASES"
             )
+        ...
 
     @contextmanager
     def get_cursor(self):

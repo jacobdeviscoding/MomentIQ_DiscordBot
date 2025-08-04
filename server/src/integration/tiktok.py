@@ -1,9 +1,11 @@
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
 import json
 import requests
 from django.conf import settings
 from tiktok.mixins.tiktok import TikTokAuthMixin
 from requests.exceptions import RequestException
+
+from core.logger import logger
 
 
 class TikTokCreatorAPI:
@@ -30,16 +32,15 @@ class CreatorAPI(TikTokAuthMixin):
 
     BASE_URL = settings.API_BASE_URL
 
-    def add_product_to_showcase(self, data: Dict[str, Any]) -> Dict[str, Any]:
+    def add_product_to_showcase(
+        self, data: List[str], discord_id: str
+    ) -> Dict[str, Any]:
         """
         Add products to a TikTok showcase.
 
         Args:
-            data: Dictionary containing:
-                - discord_id: User's Discord ID
-                - add_type: Type of addition
-                - product_ids: List of product IDs to showcase
-                - product_link: Link to the product
+            data: List of products links to be added to the showcase.
+            discord_id: The Discord ID of the user.
 
         Returns:
             Dict containing the API response
@@ -51,11 +52,11 @@ class CreatorAPI(TikTokAuthMixin):
         showcase_products_url = (
             f"{self.BASE_URL}affiliate_creator/202405/showcases/products/add"
         )
-        self.user = data.get("discord_id")
+        self.user = discord_id
 
         payload = {
-            "add_type": data.get("add_type"),
-            "product_link": data.get("product_links"),
+            "add_type": "PRODUCT_LINK",
+            "product_link": data,
         }
         payload = json.dumps(payload, separators=(",", ":"))
 
@@ -121,7 +122,7 @@ class CreatorAPI(TikTokAuthMixin):
             raise RequestException(f"Failed to fetch showcase products: {str(e)}")
 
     def remove_the_showcase_product(
-        self, discord_id: str, product_id: str
+        self, discord_id: str, product_ids: list
     ) -> Dict[str, Any]:
         """
         Remove a product from the TikTok showcase.
@@ -137,13 +138,13 @@ class CreatorAPI(TikTokAuthMixin):
             self.user = discord_id
             remove_url = f"{self.BASE_URL}affiliate_creator/202409/showcases/products"
             payload = {
-                "product_ids": [product_id],
+                "product_ids": product_ids,
             }
             payload = json.dumps(payload, separators=(",", ":"))
             signed_url = self.get_signed_url(remove_url, payload)
 
             response = self._make_request(
-                method="delete",
+                method="DELETE",
                 url=signed_url,
                 headers=self.base_headers,
                 timeout=30,
@@ -154,28 +155,6 @@ class CreatorAPI(TikTokAuthMixin):
 
         except RequestException as e:
             raise RequestException(f"Failed to remove showcase product: {str(e)}")
-
-    def search_sample_applications(self, discord_id: str) -> object:
-        try:
-            self.user = discord_id
-            sample_application_url = (
-                f"{self.BASE_URL}affiliate_seller/202409/sample_applications/search"
-            )
-            payload = {"creator_user_id": self.creator_auth_info.creator_user_id}
-            payload = json.dumps(payload, separators=(",", ":"))
-            signed_url = self.get_signed_url(sample_application_url, payload)
-
-            response = self._make_request(
-                method="post",
-                url=signed_url,
-                headers=self.base_headers,
-                timeout=30,
-                data=payload,
-            )
-            response.raise_for_status()
-            return response.json()
-        except Exception as e:
-            raise RequestException(f"Failed to search sample applications: {str(e)}")
 
     def get_creator_profile(self, discord_id: str) -> object:
         try:
@@ -250,3 +229,41 @@ class SellerAPI(TikTokAuthMixin):
             return response.json()
         except Exception as e:
             raise RequestException(f"Failed to get creator performance: {str(e)}")
+
+    def search_sample_applications(self, discord_id: str) -> object:
+        try:
+
+            self.user = discord_id
+            sample_application_url = (
+                f"{self.BASE_URL}affiliate_seller/202409/sample_applications/search"
+            )
+            sample_requests = []
+            next_page_token = None
+            while True:
+                additional_params = {"page_size": 50}
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+                signed_url = self.get_signed_url(
+                    sample_application_url, additional_params=additional_params
+                )
+                headers = {
+                    "x-tts-access-token": self.seller_auth_info.access_token,
+                    "Content-Type": "application/json",
+                }
+                response = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=headers,
+                    timeout=30,
+                )
+                logger.info("Successfully fetched sample applications.")
+                logger.debug(f"Sample applications response: {response.json()}")
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                next_page_token = response_data.get("next_page_token", None)
+                sample_requests.extend(response_data.get("sample_applications", []))
+                if not next_page_token:
+                    break
+            return sample_requests
+        except Exception as e:
+            raise RequestException(f"Failed to search sample applications: {str(e)}")

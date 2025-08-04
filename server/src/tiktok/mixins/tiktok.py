@@ -156,6 +156,10 @@ class TikTokAuthMixin:
                 response = requests.post(
                     url=url, headers=headers, data=data, timeout=timeout
                 )
+            elif method.lower() == "delete":
+                response = requests.delete(
+                    url=url, headers=headers, data=data, timeout=timeout
+                )
             else:
                 raise ValueError(f"Unsupported HTTP method: {method}")
 
