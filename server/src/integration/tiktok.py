@@ -95,7 +95,7 @@ class CreatorAPI(TikTokAuthMixin):
                 f"{self.BASE_URL}affiliate_creator/202405/showcases/products"
             )
             while True:
-                additional_params = {"page_size": 20, "origin": "LIVE"}
+                additional_params = {"page_size": 20, "origin": "SHOWCASE"}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
 
@@ -244,7 +244,9 @@ class SellerAPI(TikTokAuthMixin):
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
                 signed_url = self.get_signed_url(
-                    sample_application_url, additional_params=additional_params
+                    base_url=sample_application_url,
+                    additional_params=additional_params,
+                    shop=True,
                 )
                 headers = {
                     "x-tts-access-token": self.seller_auth_info.access_token,
