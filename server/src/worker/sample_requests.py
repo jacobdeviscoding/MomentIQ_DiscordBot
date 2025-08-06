@@ -3,7 +3,7 @@ from celery import shared_task
 from core.constants import CeleryQueue
 from django.conf import settings
 from tiktok.services.user import CreatorService
-from integration.tiktok import SellerAPI
+from integration.tiktok import SellerAPI, CreatorAPI
 from core.logger import logger
 
 
@@ -16,6 +16,7 @@ def get_sample_requests():
     """
     creator_service = CreatorService()
     seller_api = SellerAPI()
+    creator_api = CreatorAPI()
     creators = creator_service.get_all_creators()
     logger.info(f"Found {len(creators)} creators to process sample requests.")
 
