@@ -79,10 +79,10 @@ def prepare_payload_to_add_showcase_products(
     Returns:
         List of dictionaries containing the payload for the API request.
     """
-    list_of_product_payloads = ""
+    list_of_product_payloads = []
     for is_valid, product_data in products:
         if not is_valid and product_data is None:
             continue
         link, _ = product_data
-        list_of_product_payloads += link
-    return list_of_product_payloads
+        list_of_product_payloads.append(link)
+    return ",".join(list_of_product_payloads)
