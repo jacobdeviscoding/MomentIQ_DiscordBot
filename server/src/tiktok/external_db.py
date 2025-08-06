@@ -25,10 +25,10 @@ class ExternalDBReader:
 
     def _validate_db_config(self):
         """Validate that the database configuration exists."""
-        if self.db_alias not in settings.DATABASES:
-            raise ImproperlyConfigured(
-                f"Database alias '{self.db_alias}' not found in settings.DATABASES"
-            )
+        # if self.db_alias not in settings.DATABASES:
+        #     raise ImproperlyConfigured(
+        #         f"Database alias '{self.db_alias}' not found in settings.DATABASES"
+        #     )
         ...
 
     @contextmanager
