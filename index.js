@@ -44,20 +44,27 @@ client.on(Events.InteractionCreate, async interaction => {
       console.log(`Button clicked: ${interaction.customId} by ${interaction.user.tag}`);
 
       // Handle product button interactions FIRST (for modal display)
-      // Check if it's a product button (either product_X format or custom buttonId)
+      // Check if it's a product button (either product_X format or custom affiliateLink)
       const productData = global.lastProductData || [];
       let product = null;
       let productIndex = -1;
 
-      // First try to find by custom buttonId
+      // First try to find by combined affiliateLink_productId_gmv_approvalRate
       if (productData.length > 0) {
-        productIndex = productData.findIndex(p => p.buttonId === interaction.customId);
+        productIndex = productData.findIndex(p => {
+          // Check if customId starts with the product's affiliateLink_productId
+          if (p.affiliateLink && p.productId) {
+            const baseId = `${p.affiliateLink}_${p.productId}`;
+            return interaction.customId.startsWith(baseId);
+          }
+          return p.affiliateLink === interaction.customId;
+        });
         if (productIndex !== -1) {
           product = productData[productIndex];
         }
       }
 
-      // If not found by buttonId, try the old product_X format
+      // If not found by affiliateLink, try the old product_X format
       if (!product && interaction.customId.startsWith('product_')) {
         productIndex = parseInt(interaction.customId.split('_')[1]) - 1;
         if (productData[productIndex]) {
@@ -114,7 +121,8 @@ client.on(Events.InteractionCreate, async interaction => {
         const parts = interaction.customId.split('_');
         const productIndex = parseInt(parts[2]);
         const expectedUserId = parts[3]; // User ID from custom ID
-        const buttonId = parts[4]; // Button ID from custom ID
+        const affiliateLink = parts[4]; // Affiliate Link from custom ID
+        const productId = parts[5]; // Product ID from custom ID
         const actualUserId = interaction.user.id; // User ID from interaction
         const productData = global.lastProductData || [];
         const product = productData[productIndex];
@@ -148,8 +156,8 @@ client.on(Events.InteractionCreate, async interaction => {
         try {
           console.log(`🔐 Processing sample request for verified user ${interaction.user.id}, product: ${product.name}`);
 
-          // Use sampleRequestUrl if available, otherwise use product name
-          const productId = product.sampleRequestUrl || product.name;
+          // Use productId if available, otherwise use product name
+          const productId = product.productId || product.name;
 
           // Call API to process the sample request (user is already verified from modal submission)
           const showcaseResponse = await axios.post(
@@ -267,25 +275,44 @@ client.on(Events.InteractionCreate, async interaction => {
             if (url) {
               try {
                 console.log(`Adding product to showcase for user ${interaction.user.id}, product URL: ${url}`);
-                
-                // Call the API to add product to showcase
+
+                // Parse the combined buttonId (affiliateLink_productId_gmv_approvalRate)
+                const parts = baseCustomId.split('_');
+                const affiliateLink = parts[0];
+                const productId = parts[1];
+                const gmvValue = parts[2] || "0";
+                const approvalRate = parts[3] || "0";
+
+                console.log('🔍 Debug - Parsed from customId:', { affiliateLink, productId, gmvValue, approvalRate });
+
+                console.log(`Extracted data - Affiliate Link: ${affiliateLink}, Product ID: ${productId}, GMV: ${gmvValue}, Approval Rate: ${approvalRate}`);
+
+                // Call the new API format
                 const showcaseResponse = await axios.post(
                   `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
                   {
-                    add_type: "PRODUCT_ID",
-                    product_ids: [url],
-                    discord_id: interaction.user.id
+                    products: [
+                      {
+                        link: `https://affiliate-us.tiktok.com/api/v1/share/${affiliateLink}`,
+                        id: productId,
+                        commission_rate: approvalRate
+                      }
+                    ],
+                    discord_id: interaction.user.id,
+                    brand_stats: {
+                      last_30d_gmv: gmvValue
+                    }
                   },
-                  { 
+                  {
                     headers: { 'Content-Type': 'application/json' },
-                    timeout: 5000 
+                    timeout: 10000
                   }
                 );
                 
-                console.log('Add to showcase response:', showcaseResponse.data);
-                
-                // Check if the request was successful
-                if (showcaseResponse.data.success) {
+                console.log('Add to showcase response:', showcaseResponse.status, showcaseResponse.data);
+
+                // Check if the request was successful (200 status)
+                if (showcaseResponse.status === 200) {
                   await interaction.editReply({
                     content: `✅ Product successfully added to your TikTok showcase!`,
                     components: []
@@ -298,17 +325,102 @@ client.on(Events.InteractionCreate, async interaction => {
                 }
               } catch (showcaseError) {
                 console.error('Error adding to showcase:', showcaseError);
+
+                // Handle specific error responses
+                let errorMessage = '❌ Failed to add product to showcase. Please try again later.';
+
+                if (showcaseError.response) {
+                  const status = showcaseError.response.status;
+                  if (status === 400) {
+                    errorMessage = '❌ Invalid product data. Please check the product information.';
+                  } else if (status === 404) {
+                    errorMessage = '❌ Product data is invalid or not found.';
+                  }
+                }
+
                 await interaction.editReply({
-                  content: `❌ Failed to add product to showcase. Please try again later.`,
+                  content: errorMessage,
                   components: []
                 });
               }
             } else {
-              // No URL, just acknowledge the interaction
-              await interaction.editReply({
-                content: `Thanks for confirming!`,
-                components: []
-              });
+              // No URL, but we still have the baseCustomId (combined affiliateLink_productId_gmv_approvalRate)
+              if (baseCustomId && baseCustomId.includes('_')) {
+                try {
+                  // Parse the combined buttonId (affiliateLink_productId_gmv_approvalRate)
+                  const parts = baseCustomId.split('_');
+                  const affiliateLink = parts[0];
+                  const productId = parts[1];
+                  const gmvValue = parts[2] || "0";
+                  const approvalRate = parts[3] || "0";
+
+                  console.log('🔍 Debug (baseCustomId) - Parsed from customId:', { affiliateLink, productId, gmvValue, approvalRate });
+
+                  console.log(`Processing baseCustomId - Affiliate Link: ${affiliateLink}, Product ID: ${productId}, GMV: ${gmvValue}, Approval Rate: ${approvalRate}`);
+
+                  // Call the new API format
+                  const showcaseResponse = await axios.post(
+                    `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+                    {
+                      products: [
+                        {
+                          link: `https://affiliate-us.tiktok.com/api/v1/share/${affiliateLink}`,
+                          id: productId,
+                          commission_rate: approvalRate
+                        }
+                      ],
+                      discord_id: interaction.user.id,
+                      brand_stats: {
+                        last_30d_gmv: gmvValue
+                      }
+                    },
+                    {
+                      headers: { 'Content-Type': 'application/json' },
+                      timeout: 10000
+                    }
+                  );
+
+                  console.log('Add to showcase response (baseCustomId):', showcaseResponse.status, showcaseResponse.data);
+
+                  // Check if the request was successful (200 status)
+                  if (showcaseResponse.status === 200) {
+                    await interaction.editReply({
+                      content: `✅ Product successfully added to your TikTok showcase!`,
+                      components: []
+                    });
+                  } else {
+                    await interaction.editReply({
+                      content: `❌ Failed to add product to showcase: ${showcaseResponse.data.message || 'Unknown error'}`,
+                      components: []
+                    });
+                  }
+                } catch (showcaseError) {
+                  console.error('Error adding to showcase (baseCustomId):', showcaseError);
+
+                  // Handle specific error responses
+                  let errorMessage = '❌ Failed to add product to showcase. Please try again later.';
+
+                  if (showcaseError.response) {
+                    const status = showcaseError.response.status;
+                    if (status === 400) {
+                      errorMessage = '❌ Invalid product data. Please check the product information.';
+                    } else if (status === 404) {
+                      errorMessage = '❌ Product data is invalid or not found.';
+                    }
+                  }
+
+                  await interaction.editReply({
+                    content: errorMessage,
+                    components: []
+                  });
+                }
+              } else {
+                // No valid data, just acknowledge the interaction
+                await interaction.editReply({
+                  content: `Thanks for confirming!`,
+                  components: []
+                });
+              }
             }
           } catch (error) {
             console.error('Error processing confirmation:', error);
@@ -495,7 +607,7 @@ client.on(Events.InteractionCreate, async interaction => {
         // User is verified, show confirmation
         const confirmRow = new ActionRowBuilder().addComponents(
           new ButtonBuilder()
-            .setCustomId(`request_sample_${productIndex}_${interaction.user.id}_${product.buttonId || 'default'}`) // Include button ID for tracking
+            .setCustomId(`request_sample_${productIndex}_${interaction.user.id}_${product.affiliateLink || 'default'}_${product.productId || 'default'}_0_0`) // Include affiliate link, product ID, and placeholder GMV/approval rate
             .setLabel('Request Sample')
             .setStyle(ButtonStyle.Success),
           new ButtonBuilder()
@@ -683,10 +795,12 @@ async function createAndSendEmbed(
     const productFields = [];
     const validProducts = products.filter(p => p.name && p.imageUrl);
 
-    // Store ALL product data globally for interaction handlers (not just valid ones)
+    // Store ALL product data and fields globally for interaction handlers (not just valid ones)
     // This ensures button indices match the original product array
     global.lastProductData = products;
+    global.lastFieldsData = fields; // Store fields for GMV and approval rate
     console.log(`Stored ${products.length} products globally:`, products.map(p => ({ name: p.name, hasImage: !!p.imageUrl })));
+    console.log(`🔍 Stored ${fields?.length || 0} fields globally:`, JSON.stringify(fields, null, 2));
 
     if (validProducts.length > 0) {
       console.log(`Creating product fields for ${validProducts.length} products`);
@@ -801,8 +915,29 @@ async function createAndSendEmbed(
           // Truncate label if too long (Discord limit is 80 characters)
           const truncatedLabel = buttonLabel.length > 80 ? buttonLabel.substring(0, 77) + '...' : buttonLabel;
 
-          // Use custom button ID from product data, or fall back to product index
-          const customId = product.buttonId || `product_${j + 1}`;
+          // Extract GMV and approval rate from fields for this button
+          let gmvValue = "0";
+          let approvalRate = "0";
+
+          if (fields && fields.length > 0) {
+            fields.forEach(field => {
+              if (field.name && field.value) {
+                if (field.name.includes('30 Day GMV') || field.name.includes('GMV')) {
+                  const match = field.value.match(/\$?(\d+)/);
+                  if (match) gmvValue = match[1];
+                }
+                if (field.name.includes('Approval rate') || field.name.toLowerCase().includes('approval')) {
+                  const match = field.value.match(/(\d+)/);
+                  if (match) approvalRate = match[1];
+                }
+              }
+            });
+          }
+
+          // Use combined affiliateLink_productId_gmv_approvalRate format
+          const customId = (product.affiliateLink && product.productId)
+            ? `${product.affiliateLink}_${product.productId}_${gmvValue}_${approvalRate}`
+            : product.affiliateLink || `product_${j + 1}`;
 
           // Use different color for each button (cycling through styles)
           const buttonStyle = buttonStyles[j % buttonStyles.length];
@@ -830,10 +965,31 @@ async function createAndSendEmbed(
           return;
         }
 
-        // Get the buttonId
-        let customId = button.buttonId || button.customId;
+        // Extract GMV and approval rate from fields for regular buttons
+        let gmvValue = "0";
+        let approvalRate = "0";
+
+        if (fields && fields.length > 0) {
+          fields.forEach(field => {
+            if (field.name && field.value) {
+              if (field.name.includes('30 Day GMV') || field.name.includes('GMV')) {
+                const match = field.value.match(/\$?(\d+)/);
+                if (match) gmvValue = match[1];
+              }
+              if (field.name.includes('Approval rate') || field.name.toLowerCase().includes('approval')) {
+                const match = field.value.match(/(\d+)/);
+                if (match) approvalRate = match[1];
+              }
+            }
+          });
+        }
+
+        // Get the combined affiliateLink_productId_gmv_approvalRate or fallback
+        let customId = (button.affiliateLink && button.productId)
+          ? `${button.affiliateLink}_${button.productId}_${gmvValue}_${approvalRate}`
+          : button.affiliateLink || button.customId;
         if (!customId) {
-          console.warn('Button missing customId/buttonId, generating random ID');
+          console.warn('Button missing customId/affiliateLink, generating random ID');
           customId = `btn_${Math.random().toString(36).substring(2, 10)}`;
         }
 

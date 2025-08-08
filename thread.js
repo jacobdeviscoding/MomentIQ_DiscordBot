@@ -906,10 +906,12 @@ async function createAndSendEmbed(
           return;
         }
 
-        // Get the buttonId
-        let customId = button.buttonId || button.customId;
+        // Get the combined affiliateLink_productId or fallback to affiliateLink
+        let customId = (button.affiliateLink && button.productId)
+          ? `${button.affiliateLink}_${button.productId}`
+          : button.affiliateLink || button.customId;
         if (!customId) {
-          console.warn('Button missing customId/buttonId, generating random ID');
+          console.warn('Button missing customId/affiliateLink, generating random ID');
           customId = `btn_${Math.random().toString(36).substring(2, 10)}`;
         }
 
