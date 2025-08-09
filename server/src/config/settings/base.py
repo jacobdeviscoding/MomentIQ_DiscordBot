@@ -115,6 +115,11 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
+CSRF_TRUSTED_ORIGINS = [
+    "https://api.bemomentiq.com",
+]
+
+
 SPECTACULAR_SETTINGS = {
     "TITLE": "Discord Bot APIs",
     "DESCRIPTION": "APIs for Discord Bot",
