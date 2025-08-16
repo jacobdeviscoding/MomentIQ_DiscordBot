@@ -43,9 +43,9 @@ class ShowCaseProductHandler(ResponseMixin):
                 creator_stats=creator_marketplace_performance,
                 brand_stats=serializer.validated_data.get("brand_stats"),
             ):
-                return self.error_response(
+                return self.failure_response(
                     message="Creator does not qualify for brand stats.",
-                    status_code=status.HTTP_400_BAD_REQUEST,
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
             creator_showcase_products = self.creator_api.get_the_showcase_products(
@@ -54,18 +54,21 @@ class ShowCaseProductHandler(ResponseMixin):
             results = get_products_with_higher_commission(
                 serializer.validated_data.get("products"), creator_showcase_products
             )
-            to_remove_from_showcase = prepare_payload_to_remove_showcase_products(results)
+            to_remove_from_showcase = prepare_payload_to_remove_showcase_products(
+                results
+            )
             to_add_showcase = prepare_payload_to_add_showcase_products(results)
             if to_remove_from_showcase:
-                self.creator_api.remove_the_showcase_product(discord_id, to_remove_from_showcase)
+                self.creator_api.remove_the_showcase_product(
+                    discord_id, to_remove_from_showcase
+                )
             self.creator_api.add_product_to_showcase(to_add_showcase, discord_id)
             return self.success_response(
                 message="Successfully added the showcase product."
             )
         except ValidationError as e:
             logger.error(f"Validation error: {e}")
-            return self.error_response(
-                message="Invalid data provided.",
-                status_code=status.HTTP_400_BAD_REQUEST,
-                errors=str(e),
+            return self.failure_response(
+                status=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
             )
