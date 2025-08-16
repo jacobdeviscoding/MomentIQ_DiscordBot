@@ -2,7 +2,7 @@ from .base import *
 
 print("Dev Config file loaded")
 
-DEBUG = False
+DEBUG = True
 ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
 
 
