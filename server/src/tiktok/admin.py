@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator
+from .models import TTCreator, SellerAuthInfo
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -14,3 +14,17 @@ class TTCreatorAdmin(admin.ModelAdmin):
 
 
 admin.site.register(TTCreator, TTCreatorAdmin)
+
+
+class SellerAuthInfoAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "seller_id",
+        "access_token",
+        "refresh_token",
+        "expires_at",
+    )
+    search_fields = ("seller_id",)
+
+
+admin.site.register(SellerAuthInfo, SellerAuthInfoAdmin)
