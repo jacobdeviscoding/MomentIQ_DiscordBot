@@ -19,12 +19,14 @@ admin.site.register(TTCreator, TTCreatorAdmin)
 class SellerAuthInfoAdmin(admin.ModelAdmin):
     list_display = (
         "id",
-        "seller_id",
+        "shop_name",
         "access_token",
         "refresh_token",
-        "expires_at",
+        "refresh_expiry_time",
+        "shop_id",
+        "shop_cipher",
     )
-    search_fields = ("seller_id",)
+    search_fields = ("shop_name",)
 
 
 admin.site.register(SellerAuthInfo, SellerAuthInfoAdmin)
