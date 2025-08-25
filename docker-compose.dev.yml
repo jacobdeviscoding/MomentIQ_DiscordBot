@@ -47,8 +47,44 @@ services:
       - ./.env
     depends_on:
       - postgre_db
+      - redis
     volumes:
       - static-data:/vol/web
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  celery_worker:
+    build:
+      context: .
+      dockerfile: ./deploy/development/django/Dockerfile
+    image: discord_bot_celery_worker
+    command: /start-celeryworker
+    env_file:
+      - ./.env
+    depends_on:
+      - postgre_db
+      - redis
+    restart: unless-stopped
+
+  celery_beat:
+    build:
+      context: .
+      dockerfile: ./deploy/development/django/Dockerfile
+    image: discord_bot_celery_beat
+    command: /start-celerybeat
+    env_file:
+      - ./.env
+    depends_on:
+      - postgre_db
+      - redis
     restart: unless-stopped
   
   postgre_db:

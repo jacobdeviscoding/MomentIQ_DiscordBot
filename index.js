@@ -18,10 +18,7 @@ const axios = require('axios');
 const app = express();
 
 // Get environment variables
-const clientId = process.env.CLIENT_ID;
-const clientSecret = process.env.CLIENT_SECRET;
 const port = process.env.PORT || 53134;
-const BACKEND_API_URL = process.env.BACKEND_API_URL;
 
 // Create Discord client with necessary intents
 const client = new Client({

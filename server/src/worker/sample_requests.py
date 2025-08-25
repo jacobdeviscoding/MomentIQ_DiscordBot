@@ -7,7 +7,7 @@ from integration.tiktok import SellerAPI, CreatorAPI
 from core.logger import logger
 
 
-@shared_task(serializer="json", name=f"{CeleryQueue.URGENT}:sync_products")
+@shared_task(serializer="json", name=f"{CeleryQueue.URGENT}:get_sample_requests")
 def get_sample_requests():
     """
     This task fetches sample requests from the TikTok API and processes them and if the recently requested sample product is available in any our Tap Campaign,
