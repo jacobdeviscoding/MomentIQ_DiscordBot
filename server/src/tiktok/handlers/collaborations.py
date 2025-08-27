@@ -34,13 +34,6 @@ class TargetCollaborationHandler(ResponseMixin):
             
             discord_id = serializer.validated_data.get("discord_id")
             
-            # Check if user exists and is authenticated
-            if not UserService().check_if_user_exists(discord_id):
-                return self.success_response(
-                    data=prepare_creator_auth_link(discord_id),
-                    message="Please Auth the creator with TikTok App first.",
-                )
-            
             # Extract search parameters with defaults
             creator_accept_status = serializer.validated_data.get("creator_accept_status", "ALL")
             free_sample_setting = serializer.validated_data.get("free_sample_setting", "ALL")

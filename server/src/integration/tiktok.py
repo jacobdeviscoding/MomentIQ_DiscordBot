@@ -353,3 +353,109 @@ class SellerAPI(TikTokAuthMixin):
 
         except Exception as e:
             raise RequestException(f"Failed to search target collaborations: {str(e)}")
+
+    def search_orders(
+        self,
+        discord_id: str,
+        order_status: Optional[str] = "UNPAID",
+        sort_order: Optional[str] = "ASC",
+        sort_field: Optional[str] = "create_time",
+        shipping_type: Optional[str] = "TIKTOK",
+        is_buyer_request_cancel: Optional[bool] = False,
+        page_size: int = 50,
+        page_token: Optional[str] = None,
+        create_time_ge: Optional[int] = None,
+        create_time_lt: Optional[int] = None,
+        update_time_ge: Optional[int] = None,
+        update_time_lt: Optional[int] = None,
+        buyer_user_id: Optional[str] = None,
+        warehouse_ids: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        """
+        Search orders for a TikTok seller.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            order_status: Order status filter (default: "UNPAID")
+            sort_order: Sort order ASC/DESC (default: "ASC")
+            sort_field: Field to sort by (default: "create_time")
+            shipping_type: Shipping type filter (default: "TIKTOK")
+            is_buyer_request_cancel: Filter for buyer cancel requests (default: False)
+            page_size: Number of results per page (default: 50)
+            page_token: Token for pagination
+            create_time_ge: Filter orders created after this timestamp
+            create_time_lt: Filter orders created before this timestamp
+            update_time_ge: Filter orders updated after this timestamp
+            update_time_lt: Filter orders updated before this timestamp
+            buyer_user_id: Filter by buyer user ID
+            warehouse_ids: List of warehouse IDs to filter by
+
+        Returns:
+            Dict containing the API response with orders
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self.user = discord_id
+            orders_search_url = f"{self.BASE_URL}order/202309/orders/search"
+
+            # Build the request payload
+            payload = {
+                "order_status": order_status,
+                "shipping_type": shipping_type,
+                "is_buyer_request_cancel": is_buyer_request_cancel
+            }
+
+            # Add optional filters
+            if create_time_ge is not None:
+                payload["create_time_ge"] = create_time_ge
+            if create_time_lt is not None:
+                payload["create_time_lt"] = create_time_lt
+            if update_time_ge is not None:
+                payload["update_time_ge"] = update_time_ge
+            if update_time_lt is not None:
+                payload["update_time_lt"] = update_time_lt
+            if buyer_user_id:
+                payload["buyer_user_id"] = buyer_user_id
+            if warehouse_ids:
+                payload["warehouse_ids"] = warehouse_ids
+
+            # Build additional parameters for URL
+            additional_params = {
+                "sort_order": sort_order,
+                "sort_field": sort_field,
+                "page_size": page_size
+            }
+            if page_token:
+                additional_params["page_token"] = page_token
+
+            payload_json = json.dumps(payload, separators=(",", ":"))
+
+            signed_url = self.get_signed_url(
+                base_url=orders_search_url,
+                payload=payload_json,
+                additional_params=additional_params,
+                shop=True,
+            )
+
+            headers = {
+                "x-tts-access-token": self.seller_auth_info.access_token,
+                "Content-Type": "application/json",
+            }
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=headers,
+                data=payload_json,
+                timeout=30,
+            )
+
+            logger.info("Successfully searched orders.")
+            logger.debug(f"Orders search response: {response.json()}")
+            response.raise_for_status()
+            return response.json()
+
+        except Exception as e:
+            raise RequestException(f"Failed to search orders: {str(e)}")
