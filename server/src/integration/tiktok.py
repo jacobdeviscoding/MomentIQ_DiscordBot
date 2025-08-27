@@ -315,7 +315,7 @@ class SellerAPI(TikTokAuthMixin):
             if collaboration_status:
                 payload["collaboration_status"] = collaboration_status
             # Build additional parameters for URL
-            white True:
+            while True:
             additional_params = {"page_size": 50}
             if next_page_token:
                 additional_params["page_token"] = next_page_token
@@ -427,7 +427,7 @@ class SellerAPI(TikTokAuthMixin):
                 "page_size": page_size
             }
             
-            white True:
+            while True:
             additional_params = {"page_size": 50}
             if next_page_token:
                 additional_params["page_token"] = next_page_token
