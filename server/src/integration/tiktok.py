@@ -278,8 +278,6 @@ class SellerAPI(TikTokAuthMixin):
         search_param: Optional[Dict[str, str]] = None,
         creator_user_id: Optional[str] = None,
         collaboration_status: Optional[str] = None,
-        page_size: int = 20,
-        page_token: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Search target collaborations for a TikTok seller.
@@ -291,8 +289,6 @@ class SellerAPI(TikTokAuthMixin):
             search_param: Search parameters with keyword_type and keyword
             creator_user_id: Creator user ID to filter by
             collaboration_status: Collaboration status (e.g., "ONGOING")
-            page_size: Number of results per page (default: 20)
-            page_token: Token for pagination
 
         Returns:
             Dict containing the API response with target collaborations
@@ -305,9 +301,9 @@ class SellerAPI(TikTokAuthMixin):
             target_collaborations_url = (
                 f"{self.BASE_URL}affiliate_seller/202409/target_collaborations/search"
             )
-
+            target_collaborations = []
+            next_page_token = None
             # Build the request payload
-            payload = {}
             if creator_accept_status:
                 payload["creator_accept_status"] = creator_accept_status
             if free_sample_setting:
@@ -318,11 +314,11 @@ class SellerAPI(TikTokAuthMixin):
                 payload["creator_user_id"] = creator_user_id
             if collaboration_status:
                 payload["collaboration_status"] = collaboration_status
-
             # Build additional parameters for URL
-            additional_params = {"page_size": page_size}
-            if page_token:
-                additional_params["page_token"] = page_token
+            white True:
+            additional_params = {"page_size": 50}
+            if next_page_token:
+                additional_params["page_token"] = next_page_token
 
             payload_json = json.dumps(payload, separators=(",", ":"))
 
@@ -349,7 +345,12 @@ class SellerAPI(TikTokAuthMixin):
             logger.info("Successfully searched target collaborations.")
             logger.debug(f"Target collaborations response: {response.json()}")
             response.raise_for_status()
-            return response.json()
+            response_data = response.json().get("data", {})
+            page_token = response_data.get("next_page_token", None)
+            target_collaborations.extend(response_data)
+            if not page_token:
+                break
+            return target_collaborations
 
         except Exception as e:
             raise RequestException(f"Failed to search target collaborations: {str(e)}")
@@ -362,8 +363,6 @@ class SellerAPI(TikTokAuthMixin):
         sort_field: Optional[str] = "create_time",
         shipping_type: Optional[str] = "TIKTOK",
         is_buyer_request_cancel: Optional[bool] = False,
-        page_size: int = 50,
-        page_token: Optional[str] = None,
         create_time_ge: Optional[int] = None,
         create_time_lt: Optional[int] = None,
         update_time_ge: Optional[int] = None,
@@ -381,8 +380,6 @@ class SellerAPI(TikTokAuthMixin):
             sort_field: Field to sort by (default: "create_time")
             shipping_type: Shipping type filter (default: "TIKTOK")
             is_buyer_request_cancel: Filter for buyer cancel requests (default: False)
-            page_size: Number of results per page (default: 50)
-            page_token: Token for pagination
             create_time_ge: Filter orders created after this timestamp
             create_time_lt: Filter orders created before this timestamp
             update_time_ge: Filter orders updated after this timestamp
@@ -400,7 +397,9 @@ class SellerAPI(TikTokAuthMixin):
             self.user = discord_id
             orders_search_url = f"{self.BASE_URL}order/202309/orders/search"
 
-            # Build the request payload
+            search_orders = []
+            next_page_token = None
+            # Build the request payload (without pagination params)
             payload = {
                 "order_status": order_status,
                 "shipping_type": shipping_type,
@@ -421,14 +420,17 @@ class SellerAPI(TikTokAuthMixin):
             if warehouse_ids:
                 payload["warehouse_ids"] = warehouse_ids
 
-            # Build additional parameters for URL
+            # Build additional parameters for URL (pagination and sorting go here)
             additional_params = {
                 "sort_order": sort_order,
                 "sort_field": sort_field,
                 "page_size": page_size
             }
-            if page_token:
-                additional_params["page_token"] = page_token
+            
+            white True:
+            additional_params = {"page_size": 50}
+            if next_page_token:
+                additional_params["page_token"] = next_page_token
 
             payload_json = json.dumps(payload, separators=(",", ":"))
 
@@ -455,7 +457,12 @@ class SellerAPI(TikTokAuthMixin):
             logger.info("Successfully searched orders.")
             logger.debug(f"Orders search response: {response.json()}")
             response.raise_for_status()
-            return response.json()
+            response_data = response.json().get("data", {})
+            page_token = response_data.get("next_page_token", None)
+            search_orders.extend(response_data)
+            if not page_token:
+                break
+            return search_orders
 
         except Exception as e:
             raise RequestException(f"Failed to search orders: {str(e)}")
