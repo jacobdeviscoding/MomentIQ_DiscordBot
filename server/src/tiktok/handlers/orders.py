@@ -46,8 +46,6 @@ class OrderHandler(ResponseMixin):
             sort_field = serializer.validated_data.get("sort_field", "create_time")
             shipping_type = serializer.validated_data.get("shipping_type", "TIKTOK")
             is_buyer_request_cancel = serializer.validated_data.get("is_buyer_request_cancel", False)
-            page_size = serializer.validated_data.get("page_size", 50)
-            page_token = serializer.validated_data.get("page_token")
             create_time_ge = serializer.validated_data.get("create_time_ge")
             create_time_lt = serializer.validated_data.get("create_time_lt")
             update_time_ge = serializer.validated_data.get("update_time_ge")
@@ -63,8 +61,6 @@ class OrderHandler(ResponseMixin):
                 sort_field=sort_field,
                 shipping_type=shipping_type,
                 is_buyer_request_cancel=is_buyer_request_cancel,
-                page_size=page_size,
-                page_token=page_token,
                 create_time_ge=create_time_ge,
                 create_time_lt=create_time_lt,
                 update_time_ge=update_time_ge,

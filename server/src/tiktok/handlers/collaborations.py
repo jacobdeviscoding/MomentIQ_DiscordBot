@@ -40,8 +40,6 @@ class TargetCollaborationHandler(ResponseMixin):
             search_param = serializer.validated_data.get("search_param")
             creator_user_id = serializer.validated_data.get("creator_user_id")
             collaboration_status = serializer.validated_data.get("collaboration_status", "ONGOING")
-            page_size = serializer.validated_data.get("page_size", 20)
-            page_token = serializer.validated_data.get("page_token")
             
             # Call the TikTok API
             result = self.seller_api.search_target_collaborations(
@@ -50,9 +48,7 @@ class TargetCollaborationHandler(ResponseMixin):
                 free_sample_setting=free_sample_setting,
                 search_param=search_param,
                 creator_user_id=creator_user_id,
-                collaboration_status=collaboration_status,
-                page_size=page_size,
-                page_token=page_token
+                collaboration_status=collaboration_status
             )
             
             logger.info(f"Successfully searched target collaborations for user {discord_id}")
