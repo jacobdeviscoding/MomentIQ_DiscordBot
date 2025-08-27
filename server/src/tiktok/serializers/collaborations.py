@@ -14,10 +14,6 @@ class SearchParamSerializer(serializers.Serializer):
 
 
 class TargetCollaborationSearchSerializer(serializers.Serializer):
-    discord_id = serializers.CharField(
-        max_length=100,
-        help_text="Discord ID of the user"
-    )
     creator_accept_status = serializers.CharField(
         max_length=50,
         required=False,
