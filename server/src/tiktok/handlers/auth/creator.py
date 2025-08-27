@@ -24,7 +24,7 @@ class TiktokAuthHandler(ResponseMixin):
             self.seller_auth_service.update_or_create_seller_auth_info(response)
             html_content = get_success_html()
             return HttpResponse(html_content, content_type="text/html")
-        if not code or not status:
+        if not code or not state:
             return Response(
                 success=False,
                 status_code=status.HTTP_400_BAD_REQUEST,

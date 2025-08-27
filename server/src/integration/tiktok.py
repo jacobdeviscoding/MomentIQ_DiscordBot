@@ -61,7 +61,7 @@ class CreatorAPI(TikTokAuthMixin):
         payload = json.dumps(payload, separators=(",", ":"))
 
         try:
-            signed_url = self.get_signed_url(showcase_products_url, payload)
+            signed_url = self.get_signed_url(showcase_products_url, body=payload)
             resp = self._make_request(
                 method="post",
                 url=signed_url,
@@ -141,7 +141,7 @@ class CreatorAPI(TikTokAuthMixin):
                 "product_ids": product_ids,
             }
             payload = json.dumps(payload, separators=(",", ":"))
-            signed_url = self.get_signed_url(remove_url, payload)
+            signed_url = self.get_signed_url(remove_url, body=payload)
 
             response = self._make_request(
                 method="DELETE",
@@ -303,53 +303,56 @@ class SellerAPI(TikTokAuthMixin):
             )
             target_collaborations = []
             next_page_token = None
-            # Build the request payload
-            if creator_accept_status:
-                payload["creator_accept_status"] = creator_accept_status
-            if free_sample_setting:
-                payload["free_sample_setting"] = free_sample_setting
-            if search_param:
-                payload["search_param"] = search_param
-            if creator_user_id:
-                payload["creator_user_id"] = creator_user_id
-            if collaboration_status:
-                payload["collaboration_status"] = collaboration_status
-            # Build additional parameters for URL
+
             while True:
-            additional_params = {"page_size": 50}
-            if next_page_token:
-                additional_params["page_token"] = next_page_token
+                # Build the request payload
+                payload = {}
+                if creator_accept_status:
+                    payload["creator_accept_status"] = creator_accept_status
+                if free_sample_setting:
+                    payload["free_sample_setting"] = free_sample_setting
+                if search_param:
+                    payload["search_param"] = search_param
+                if creator_user_id:
+                    payload["creator_user_id"] = creator_user_id
+                if collaboration_status:
+                    payload["collaboration_status"] = collaboration_status
 
-            payload_json = json.dumps(payload, separators=(",", ":"))
+                # Build additional parameters for URL
+                additional_params = {"page_size": 50}
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
 
-            signed_url = self.get_signed_url(
-                base_url=target_collaborations_url,
-                payload=payload_json,
-                additional_params=additional_params,
-                shop=True,
-            )
+                payload_json = json.dumps(payload, separators=(",", ":"))
 
-            headers = {
-                "x-tts-access-token": self.seller_auth_info.access_token,
-                "Content-Type": "application/json",
-            }
+                signed_url = self.get_signed_url(
+                    base_url=target_collaborations_url,
+                    body=payload_json,
+                    additional_params=additional_params,
+                    shop=True,
+                )
 
-            response = self._make_request(
-                method="post",
-                url=signed_url,
-                headers=headers,
-                data=payload_json,
-                timeout=30,
-            )
+                headers = {
+                    "x-tts-access-token": self.seller_auth_info.access_token,
+                    "Content-Type": "application/json",
+                }
 
-            logger.info("Successfully searched target collaborations.")
-            logger.debug(f"Target collaborations response: {response.json()}")
-            response.raise_for_status()
-            response_data = response.json().get("data", {})
-            next_page_token = response_data.get("next_page_token", None)
-            target_collaborations.extend(response_data)
-            if not next_page_token:
-                break
+                response = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=headers,
+                    data=payload_json,
+                    timeout=30,
+                )
+
+                logger.info("Successfully searched target collaborations.")
+                logger.debug(f"Target collaborations response: {response.json()}")
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                next_page_token = response_data.get("next_page_token", None)
+                target_collaborations.extend(response_data.get("target_collaborations", []))
+                if not next_page_token:
+                    break
             return target_collaborations
 
         except Exception as e:
@@ -399,69 +402,68 @@ class SellerAPI(TikTokAuthMixin):
 
             search_orders = []
             next_page_token = None
-            # Build the request payload (without pagination params)
-            payload = {
-                "order_status": order_status,
-                "shipping_type": shipping_type,
-                "is_buyer_request_cancel": is_buyer_request_cancel
-            }
 
-            # Add optional filters
-            if create_time_ge is not None:
-                payload["create_time_ge"] = create_time_ge
-            if create_time_lt is not None:
-                payload["create_time_lt"] = create_time_lt
-            if update_time_ge is not None:
-                payload["update_time_ge"] = update_time_ge
-            if update_time_lt is not None:
-                payload["update_time_lt"] = update_time_lt
-            if buyer_user_id:
-                payload["buyer_user_id"] = buyer_user_id
-            if warehouse_ids:
-                payload["warehouse_ids"] = warehouse_ids
-
-            # Build additional parameters for URL (pagination and sorting go here)
-            additional_params = {
-                "sort_order": sort_order,
-                "sort_field": sort_field,
-                "page_size": page_size
-            }
-            
             while True:
-            additional_params = {"page_size": 50}
-            if next_page_token:
-                additional_params["page_token"] = next_page_token
+                # Build the request payload (without pagination params)
+                payload = {
+                    "order_status": order_status,
+                    "shipping_type": shipping_type,
+                    "is_buyer_request_cancel": is_buyer_request_cancel
+                }
 
-            payload_json = json.dumps(payload, separators=(",", ":"))
+                # Add optional filters
+                if create_time_ge is not None:
+                    payload["create_time_ge"] = create_time_ge
+                if create_time_lt is not None:
+                    payload["create_time_lt"] = create_time_lt
+                if update_time_ge is not None:
+                    payload["update_time_ge"] = update_time_ge
+                if update_time_lt is not None:
+                    payload["update_time_lt"] = update_time_lt
+                if buyer_user_id:
+                    payload["buyer_user_id"] = buyer_user_id
+                if warehouse_ids:
+                    payload["warehouse_ids"] = warehouse_ids
 
-            signed_url = self.get_signed_url(
-                base_url=orders_search_url,
-                payload=payload_json,
-                additional_params=additional_params,
-                shop=True,
-            )
+                # Build additional parameters for URL (pagination and sorting go here)
+                additional_params = {
+                    "sort_order": sort_order,
+                    "sort_field": sort_field,
+                    "page_size": 50
+                }
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
 
-            headers = {
-                "x-tts-access-token": self.seller_auth_info.access_token,
-                "Content-Type": "application/json",
-            }
+                payload_json = json.dumps(payload, separators=(",", ":"))
 
-            response = self._make_request(
-                method="post",
-                url=signed_url,
-                headers=headers,
-                data=payload_json,
-                timeout=30,
-            )
+                signed_url = self.get_signed_url(
+                    base_url=orders_search_url,
+                    body=payload_json,
+                    additional_params=additional_params,
+                    shop=True,
+                )
 
-            logger.info("Successfully searched orders.")
-            logger.debug(f"Orders search response: {response.json()}")
-            response.raise_for_status()
-            response_data = response.json().get("data", {})
-            next_page_token = response_data.get("next_page_token", None)
-            search_orders.extend(response_data)
-            if not next_page_token:
-                break
+                headers = {
+                    "x-tts-access-token": self.seller_auth_info.access_token,
+                    "Content-Type": "application/json",
+                }
+
+                response = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=headers,
+                    data=payload_json,
+                    timeout=30,
+                )
+
+                logger.info("Successfully searched orders.")
+                logger.debug(f"Orders search response: {response.json()}")
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                next_page_token = response_data.get("next_page_token", None)
+                search_orders.extend(response_data.get("orders", []))
+                if not next_page_token:
+                    break
             return search_orders
 
         except Exception as e:
