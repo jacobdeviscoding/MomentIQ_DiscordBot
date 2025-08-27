@@ -346,9 +346,9 @@ class SellerAPI(TikTokAuthMixin):
             logger.debug(f"Target collaborations response: {response.json()}")
             response.raise_for_status()
             response_data = response.json().get("data", {})
-            page_token = response_data.get("next_page_token", None)
+            next_page_token = response_data.get("next_page_token", None)
             target_collaborations.extend(response_data)
-            if not page_token:
+            if not next_page_token:
                 break
             return target_collaborations
 
@@ -458,9 +458,9 @@ class SellerAPI(TikTokAuthMixin):
             logger.debug(f"Orders search response: {response.json()}")
             response.raise_for_status()
             response_data = response.json().get("data", {})
-            page_token = response_data.get("next_page_token", None)
+            next_page_token = response_data.get("next_page_token", None)
             search_orders.extend(response_data)
-            if not page_token:
+            if not next_page_token:
                 break
             return search_orders
 
