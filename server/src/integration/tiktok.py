@@ -240,7 +240,7 @@ class SellerAPI(TikTokAuthMixin):
             sample_requests = []
             next_page_token = None
             while True:
-                additional_params = {"page_size": 50}
+                additional_params = {"page_size": 20}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
                 signed_url = self.get_signed_url(
@@ -319,7 +319,7 @@ class SellerAPI(TikTokAuthMixin):
                     payload["collaboration_status"] = collaboration_status
 
                 # Build additional parameters for URL
-                additional_params = {"page_size": 50}
+                additional_params = {"page_size": 20}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
 

@@ -41,17 +41,6 @@ class TargetCollaborationSearchSerializer(serializers.Serializer):
         default="ONGOING",
         help_text="Collaboration status (default: 'ONGOING')"
     )
-    page_size = serializers.IntegerField(
-        default=20,
-        min_value=1,
-        max_value=100,
-        help_text="Number of results per page (1-100, default: 20)"
-    )
-    page_token = serializers.CharField(
-        max_length=255,
-        required=False,
-        help_text="Token for pagination"
-    )
 
 
 class FreeSimpleRuleSerializer(serializers.Serializer):

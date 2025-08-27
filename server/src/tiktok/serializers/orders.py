@@ -32,17 +32,6 @@ class OrderSearchSerializer(serializers.Serializer):
         default=False,
         help_text="Filter for buyer cancel requests (default: False)"
     )
-    page_size = serializers.IntegerField(
-        default=50,
-        min_value=1,
-        max_value=100,
-        help_text="Number of results per page (1-100, default: 50)"
-    )
-    page_token = serializers.CharField(
-        max_length=255,
-        required=False,
-        help_text="Token for pagination"
-    )
     create_time_ge = serializers.IntegerField(
         required=False,
         help_text="Filter orders created after this timestamp"
