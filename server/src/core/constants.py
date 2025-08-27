@@ -2,6 +2,7 @@ from enum import Enum
 
 TIKTOK_SHOWCASE_PRODUCT = "Add Showcase Products"
 TIKTOK_AUTH = "TikTok Auth"
+TIKTOK_COLLABORATIONS = "TikTok Collaborations"
 
 
 class CeleryQueue(Enum):

@@ -269,3 +269,87 @@ class SellerAPI(TikTokAuthMixin):
             return sample_requests
         except Exception as e:
             raise RequestException(f"Failed to search sample applications: {str(e)}")
+
+    def search_target_collaborations(
+        self,
+        discord_id: str,
+        creator_accept_status: Optional[str] = None,
+        free_sample_setting: Optional[str] = None,
+        search_param: Optional[Dict[str, str]] = None,
+        creator_user_id: Optional[str] = None,
+        collaboration_status: Optional[str] = None,
+        page_size: int = 20,
+        page_token: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Search target collaborations for a TikTok seller.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            creator_accept_status: Creator acceptance status (e.g., "ACCEPT")
+            free_sample_setting: Free sample setting (e.g., "WITH_FREE_SAMPLE")
+            search_param: Search parameters with keyword_type and keyword
+            creator_user_id: Creator user ID to filter by
+            collaboration_status: Collaboration status (e.g., "ONGOING")
+            page_size: Number of results per page (default: 20)
+            page_token: Token for pagination
+
+        Returns:
+            Dict containing the API response with target collaborations
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self.user = discord_id
+            target_collaborations_url = (
+                f"{self.BASE_URL}affiliate_seller/202409/target_collaborations/search"
+            )
+
+            # Build the request payload
+            payload = {}
+            if creator_accept_status:
+                payload["creator_accept_status"] = creator_accept_status
+            if free_sample_setting:
+                payload["free_sample_setting"] = free_sample_setting
+            if search_param:
+                payload["search_param"] = search_param
+            if creator_user_id:
+                payload["creator_user_id"] = creator_user_id
+            if collaboration_status:
+                payload["collaboration_status"] = collaboration_status
+
+            # Build additional parameters for URL
+            additional_params = {"page_size": page_size}
+            if page_token:
+                additional_params["page_token"] = page_token
+
+            payload_json = json.dumps(payload, separators=(",", ":"))
+
+            signed_url = self.get_signed_url(
+                base_url=target_collaborations_url,
+                payload=payload_json,
+                additional_params=additional_params,
+                shop=True,
+            )
+
+            headers = {
+                "x-tts-access-token": self.seller_auth_info.access_token,
+                "Content-Type": "application/json",
+            }
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=headers,
+                data=payload_json,
+                timeout=30,
+            )
+
+            logger.info("Successfully searched target collaborations.")
+            logger.debug(f"Target collaborations response: {response.json()}")
+            response.raise_for_status()
+            return response.json()
+
+        except Exception as e:
+            raise RequestException(f"Failed to search target collaborations: {str(e)}")
