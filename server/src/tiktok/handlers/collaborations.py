@@ -50,12 +50,30 @@ class TargetCollaborationHandler(ResponseMixin):
                 creator_user_id=creator_user_id,
                 collaboration_status=collaboration_status
             )
-            
+
+            # Extract collaboration IDs for logging and response
+            collaboration_ids = []
+            collaboration_count = 0
+
+            if result and isinstance(result, list):
+                for collaboration in result:
+                    if isinstance(collaboration, dict) and 'id' in collaboration:
+                        collaboration_ids.append(collaboration['id'])
+                        collaboration_count += 1
+
             logger.info(f"Successfully searched target collaborations for user {discord_id}")
-            
+            logger.info(f"Found {collaboration_count} target collaborations with IDs: {collaboration_ids}")
+
+            # Prepare response data with extracted IDs
+            response_data = {
+                "collaborations": result,
+                "collaboration_ids": collaboration_ids,
+                "total_found": collaboration_count
+            }
+
             return self.success_response(
-                data=result,
-                message="Target collaborations retrieved successfully."
+                data=response_data,
+                message=f"Target collaborations retrieved successfully. Found {collaboration_count} collaborations with IDs: {', '.join(collaboration_ids) if collaboration_ids else 'None'}"
             )
             
         except ValidationError as e:
