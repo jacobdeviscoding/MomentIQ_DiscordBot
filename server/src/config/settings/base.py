@@ -52,6 +52,9 @@ MIDDLEWARE = [
 
 ROOT_URLCONF = "config.urls"
 
+# Disable automatic slash appending to prevent POST->GET redirects
+APPEND_SLASH = False
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
