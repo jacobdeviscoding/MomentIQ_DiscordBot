@@ -34,12 +34,6 @@ class OrderHandler(ResponseMixin):
             
             discord_id = serializer.validated_data.get("discord_id")
             
-            if not UserService().check_if_user_exists(discord_id):
-                return self.success_response(
-                    data=prepare_creator_auth_link(discord_id),
-                    message="Please Auth the seller with TikTok App first.",
-                )
-            
             # Extract search parameters with defaults
             order_status = serializer.validated_data.get("order_status", "UNPAID")
             sort_order = serializer.validated_data.get("sort_order", "ASC")
@@ -68,12 +62,30 @@ class OrderHandler(ResponseMixin):
                 buyer_user_id=buyer_user_id,
                 warehouse_ids=warehouse_ids
             )
-            
+
+            # Extract order IDs for logging and response
+            order_ids = []
+            order_count = 0
+
+            if result and isinstance(result, list):
+                for order in result:
+                    if isinstance(order, dict) and 'id' in order:
+                        order_ids.append(order['id'])
+                        order_count += 1
+
             logger.info(f"Successfully searched orders for user {discord_id}")
-            
+            logger.info(f"Found {order_count} orders with IDs: {order_ids}")
+
+            # Prepare response data with extracted IDs
+            response_data = {
+                "orders": result,
+                "order_ids": order_ids,
+                "total_found": order_count
+            }
+
             return self.success_response(
-                data=result,
-                message="Orders retrieved successfully."
+                data=response_data,
+                message=f"Orders retrieved successfully. Found {order_count} orders with IDs: {', '.join(order_ids) if order_ids else 'None'}"
             )
             
         except ValidationError as e:
