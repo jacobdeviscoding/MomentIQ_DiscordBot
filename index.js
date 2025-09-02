@@ -15,7 +15,16 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
+const https = require('https');
 const app = express();
+
+// Create HTTPS agent that ignores SSL certificate errors (for development/testing)
+const httpsAgent = new https.Agent({
+  rejectUnauthorized: false
+});
+
+// Configure axios defaults to handle SSL certificate issues
+axios.defaults.httpsAgent = httpsAgent;
 
 // Get environment variables
 const clientId = process.env.CLIENT_ID;
@@ -161,7 +170,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
           // Call API to process the sample request (user is already verified from modal submission)
           const showcaseResponse = await axios.post(
-            `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+            `https://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
             {
               add_type: "PRODUCT_ID",
               product_ids: [productId],
@@ -245,7 +254,7 @@ client.on(Events.InteractionCreate, async interaction => {
             console.log(`Verifying TikTok authorization for user ${interaction.user.id}`);
 
             const tikTokAuthResponse = await axios.get(
-              `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+              `https://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
               { timeout: 3000 }
             );
 
@@ -287,37 +296,40 @@ client.on(Events.InteractionCreate, async interaction => {
 
                 console.log(`Extracted data - Affiliate Link: ${affiliateLink}, Product ID: ${productId}, GMV: ${gmvValue}, Approval Rate: ${approvalRate}`);
 
-                // Call the new API format
-                const showcaseResponse = await axios.post(
-                  `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
-                  {
+                // Call the API using explicit axios configuration to force POST
+                const showcaseResponse = await axios({
+                  method: 'POST',
+                  url: `https://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+                  data: {
+                    brand_stats: {
+                      last_30d_gmv: gmvValue
+                    },
+                    discord_id: interaction.user.id,
                     products: [
                       {
                         link: `https://affiliate-us.tiktok.com/api/v1/share/${affiliateLink}`,
                         id: productId,
                         commission_rate: approvalRate
                       }
-                    ],
-                    discord_id: interaction.user.id,
-                    brand_stats: {
-                      last_30d_gmv: gmvValue
-                    }
+                    ]
                   },
-                  {
-                    headers: { 'Content-Type': 'application/json' },
-                    timeout: 10000
-                  }
-                );
+                  headers: {
+                    'Content-Type': 'application/json'
+                  },
+                  timeout: 30000 // Increased timeout to 30 seconds
+                });
                 
                 console.log('Add to showcase response:', showcaseResponse.status, showcaseResponse.data);
 
-                // Check if the request was successful (200 status)
-                if (showcaseResponse.status === 200) {
+                // Check if the request was successful (same logic as sample request)
+                if (showcaseResponse.data.success) {
+                  console.log(`✅ Product successfully added to showcase for user ${interaction.user.id}`);
                   await interaction.editReply({
                     content: `✅ Product successfully added to your TikTok showcase!`,
                     components: []
                   });
                 } else {
+                  console.log(`❌ Failed to add product to showcase for user ${interaction.user.id}: ${showcaseResponse.data.message || 'Unknown error'}`);
                   await interaction.editReply({
                     content: `❌ Failed to add product to showcase: ${showcaseResponse.data.message || 'Unknown error'}`,
                     components: []
@@ -326,16 +338,36 @@ client.on(Events.InteractionCreate, async interaction => {
               } catch (showcaseError) {
                 console.error('Error adding to showcase:', showcaseError);
 
-                // Handle specific error responses
-                let errorMessage = '❌ Failed to add product to showcase. Please try again later.';
+                // Build detailed error message with status code and details
+                let errorMessage = '❌ Failed to add product to showcase.\n';
 
-                if (showcaseError.response) {
+                // Check if it's a timeout error
+                if (showcaseError.code === 'ECONNABORTED' || showcaseError.message?.includes('timeout')) {
+                  errorMessage = '⏱️ Request timed out while adding product to showcase. The server is taking longer than expected to respond. Please try again in a moment.';
+                } else if (showcaseError.message?.includes('certificate has expired') || showcaseError.code === 'CERT_HAS_EXPIRED') {
+                  errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+                } else if (showcaseError.response) {
                   const status = showcaseError.response.status;
-                  if (status === 400) {
-                    errorMessage = '❌ Invalid product data. Please check the product information.';
-                  } else if (status === 404) {
-                    errorMessage = '❌ Product data is invalid or not found.';
+                  const statusText = showcaseError.response.statusText;
+                  const errorData = showcaseError.response.data;
+
+                  errorMessage += `Status: ${status} ${statusText}\n`;
+
+                  if (errorData) {
+                    if (typeof errorData === 'string') {
+                      errorMessage += `Error: ${errorData}`;
+                    } else if (errorData.detail) {
+                      errorMessage += `Error: ${errorData.detail}`;
+                    } else if (errorData.message) {
+                      errorMessage += `Error: ${errorData.message}`;
+                    } else {
+                      errorMessage += `Error: ${JSON.stringify(errorData)}`;
+                    }
                   }
+                } else if (showcaseError.message) {
+                  errorMessage += `Error: ${showcaseError.message}`;
+                } else {
+                  errorMessage += 'Unknown error occurred.';
                 }
 
                 await interaction.editReply({
@@ -358,37 +390,40 @@ client.on(Events.InteractionCreate, async interaction => {
 
                   console.log(`Processing baseCustomId - Affiliate Link: ${affiliateLink}, Product ID: ${productId}, GMV: ${gmvValue}, Approval Rate: ${approvalRate}`);
 
-                  // Call the new API format
-                  const showcaseResponse = await axios.post(
-                    `http://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
-                    {
+                  // Call the API using explicit axios configuration to force POST
+                  const showcaseResponse = await axios({
+                    method: 'POST',
+                    url: `https://api.bemomentiq.com/v1/tiktok/creator/add-to-showcase/`,
+                    data: {
+                      brand_stats: {
+                        last_30d_gmv: gmvValue
+                      },
+                      discord_id: interaction.user.id,
                       products: [
                         {
                           link: `https://affiliate-us.tiktok.com/api/v1/share/${affiliateLink}`,
                           id: productId,
                           commission_rate: approvalRate
                         }
-                      ],
-                      discord_id: interaction.user.id,
-                      brand_stats: {
-                        last_30d_gmv: gmvValue
-                      }
+                      ]
                     },
-                    {
-                      headers: { 'Content-Type': 'application/json' },
-                      timeout: 10000
-                    }
-                  );
+                    headers: {
+                      'Content-Type': 'application/json'
+                    },
+                    timeout: 30000 // Increased timeout to 30 seconds
+                  });
 
                   console.log('Add to showcase response (baseCustomId):', showcaseResponse.status, showcaseResponse.data);
 
-                  // Check if the request was successful (200 status)
-                  if (showcaseResponse.status === 200) {
+                  // Check if the request was successful (same logic as sample request)
+                  if (showcaseResponse.data.success) {
+                    console.log(`✅ Product successfully added to showcase for user ${interaction.user.id} (baseCustomId)`);
                     await interaction.editReply({
                       content: `✅ Product successfully added to your TikTok showcase!`,
                       components: []
                     });
                   } else {
+                    console.log(`❌ Failed to add product to showcase for user ${interaction.user.id} (baseCustomId): ${showcaseResponse.data.message || 'Unknown error'}`);
                     await interaction.editReply({
                       content: `❌ Failed to add product to showcase: ${showcaseResponse.data.message || 'Unknown error'}`,
                       components: []
@@ -397,16 +432,36 @@ client.on(Events.InteractionCreate, async interaction => {
                 } catch (showcaseError) {
                   console.error('Error adding to showcase (baseCustomId):', showcaseError);
 
-                  // Handle specific error responses
-                  let errorMessage = '❌ Failed to add product to showcase. Please try again later.';
+                  // Build detailed error message with status code and details
+                  let errorMessage = '❌ Failed to add product to showcase.\n';
 
-                  if (showcaseError.response) {
+                  // Check if it's a timeout error
+                  if (showcaseError.code === 'ECONNABORTED' || showcaseError.message?.includes('timeout')) {
+                    errorMessage = '⏱️ Request timed out while adding product to showcase. The server is taking longer than expected to respond. Please try again in a moment.';
+                  } else if (showcaseError.message?.includes('certificate has expired') || showcaseError.code === 'CERT_HAS_EXPIRED') {
+                    errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+                  } else if (showcaseError.response) {
                     const status = showcaseError.response.status;
-                    if (status === 400) {
-                      errorMessage = '❌ Invalid product data. Please check the product information.';
-                    } else if (status === 404) {
-                      errorMessage = '❌ Product data is invalid or not found.';
+                    const statusText = showcaseError.response.statusText;
+                    const errorData = showcaseError.response.data;
+
+                    errorMessage += `Status: ${status} ${statusText}\n`;
+
+                    if (errorData) {
+                      if (typeof errorData === 'string') {
+                        errorMessage += `Error: ${errorData}`;
+                      } else if (errorData.detail) {
+                        errorMessage += `Error: ${errorData.detail}`;
+                      } else if (errorData.message) {
+                        errorMessage += `Error: ${errorData.message}`;
+                      } else {
+                        errorMessage += `Error: ${JSON.stringify(errorData)}`;
+                      }
                     }
+                  } else if (showcaseError.message) {
+                    errorMessage += `Error: ${showcaseError.message}`;
+                  } else {
+                    errorMessage += 'Unknown error occurred.';
                   }
 
                   await interaction.editReply({
@@ -470,7 +525,7 @@ client.on(Events.InteractionCreate, async interaction => {
           console.log(`Verifying TikTok authorization for user ${interaction.user.tag}`);
           
           const tikTokAuthResponse = await axios.get(
-            `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+            `https://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
             { timeout: 3000 }
           );
           
@@ -517,16 +572,24 @@ client.on(Events.InteractionCreate, async interaction => {
           });
         } catch (error) {
           console.error('Error handling button interaction:', error);
-          
+
+          // Build appropriate error message
+          let errorMessage = 'There was an error processing your request.';
+          if (error.message?.includes('certificate has expired') || error.code === 'CERT_HAS_EXPIRED') {
+            errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+          } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+            errorMessage = '⏱️ Request timed out. Please try again in a moment.';
+          }
+
           // Try to respond to the user if possible
           if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ 
-              content: 'There was an error processing your request.', 
-              ephemeral: true 
+            await interaction.reply({
+              content: errorMessage,
+              ephemeral: true
             });
           } else if (interaction.deferred) {
             await interaction.editReply({
-              content: 'There was an error processing your request.'
+              content: errorMessage
             });
           }
         }
@@ -534,10 +597,18 @@ client.on(Events.InteractionCreate, async interaction => {
     } catch (error) {
       console.error('Error handling button interaction:', error);
 
+      // Build appropriate error message
+      let errorMessage = 'There was an error processing your request.';
+      if (error.message?.includes('certificate has expired') || error.code === 'CERT_HAS_EXPIRED') {
+        errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+      } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+        errorMessage = '⏱️ Request timed out. Please try again in a moment.';
+      }
+
       // Try to respond to the user if possible
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
-          content: 'There was an error processing your request.',
+          content: errorMessage,
           ephemeral: true
         });
       }
@@ -574,7 +645,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
         // Check if user is authenticated with TikTok
         const tikTokAuthResponse = await axios.get(
-          `http://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
+          `https://api.bemomentiq.com/v1/tiktok/auth/discord-user-auth-verification/?discord_id=${interaction.user.id}`,
           { timeout: 3000 }
         );
 
