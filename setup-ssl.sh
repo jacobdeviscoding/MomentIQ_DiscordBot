@@ -7,6 +7,16 @@ set -e
 
 echo "🔧 Setting up SSL certificates for Discord Bot API..."
 
+# Load environment variables from .env file
+if [ -f .env ]; then
+    echo "📁 Loading environment variables from .env file..."
+    export $(grep -v '^#' .env | xargs)
+else
+    echo "❌ Error: .env file not found"
+    echo "Please create a .env file with DOMAIN and SSL_CERT_EMAIL variables"
+    exit 1
+fi
+
 # Check if required environment variables are set
 if [ -z "$DOMAIN" ]; then
     echo "❌ Error: DOMAIN environment variable is not set"
