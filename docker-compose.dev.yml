@@ -22,7 +22,7 @@ services:
     build:
       context: .
       dockerfile: ./deploy/development/certbot/Dockerfile
-    command: echo "Skipping..."
+    command: /certify-init.sh
     container_name: discord_bot_certbot
     volumes:
       - static-data:/vol/static
