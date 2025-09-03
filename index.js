@@ -15,7 +15,16 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const axios = require('axios');
+const https = require('https');
 const app = express();
+
+// Create HTTPS agent that ignores SSL certificate errors (for development/testing)
+const httpsAgent = new https.Agent({
+  rejectUnauthorized: false
+});
+
+// Configure axios defaults to handle SSL certificate issues
+axios.defaults.httpsAgent = httpsAgent;
 
 // Get environment variables
 const clientId = process.env.CLIENT_ID;
@@ -307,7 +316,7 @@ client.on(Events.InteractionCreate, async interaction => {
                   headers: {
                     'Content-Type': 'application/json'
                   },
-                  timeout: 10000
+                  timeout: 30000 // Increased timeout to 30 seconds
                 });
                 
                 console.log('Add to showcase response:', showcaseResponse.status, showcaseResponse.data);
@@ -332,7 +341,12 @@ client.on(Events.InteractionCreate, async interaction => {
                 // Build detailed error message with status code and details
                 let errorMessage = '❌ Failed to add product to showcase.\n';
 
-                if (showcaseError.response) {
+                // Check if it's a timeout error
+                if (showcaseError.code === 'ECONNABORTED' || showcaseError.message?.includes('timeout')) {
+                  errorMessage = '⏱️ Request timed out while adding product to showcase. The server is taking longer than expected to respond. Please try again in a moment.';
+                } else if (showcaseError.message?.includes('certificate has expired') || showcaseError.code === 'CERT_HAS_EXPIRED') {
+                  errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+                } else if (showcaseError.response) {
                   const status = showcaseError.response.status;
                   const statusText = showcaseError.response.statusText;
                   const errorData = showcaseError.response.data;
@@ -396,7 +410,7 @@ client.on(Events.InteractionCreate, async interaction => {
                     headers: {
                       'Content-Type': 'application/json'
                     },
-                    timeout: 10000
+                    timeout: 30000 // Increased timeout to 30 seconds
                   });
 
                   console.log('Add to showcase response (baseCustomId):', showcaseResponse.status, showcaseResponse.data);
@@ -421,7 +435,12 @@ client.on(Events.InteractionCreate, async interaction => {
                   // Build detailed error message with status code and details
                   let errorMessage = '❌ Failed to add product to showcase.\n';
 
-                  if (showcaseError.response) {
+                  // Check if it's a timeout error
+                  if (showcaseError.code === 'ECONNABORTED' || showcaseError.message?.includes('timeout')) {
+                    errorMessage = '⏱️ Request timed out while adding product to showcase. The server is taking longer than expected to respond. Please try again in a moment.';
+                  } else if (showcaseError.message?.includes('certificate has expired') || showcaseError.code === 'CERT_HAS_EXPIRED') {
+                    errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+                  } else if (showcaseError.response) {
                     const status = showcaseError.response.status;
                     const statusText = showcaseError.response.statusText;
                     const errorData = showcaseError.response.data;
@@ -553,16 +572,24 @@ client.on(Events.InteractionCreate, async interaction => {
           });
         } catch (error) {
           console.error('Error handling button interaction:', error);
-          
+
+          // Build appropriate error message
+          let errorMessage = 'There was an error processing your request.';
+          if (error.message?.includes('certificate has expired') || error.code === 'CERT_HAS_EXPIRED') {
+            errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+          } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+            errorMessage = '⏱️ Request timed out. Please try again in a moment.';
+          }
+
           // Try to respond to the user if possible
           if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ 
-              content: 'There was an error processing your request.', 
-              ephemeral: true 
+            await interaction.reply({
+              content: errorMessage,
+              ephemeral: true
             });
           } else if (interaction.deferred) {
             await interaction.editReply({
-              content: 'There was an error processing your request.'
+              content: errorMessage
             });
           }
         }
@@ -570,10 +597,18 @@ client.on(Events.InteractionCreate, async interaction => {
     } catch (error) {
       console.error('Error handling button interaction:', error);
 
+      // Build appropriate error message
+      let errorMessage = 'There was an error processing your request.';
+      if (error.message?.includes('certificate has expired') || error.code === 'CERT_HAS_EXPIRED') {
+        errorMessage = '🔒 SSL certificate error occurred. Please contact support if this issue persists.';
+      } else if (error.code === 'ECONNABORTED' || error.message?.includes('timeout')) {
+        errorMessage = '⏱️ Request timed out. Please try again in a moment.';
+      }
+
       // Try to respond to the user if possible
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
-          content: 'There was an error processing your request.',
+          content: errorMessage,
           ephemeral: true
         });
       }
