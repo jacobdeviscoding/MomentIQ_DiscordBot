@@ -147,15 +147,19 @@ class SellerContactInfoSerializer(serializers.Serializer):
 class CreateTargetCollaborationSerializer(serializers.Serializer):
     discord_id = serializers.CharField(
         max_length=100,
-        help_text="Discord ID of the user"
+        help_text="Discord ID of the user (for authentication only)"
     )
     name = serializers.CharField(
         max_length=255,
-        help_text="Name of the target collaboration"
+        required=False,
+        default="test",
+        help_text="Name of the target collaboration (default: 'test')"
     )
     message = serializers.CharField(
         max_length=1000,
-        help_text="Message for the collaboration"
+        required=False,
+        default="message",
+        help_text="Message for the collaboration (default: 'message')"
     )
     end_time = serializers.CharField(
         max_length=20,
@@ -163,14 +167,17 @@ class CreateTargetCollaborationSerializer(serializers.Serializer):
     )
     products = ProductCollaborationSerializer(
         many=True,
+        required=False,
         help_text="List of products with ID and target commission rate"
     )
     creator_user_ids = serializers.ListField(
         child=serializers.CharField(max_length=100),
+        required=False,
         help_text="List of creator user IDs to invite"
     )
     seller_contact_info = SellerContactInfoSerializer(
-        help_text="Seller contact information"
+        required=False,
+        help_text="Seller contact information (default email: forrest@bemomentiq.com)"
     )
     free_sample_rule = FreeSimpleRuleSerializer(
         required=False,

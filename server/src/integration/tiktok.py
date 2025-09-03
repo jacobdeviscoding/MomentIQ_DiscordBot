@@ -472,25 +472,25 @@ class SellerAPI(TikTokAuthMixin):
     def create_target_collaboration(
         self,
         discord_id: str,
-        name: str,
-        message: str,
-        end_time: str,
-        products: List[Dict[str, Any]],
-        creator_user_ids: List[str],
-        seller_contact_info: Dict[str, str],
+        name: str = "test",
+        message: str = "message",
+        end_time: str = None,
+        products: List[Dict[str, Any]] = None,
+        creator_user_ids: List[str] = None,
+        seller_contact_info: Optional[Dict[str, str]] = None,
         free_sample_rule: Optional[Dict[str, bool]] = None
     ) -> Dict[str, Any]:
         """
         Create a target collaboration for a TikTok seller.
 
         Args:
-            discord_id: The Discord ID of the user.
-            name: Name of the target collaboration
-            message: Message for the collaboration
+            discord_id: The Discord ID of the user (for authentication only, not in payload).
+            name: Name of the target collaboration (default: "test")
+            message: Message for the collaboration (default: "message")
             end_time: End time as timestamp string
             products: List of products with id and target_commission_rate
             creator_user_ids: List of creator user IDs to invite
-            seller_contact_info: Seller contact information with email
+            seller_contact_info: Seller contact information (default email: forrest@bemomentiq.com)
             free_sample_rule: Optional free sample settings
 
         Returns:
@@ -505,13 +505,17 @@ class SellerAPI(TikTokAuthMixin):
                 f"{self.BASE_URL}affiliate_seller/202405/target_collaborations"
             )
 
-            # Build the request payload
+            # Set default seller contact info if not provided
+            if seller_contact_info is None:
+                seller_contact_info = {"email": "forrest@bemomentiq.com"}
+
+            # Build the request payload (discord_id is NOT included in payload)
             payload = {
                 "name": name,
                 "message": message,
                 "end_time": end_time,
-                "products": products,
-                "creator_user_ids": creator_user_ids,
+                "products": products or [],
+                "creator_user_ids": creator_user_ids or [],
                 "seller_contact_info": seller_contact_info
             }
 

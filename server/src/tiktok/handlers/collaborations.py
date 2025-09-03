@@ -111,11 +111,11 @@ class TargetCollaborationHandler(ResponseMixin):
                 )
 
             discord_id = serializer.validated_data.get("discord_id")
-            name = serializer.validated_data.get("name")
-            message = serializer.validated_data.get("message")
+            name = serializer.validated_data.get("name", "test")
+            message = serializer.validated_data.get("message", "message")
             end_time = serializer.validated_data.get("end_time")
-            products = serializer.validated_data.get("products")
-            creator_user_ids = serializer.validated_data.get("creator_user_ids")
+            products = serializer.validated_data.get("products", [])
+            creator_user_ids = serializer.validated_data.get("creator_user_ids", [])
             seller_contact_info = serializer.validated_data.get("seller_contact_info")
             free_sample_rule = serializer.validated_data.get("free_sample_rule")
 
