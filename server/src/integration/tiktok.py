@@ -468,3 +468,82 @@ class SellerAPI(TikTokAuthMixin):
 
         except Exception as e:
             raise RequestException(f"Failed to search orders: {str(e)}")
+
+    def create_target_collaboration(
+        self,
+        discord_id: str,
+        name: str,
+        message: str,
+        end_time: str,
+        products: List[Dict[str, Any]],
+        creator_user_ids: List[str],
+        seller_contact_info: Dict[str, str],
+        free_sample_rule: Optional[Dict[str, bool]] = None
+    ) -> Dict[str, Any]:
+        """
+        Create a target collaboration for a TikTok seller.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            name: Name of the target collaboration
+            message: Message for the collaboration
+            end_time: End time as timestamp string
+            products: List of products with id and target_commission_rate
+            creator_user_ids: List of creator user IDs to invite
+            seller_contact_info: Seller contact information with email
+            free_sample_rule: Optional free sample settings
+
+        Returns:
+            Dict containing the API response with target collaboration ID
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self.user = discord_id
+            create_collaboration_url = (
+                f"{self.BASE_URL}affiliate_seller/202405/target_collaborations"
+            )
+
+            # Build the request payload
+            payload = {
+                "name": name,
+                "message": message,
+                "end_time": end_time,
+                "products": products,
+                "creator_user_ids": creator_user_ids,
+                "seller_contact_info": seller_contact_info
+            }
+
+            # Add optional free sample rule
+            if free_sample_rule:
+                payload["free_sample_rule"] = free_sample_rule
+
+            payload_json = json.dumps(payload, separators=(",", ":"))
+
+            signed_url = self.get_signed_url(
+                base_url=create_collaboration_url,
+                body=payload_json,
+                shop=True,
+            )
+
+            headers = {
+                "x-tts-access-token": self.seller_auth_info.access_token,
+                "Content-Type": "application/json",
+            }
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=headers,
+                data=payload_json,
+                timeout=30,
+            )
+
+            logger.info("Successfully created target collaboration.")
+            logger.debug(f"Create collaboration response: {response.json()}")
+            response.raise_for_status()
+            return response.json()
+
+        except Exception as e:
+            raise RequestException(f"Failed to create target collaboration: {str(e)}")

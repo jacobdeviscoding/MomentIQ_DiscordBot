@@ -126,3 +126,99 @@ class TargetCollaborationResponseSerializer(serializers.Serializer):
         max_length=100,
         help_text="Unique request identifier"
     )
+
+
+class ProductCollaborationSerializer(serializers.Serializer):
+    id = serializers.CharField(
+        max_length=100,
+        help_text="Product ID"
+    )
+    target_commission_rate = serializers.IntegerField(
+        help_text="Target commission rate (e.g., 1000 for 10%)"
+    )
+
+
+class SellerContactInfoSerializer(serializers.Serializer):
+    email = serializers.EmailField(
+        help_text="Seller contact email"
+    )
+
+
+class CreateTargetCollaborationSerializer(serializers.Serializer):
+    discord_id = serializers.CharField(
+        max_length=100,
+        help_text="Discord ID of the user"
+    )
+    name = serializers.CharField(
+        max_length=255,
+        help_text="Name of the target collaboration"
+    )
+    message = serializers.CharField(
+        max_length=1000,
+        help_text="Message for the collaboration"
+    )
+    end_time = serializers.CharField(
+        max_length=20,
+        help_text="End time as timestamp string (e.g., '1715654330')"
+    )
+    products = ProductCollaborationSerializer(
+        many=True,
+        help_text="List of products with ID and target commission rate"
+    )
+    creator_user_ids = serializers.ListField(
+        child=serializers.CharField(max_length=100),
+        help_text="List of creator user IDs to invite"
+    )
+    seller_contact_info = SellerContactInfoSerializer(
+        help_text="Seller contact information"
+    )
+    free_sample_rule = FreeSimpleRuleSerializer(
+        required=False,
+        help_text="Optional free sample rule settings"
+    )
+
+
+class CreatedTargetCollaborationSerializer(serializers.Serializer):
+    id = serializers.CharField(
+        max_length=100,
+        help_text="Created target collaboration ID"
+    )
+
+
+class TargetCollaborationConflictSerializer(serializers.Serializer):
+    creator_user_id = serializers.CharField(
+        max_length=100,
+        help_text="Creator user ID with conflict"
+    )
+    product_id = serializers.CharField(
+        max_length=100,
+        help_text="Product ID with conflict"
+    )
+
+
+class CreateTargetCollaborationDataSerializer(serializers.Serializer):
+    target_collaboration = CreatedTargetCollaborationSerializer(
+        help_text="Created target collaboration details"
+    )
+    target_collaboration_conflicts = TargetCollaborationConflictSerializer(
+        many=True,
+        required=False,
+        help_text="List of conflicts if any"
+    )
+
+
+class CreateTargetCollaborationResponseSerializer(serializers.Serializer):
+    code = serializers.IntegerField(
+        help_text="Response code (0 for success)"
+    )
+    data = CreateTargetCollaborationDataSerializer(
+        help_text="Response data containing created collaboration"
+    )
+    message = serializers.CharField(
+        max_length=255,
+        help_text="Response message"
+    )
+    request_id = serializers.CharField(
+        max_length=100,
+        help_text="Unique request identifier"
+    )

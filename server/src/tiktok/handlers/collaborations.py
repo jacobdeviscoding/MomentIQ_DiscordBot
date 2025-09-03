@@ -4,7 +4,7 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import SellerAPI
-from ..serializers.collaborations import TargetCollaborationSearchSerializer
+from ..serializers.collaborations import TargetCollaborationSearchSerializer, CreateTargetCollaborationSerializer
 from ..services.user import UserService
 from ..commons import prepare_creator_auth_link
 
@@ -85,6 +85,91 @@ class TargetCollaborationHandler(ResponseMixin):
             )
         except Exception as e:
             logger.error(f"Error in search_target_collaborations: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def create_target_collaboration(self, request):
+        """
+        Create a target collaboration for a TikTok seller.
+
+        Args:
+            request: HTTP request containing collaboration data
+
+        Returns:
+            Response with created collaboration ID or error
+        """
+        try:
+            serializer = CreateTargetCollaborationSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+
+            discord_id = serializer.validated_data.get("discord_id")
+            name = serializer.validated_data.get("name")
+            message = serializer.validated_data.get("message")
+            end_time = serializer.validated_data.get("end_time")
+            products = serializer.validated_data.get("products")
+            creator_user_ids = serializer.validated_data.get("creator_user_ids")
+            seller_contact_info = serializer.validated_data.get("seller_contact_info")
+            free_sample_rule = serializer.validated_data.get("free_sample_rule")
+
+            # Call the TikTok API
+            result = self.seller_api.create_target_collaboration(
+                discord_id=discord_id,
+                name=name,
+                message=message,
+                end_time=end_time,
+                products=products,
+                creator_user_ids=creator_user_ids,
+                seller_contact_info=seller_contact_info,
+                free_sample_rule=free_sample_rule
+            )
+
+            # Extract target collaboration ID from response
+            collaboration_id = None
+            conflicts = []
+
+            if result and result.get("data"):
+                data = result.get("data")
+                if data.get("target_collaboration"):
+                    collaboration_id = data["target_collaboration"].get("id")
+                if data.get("target_collaboration_conflicts"):
+                    conflicts = data["target_collaboration_conflicts"]
+
+            logger.info(f"Successfully created target collaboration for user {discord_id}")
+            logger.info(f"Created collaboration ID: {collaboration_id}")
+            if conflicts:
+                logger.warning(f"Collaboration conflicts: {conflicts}")
+
+            # Prepare response data with extracted ID
+            response_data = {
+                "collaboration_id": collaboration_id,
+                "conflicts": conflicts,
+                "full_response": result
+            }
+
+            conflict_message = f" with {len(conflicts)} conflicts" if conflicts else ""
+
+            return self.success_response(
+                data=response_data,
+                message=f"Target collaboration created successfully. ID: {collaboration_id}{conflict_message}"
+            )
+
+        except ValidationError as e:
+            logger.error(f"Validation error in create_target_collaboration: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"validation_error": str(e)},
+            )
+        except Exception as e:
+            logger.error(f"Error in create_target_collaboration: {str(e)}")
             return Response(
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
