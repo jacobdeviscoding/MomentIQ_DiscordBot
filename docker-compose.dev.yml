@@ -19,10 +19,8 @@ services:
       - DOMAIN=${DOMAIN}
   
   certbot:
-    build:
-      context: .
-      dockerfile: ./deploy/development/certbot/Dockerfile
-    command: /certify-init.sh
+    image: certbot/certbot:v1.27.0
+    command: certonly --webroot --webroot-path=/vol/www --email ${SSL_CERT_EMAIL} --agree-tos --no-eff-email -d ${DOMAIN}
     container_name: discord_bot_certbot
     volumes:
       - static-data:/vol/static
