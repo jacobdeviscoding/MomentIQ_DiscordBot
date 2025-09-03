@@ -77,6 +77,11 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
         refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
 
+        # Get creator profile first to extract username and creator_user_id
+        creator_profile = CreatorAPI().get_creator_profile(state)
+        creator_user_id = creator_profile.get("data").get("creator_user_id")
+        creator_user_name = creator_profile.get("data").get("username")
+
         # Use update_or_create to atomically update or create the record
         creator, created = TTCreator.objects.update_or_create(
             discord_id=user,
@@ -85,17 +90,41 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
                 "refresh_token": refresh_token,
                 "access_expiry_time": access_expiry,
                 "refresh_expiry_time": refresh_expiry,
+                "creator_user_id": creator_user_id,
+                "username": creator_user_name,
             },
         )
-        creator_profile = CreatorAPI().get_creator_profile(state)
-        creator_user_id = creator_profile.get("data").get("creator_user_id")
-        creator.creator_user_id = creator_user_id
-        creator.save()
+
+        logger.info(f"{'Created' if created else 'Updated'} creator info - Username: {creator_user_name}, Creator User ID: {creator_user_id}, Discord ID: {user.discord_id}")
         if created:
             logger.info(f"Created new creator with auth tokens: {creator}")
         else:
             logger.info(f"Updated auth tokens for creator {creator}")
         return creator
+
+    def get_creator_info_by_discord_id(self, discord_id: str) -> dict:
+        """
+        Get creator information including username, discord_id, and creator_user_id.
+
+        Args:
+            discord_id: Discord ID of the user
+
+        Returns:
+            Dict containing creator information
+        """
+        try:
+            user = User.objects.get(discord_id=discord_id)
+            creator = user.tiktok_creator
+            return {
+                "username": creator.username,
+                "discord_id": discord_id,
+                "creator_user_id": creator.creator_user_id,
+                "access_token": creator.access_token,
+                "created_at": creator.created_at,
+                "updated_at": creator.updated_at
+            }
+        except (User.DoesNotExist, TTCreator.DoesNotExist):
+            return None
 
     def get_creator_auth_info(self, user):
         """
