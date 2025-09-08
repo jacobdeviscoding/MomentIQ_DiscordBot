@@ -2,7 +2,7 @@ from django.db import transaction
 from core.logger import logger
 from core.models import User
 from ..models import PartnerInfo, CategoryAsset
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 
 
 class PartnerService:
