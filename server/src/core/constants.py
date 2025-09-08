@@ -4,6 +4,7 @@ TIKTOK_SHOWCASE_PRODUCT = "Add Showcase Products"
 TIKTOK_AUTH = "TikTok Auth"
 TIKTOK_COLLABORATIONS = "TikTok Collaborations"
 TIKTOK_TARGET_COLLABORATION = "TikTok Target Collaborations"
+TIKTOK_CAMPAIGNS = "TikTok Campaigns"
 TIKTOK_ORDERS = "TikTok Orders"
 
 
