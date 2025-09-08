@@ -35,15 +35,14 @@ admin.site.register(SellerAuthInfo, SellerAuthInfoAdmin)
 class PartnerAuthInfoAdmin(admin.ModelAdmin):
     list_display = (
         "id",
-        "discord_id",
         "shop_name",
+        "shop_id",
         "access_token",
         "refresh_token",
         "refresh_expiry_time",
-        "shop_id",
         "shop_cipher",
     )
-    search_fields = ("shop_name", "discord_id__discord_id")
+    search_fields = ("shop_name", "shop_id")
 
 
 admin.site.register(PartnerAuthInfo, PartnerAuthInfoAdmin)
