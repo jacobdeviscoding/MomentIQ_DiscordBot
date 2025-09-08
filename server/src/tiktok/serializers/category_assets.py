@@ -1,11 +1,7 @@
 from rest_framework import serializers
 
 
-class CategoryAssetRequestSerializer(serializers.Serializer):
-    discord_id = serializers.CharField(
-        max_length=100,
-        help_text="Discord ID of the user"
-    )
+# No request serializer needed for category assets sync since no parameters required
 
 
 class CategorySerializer(serializers.Serializer):

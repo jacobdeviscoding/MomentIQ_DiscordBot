@@ -5,7 +5,7 @@ from core.logger import logger
 import requests
 from urllib.parse import parse_qs, urlencode, urlparse
 from django.conf import settings
-from tiktok.services.tiktok_creator import CreatorAuthService, SellerAuthService
+from tiktok.services.tiktok_creator import CreatorAuthService, SellerAuthService, PartnerAuthService
 
 
 class TikTokAuthMixin:
@@ -39,6 +39,18 @@ class TikTokAuthMixin:
                 )
             self._seller_auth_info = auth_info
         return self._seller_auth_info
+
+    @property
+    def partner_auth_info(self):
+        """Lazily fetch TikTok partner authorization info."""
+        if not hasattr(self, "_partner_auth_info"):
+            auth_info = PartnerAuthService().get_partner_auth_info(self.user)
+            if not auth_info:
+                raise ValueError(
+                    f"No partner authorization information found for user {self.user}"
+                )
+            self._partner_auth_info = auth_info
+        return self._partner_auth_info
 
     @property
     def base_headers(self):

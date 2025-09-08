@@ -5,6 +5,21 @@ def prepare_creator_auth_link(discord_id):
     return f"{settings.CREATOR_AUTH_WITH_APP_URL}?app_key={settings.APP_KEY}&state={discord_id}"
 
 
+def prepare_partner_auth_link(discord_id):
+    """
+    Prepare TikTok Partner authorization link.
+
+    Args:
+        discord_id: Discord ID of the user
+
+    Returns:
+        str: Partner authorization URL
+    """
+    # Partner authorization URL: https://partner.us.tiktokshop.com/open/authorize?service_id=7498884683113563950
+    partner_auth_url = "https://partner.us.tiktokshop.com/open/authorize"
+    return f"{partner_auth_url}?service_id={settings.APP_KEY}"
+
+
 def get_success_html():
     """Returns HTML content for successful authorization."""
     return """

@@ -3,7 +3,7 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from integration.tiktok import SellerAPI
+from integration.tiktok import PartnerAPI
 from ..serializers.campaigns import CampaignSearchSerializer
 from ..services.user import UserService
 from ..services.partner import PartnerService
@@ -12,16 +12,16 @@ from ..commons import prepare_creator_auth_link
 
 class CampaignHandler(ResponseMixin):
     def __init__(self) -> None:
-        self.seller_api = SellerAPI()
+        self.partner_api = PartnerAPI()
         self.partner_service = PartnerService()
 
     def get_campaigns(self, request):
         """
         Get campaigns for a TikTok affiliate partner.
-        
+
         Args:
             request: HTTP request containing search parameters
-            
+
         Returns:
             Response with campaigns data or error
         """
@@ -33,9 +33,7 @@ class CampaignHandler(ResponseMixin):
                     status_code=status.HTTP_400_BAD_REQUEST,
                     errors=serializer.errors,
                 )
-            
-            discord_id = serializer.validated_data.get("discord_id")
-            
+
             # Extract search parameters with defaults
             page_token = serializer.validated_data.get("page_token")
             campaign_type = serializer.validated_data.get("campaign_type", "MY_CAMPAIGNS")
@@ -46,14 +44,13 @@ class CampaignHandler(ResponseMixin):
 
             # If no category_asset_cipher provided, try to get the first saved one
             if not category_asset_cipher:
-                saved_ciphers = self.partner_service.get_category_ciphers(discord_id)
+                saved_ciphers = self.partner_service.get_category_ciphers(None)  # No discord_id needed
                 if saved_ciphers:
                     category_asset_cipher = saved_ciphers[0]  # Use the first available cipher
                     logger.info(f"Using saved category asset cipher: {category_asset_cipher}")
-            
+
             # Call the TikTok API
-            result = self.seller_api.get_campaigns(
-                discord_id=discord_id,
+            result = self.partner_api.get_campaigns(
                 page_token=page_token,
                 campaign_type=campaign_type,
                 query_type_filter=query_type_filter,
@@ -72,7 +69,7 @@ class CampaignHandler(ResponseMixin):
                         campaign_ids.append(campaign['id'])
                         campaign_count += 1
             
-            logger.info(f"Successfully retrieved campaigns for user {discord_id}")
+            logger.info("Successfully retrieved campaigns for partner")
             logger.info(f"Found {campaign_count} campaigns with IDs: {campaign_ids}")
             
             # Prepare response data with extracted IDs

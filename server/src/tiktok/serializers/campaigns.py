@@ -2,10 +2,6 @@ from rest_framework import serializers
 
 
 class CampaignSearchSerializer(serializers.Serializer):
-    discord_id = serializers.CharField(
-        max_length=100,
-        help_text="Discord ID of the user"
-    )
     page_token = serializers.CharField(
         max_length=255,
         required=False,

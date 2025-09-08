@@ -1,7 +1,7 @@
 from typing import Optional, Tuple
 import requests
 from django.db import transaction
-from tiktok.models import TTCreator, SellerAuthInfo
+from tiktok.models import TTCreator, SellerAuthInfo, PartnerAuthInfo
 from core.logger import logger
 from core.utils.date_utils import (
     unix_timestamp_to_datetime,
@@ -218,3 +218,82 @@ class SellerAuthService(TikTokAccessTokenRefreshService):
         if seller_auth_info.access_expiry_time < after_2_days:
             return self._refresh_access_token_if_needed(seller_auth_info)
         return seller_auth_info
+
+
+class PartnerAuthService(TikTokAccessTokenRefreshService):
+    """Service for managing TikTok Partner authentication."""
+
+    def update_or_create_partner_auth_info(
+        self,
+        token_response: dict[str:str],
+    ) -> PartnerAuthInfo:
+        """
+        Update or create PartnerAuthInfo authentication information based on token response.
+
+        Args:
+            token_response (dict): Response containing authentication tokens
+
+        Returns:
+            PartnerAuthInfo: Updated or created PartnerAuthInfo object
+        """
+        from integration.tiktok import SellerAPI
+
+        try:
+            data = token_response.get("data")
+            access_token = data.get("access_token")
+            refresh_token = data.get("refresh_token")
+            access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
+            refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
+
+            # Get shop information using the access token
+            shop_response = SellerAPI().get_authorized_shops(access_token)
+            shop_data = shop_response.get("data", {}).get("shops", [{}])[0]
+
+            # For partner auth, we don't need a specific user - create a global partner auth
+            # Use shop_id as a unique identifier for the partner auth
+            shop_id = shop_data.get("id")
+
+            # Use update_or_create to atomically update or create the record
+            partner_auth_info, created = PartnerAuthInfo.objects.update_or_create(
+                shop_id=shop_id,
+                defaults={
+                    "access_token": access_token,
+                    "refresh_token": refresh_token,
+                    "access_expiry_time": access_expiry,
+                    "refresh_expiry_time": refresh_expiry,
+                    "shop_name": shop_data.get("name"),
+                    "shop_cipher": shop_data.get("cipher"),
+                },
+            )
+
+            if created:
+                logger.info(f"Created new partner auth info for shop {shop_id}: {partner_auth_info}")
+            else:
+                logger.info(f"Updated partner auth info for shop {shop_id}: {partner_auth_info}")
+
+            return partner_auth_info
+
+        except Exception as e:
+            logger.error(f"Error creating/updating partner auth info: {str(e)}")
+            raise
+
+    def get_partner_auth_info(self) -> PartnerAuthInfo:
+        """
+        Fetch the partner authorization information from the database.
+
+        Returns:
+            PartnerAuthInfo: Partner authentication information
+        """
+        try:
+            # Get the first (and should be only) partner auth info
+            partner_auth_info = PartnerAuthInfo.objects.first()
+            if not partner_auth_info:
+                raise ValueError("No partner authorization information found")
+        except PartnerAuthInfo.DoesNotExist:
+            raise ValueError("No partner authorization information found")
+
+        # Check if token needs refresh
+        after_2_days = get_date_days_from_now(2)
+        if partner_auth_info.access_expiry_time < after_2_days:
+            return self._refresh_access_token_if_needed(partner_auth_info)
+        return partner_auth_info

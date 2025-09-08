@@ -673,3 +673,124 @@ class SellerAPI(TikTokAuthMixin):
 
         except Exception as e:
             raise RequestException(f"Failed to get authorized category assets: {str(e)}")
+
+
+class PartnerAPI(TikTokAuthMixin):
+    """API client for TikTok Partner operations."""
+
+    BASE_URL = settings.API_BASE_URL
+
+    def get_campaigns(
+        self,
+        page_token: Optional[str] = None,
+        campaign_type: str = "MY_CAMPAIGNS",
+        query_type_filter: str = "DEFAULT",
+        page_size: int = 20,
+        status: Optional[str] = None,
+        category_asset_cipher: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Get campaigns for a TikTok affiliate partner.
+
+        Args:
+            page_token: Token for pagination
+            campaign_type: Type of campaigns (default: "MY_CAMPAIGNS")
+            query_type_filter: Query type filter (default: "DEFAULT")
+            page_size: Number of campaigns per page (default: 20)
+            status: Campaign status filter (e.g., "READY")
+            category_asset_cipher: Category asset cipher for filtering
+
+        Returns:
+            List containing the campaigns
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            campaigns = []
+            next_page_token = page_token
+            campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
+
+            while True:
+                # Build additional parameters for URL
+                additional_params = {
+                    "page_size": page_size,
+                    "type": campaign_type,
+                    "query_type_filter": query_type_filter
+                }
+
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+                if status:
+                    additional_params["status"] = status
+                if category_asset_cipher:
+                    additional_params["category_asset_cipher"] = category_asset_cipher
+
+                signed_url = self.get_signed_url(
+                    base_url=campaigns_url,
+                    additional_params=additional_params,
+                    shop=True,
+                )
+
+                headers = {
+                    "x-tts-access-token": self.partner_auth_info.access_token,
+                    "Content-Type": "application/json",
+                }
+
+                response = self._make_request(
+                    method="get",
+                    url=signed_url,
+                    headers=headers,
+                    timeout=30,
+                )
+
+                logger.info("Successfully fetched campaigns.")
+                logger.debug(f"Campaigns response: {response.json()}")
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                next_page_token = response_data.get("next_page_token", None)
+                campaigns.extend(response_data.get("campaigns", []))
+                if not next_page_token:
+                    break
+            return campaigns
+
+        except Exception as e:
+            raise RequestException(f"Failed to get campaigns: {str(e)}")
+
+    def get_authorized_category_assets(self) -> Dict[str, Any]:
+        """
+        Get authorized category assets for a TikTok partner.
+
+        Returns:
+            Dict containing the API response with category assets
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            category_assets_url = f"{self.BASE_URL}authorization/202405/category_assets"
+
+            signed_url = self.get_signed_url(
+                base_url=category_assets_url,
+                shop=True,
+            )
+
+            headers = {
+                "x-tts-access-token": self.partner_auth_info.access_token,
+                "Content-Type": "application/json",
+            }
+
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=headers,
+                timeout=30,
+            )
+
+            logger.info("Successfully fetched authorized category assets.")
+            logger.debug(f"Category assets response: {response.json()}")
+            response.raise_for_status()
+            return response.json()
+
+        except Exception as e:
+            raise RequestException(f"Failed to get authorized category assets: {str(e)}")

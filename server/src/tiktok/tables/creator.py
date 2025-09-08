@@ -38,3 +38,24 @@ class SellerAuthInfo(CreatedAndUpdatedAtMixin):
 
     def __str__(self):
         return f"SellerAuthInfo-{self.shop_name or self.shop_id}"
+
+
+class PartnerAuthInfo(CreatedAndUpdatedAtMixin):
+    """
+    Model to store TikTok Partner authentication information.
+    """
+
+    # discord_id = models.OneToOneField(
+    #     User, on_delete=models.CASCADE, related_name="tiktok_partner_auth",
+    #     null=True, blank=True
+    # )
+    access_token = models.CharField(max_length=255)
+    refresh_token = models.CharField(max_length=255, null=True, blank=True)
+    access_expiry_time = models.DateTimeField(null=True, blank=True)
+    refresh_expiry_time = models.DateTimeField(null=True, blank=True)
+    shop_id = models.CharField(max_length=255, unique=True)
+    shop_name = models.CharField(max_length=255, null=True, blank=True)
+    shop_cipher = models.CharField(max_length=255, null=True, blank=True)
+
+    def __str__(self):
+        return f"PartnerAuthInfo-{self.shop_name or self.shop_id}"
