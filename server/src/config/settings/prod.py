@@ -38,5 +38,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": f"{CeleryQueue.URGENT}:get_sample_requests",
         "schedule": crontab(minute="0", hour="12"),
         "options": {"queue": CeleryQueue.URGENT},
+    },
+    "sync_all_sample_applications": {
+        "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
+        "options": {"queue": CeleryQueue.DEFAULT},
     }
 }

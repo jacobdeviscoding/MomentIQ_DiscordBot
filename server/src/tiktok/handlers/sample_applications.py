@@ -50,14 +50,27 @@ class SampleApplicationHandler(ResponseMixin):
                 application_statuses=application_statuses
             )
 
-            # Save sample applications to database
+            # Save sample applications to database and detect NEW ones
             try:
                 sample_applications_list = sample_applications_data.get('sample_applications', [])
-                saved_count = self.sample_app_service.save_sample_applications(
+                save_result = self.sample_app_service.save_sample_applications(
                     discord_id=discord_id,
                     sample_applications_data=sample_applications_list
                 )
+
+                # Log the results with NEW applications info
+                saved_count = save_result.get('saved_count', 0)
+                new_count = save_result.get('new_count', 0)
+                new_app_ids = save_result.get('new_application_ids', [])
+                new_product_ids = save_result.get('new_product_ids', [])
+
                 logger.info(f"Saved {saved_count} sample applications to database for creator {discord_id}")
+
+                if new_count > 0:
+                    logger.info(f"🎉 DETECTED {new_count} NEW sample applications!")
+                    logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
+                    logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
+
             except Exception as e:
                 logger.error(f"Error saving sample applications to database: {e}")
                 # Continue with API response even if database save fails
