@@ -11,7 +11,7 @@ class SampleApplicationSearchSerializer(serializers.Serializer):
     application_statuses = serializers.ListField(
         child=serializers.CharField(max_length=50),
         required=False,
-        help_text="List of application statuses to filter by (e.g., ['PENDING', 'APPROVED']). Defaults to ['PENDING'] if not provided."
+        help_text="List of application statuses to filter by (e.g., ['PENDING', 'APPROVED']). Defaults to ['PENDING', 'AWAITING_SHIPMENT'] if not provided."
     )
 
 
@@ -26,10 +26,10 @@ class SampleProductSerializer(serializers.Serializer):
         max_length=100,
         help_text="SKU ID"
     )
-    sku_sale_property_value_names = serializers.CharField(
-        max_length=500,
+    sku_sale_property_value_names = serializers.ListField(
+        child=serializers.CharField(max_length=100),
         required=False,
-        help_text="SKU sale property value names (e.g., 'red, large size')"
+        help_text="SKU sale property value names (e.g., ['Default', 'Red', 'Large Size'])"
     )
 
 

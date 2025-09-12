@@ -1,5 +1,6 @@
 from .tables.creator import TTCreator, SellerAuthInfo, PartnerAuthInfo
 from .tables.partner import PartnerInfo, CategoryAsset
+from .tables.sample_applications import SampleApplication
 
 __all__ = [
     "TTCreator",
@@ -7,4 +8,5 @@ __all__ = [
     "PartnerAuthInfo",
     "PartnerInfo",
     "CategoryAsset",
+    "SampleApplication",
 ]

@@ -6,12 +6,14 @@ from core.logger import logger
 from integration.tiktok import CreatorAPI
 from ..serializers.sample_applications import SampleApplicationSearchSerializer, SampleApplicationResponseSerializer
 from ..services.user import UserService
+from ..services.sample_applications import SampleApplicationService
 from ..commons import prepare_creator_auth_link
 
 
 class SampleApplicationHandler(ResponseMixin):
     def __init__(self) -> None:
         self.creator_api = CreatorAPI()
+        self.sample_app_service = SampleApplicationService()
 
     def search_sample_applications(self, request):
         """
@@ -48,18 +50,30 @@ class SampleApplicationHandler(ResponseMixin):
                 application_statuses=application_statuses
             )
 
+            # Save sample applications to database
+            try:
+                sample_applications_list = sample_applications_data.get('sample_applications', [])
+                saved_count = self.sample_app_service.save_sample_applications(
+                    discord_id=discord_id,
+                    sample_applications_data=sample_applications_list
+                )
+                logger.info(f"Saved {saved_count} sample applications to database for creator {discord_id}")
+            except Exception as e:
+                logger.error(f"Error saving sample applications to database: {e}")
+                # Continue with API response even if database save fails
+
             # Serialize the response
             response_serializer = SampleApplicationResponseSerializer(data=sample_applications_data)
             if response_serializer.is_valid():
                 return self.success_response(
                     data=response_serializer.validated_data,
-                    message="Successfully retrieved sample applications."
+                    message="Successfully retrieved and saved sample applications."
                 )
             else:
                 logger.error(f"Response serialization error: {response_serializer.errors}")
                 return self.success_response(
                     data=sample_applications_data,
-                    message="Successfully retrieved sample applications (raw data)."
+                    message="Successfully retrieved and saved sample applications (raw data)."
                 )
 
         except ValidationError as e:

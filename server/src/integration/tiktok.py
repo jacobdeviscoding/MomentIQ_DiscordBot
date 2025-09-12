@@ -198,13 +198,13 @@ class CreatorAPI(TikTokAuthMixin):
             sample_applications = []
             next_page_token = None
 
+            # Use "PENDING" and "AWAITING_SHIPMENT" as default if no statuses provided
+            if application_statuses is None:
+                application_statuses = ["PENDING", "AWAITING_SHIPMENT"]
+
             while True:
                 # Build the request payload
-                payload = {}
-                # Use "PENDING" as default if no statuses provided
-                if application_statuses is None:
-                    application_statuses = ["PENDING"]
-                payload["application_statuses"] = application_statuses
+                payload = {"application_statuses": application_statuses}
 
                 # Build additional parameters for URL (pagination goes here)
                 additional_params = {"page_size": 50}
@@ -227,14 +227,16 @@ class CreatorAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                logger.info("Successfully searched sample applications.")
-                logger.debug(f"Sample applications response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 sample_applications.extend(response_data.get("sample_applications", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully searched sample applications.")
+            logger.debug(f"Total sample applications found: {len(sample_applications)}")
 
             # Return the full response structure to show all data correctly
             return {
@@ -331,14 +333,16 @@ class SellerAPI(TikTokAuthMixin):
                     headers=headers,
                     timeout=30,
                 )
-                logger.info("Successfully fetched sample applications.")
-                logger.debug(f"Sample applications response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 sample_requests.extend(response_data.get("sample_applications", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully fetched sample applications.")
+            logger.debug(f"Total sample applications found: {len(sample_requests)}")
             return sample_requests
         except Exception as e:
             raise RequestException(f"Failed to search sample applications: {str(e)}")
@@ -418,14 +422,16 @@ class SellerAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                logger.info("Successfully searched target collaborations.")
-                logger.debug(f"Target collaborations response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 target_collaborations.extend(response_data.get("target_collaborations", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully searched target collaborations.")
+            logger.debug(f"Total target collaborations found: {len(target_collaborations)}")
             return target_collaborations
 
         except Exception as e:
@@ -529,14 +535,16 @@ class SellerAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                logger.info("Successfully searched orders.")
-                logger.debug(f"Orders search response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 search_orders.extend(response_data.get("orders", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully searched orders.")
+            logger.debug(f"Total orders found: {len(search_orders)}")
             return search_orders
 
         except Exception as e:
@@ -692,14 +700,16 @@ class SellerAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                logger.info("Successfully fetched campaigns.")
-                logger.debug(f"Campaigns response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully fetched campaigns.")
+            logger.debug(f"Total campaigns found: {len(campaigns)}")
             return campaigns
 
         except Exception as e:
@@ -817,14 +827,16 @@ class PartnerAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                logger.info("Successfully fetched campaigns.")
-                logger.debug(f"Campaigns response: {response.json()}")
                 response.raise_for_status()
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
                 if not next_page_token:
                     break
+
+            # Log only once after all pages are processed
+            logger.info("Successfully fetched campaigns.")
+            logger.debug(f"Total campaigns found: {len(campaigns)}")
             return campaigns
 
         except Exception as e:
