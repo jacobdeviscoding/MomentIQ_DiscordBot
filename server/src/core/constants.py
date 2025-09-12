@@ -6,6 +6,7 @@ TIKTOK_COLLABORATIONS = "TikTok Collaborations"
 TIKTOK_TARGET_COLLABORATION = "TikTok Target Collaborations"
 TIKTOK_CAMPAIGNS = "TikTok Campaigns"
 TIKTOK_ORDERS = "TikTok Orders"
+TIKTOK_SAMPLE_APPLICATIONS = "TikTok Sample Applications"
 
 
 class CeleryQueue(Enum):

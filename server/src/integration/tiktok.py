@@ -172,6 +172,79 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to get creator performance: {str(e)}")
 
+    def search_sample_applications(
+        self,
+        discord_id: str,
+        application_statuses: Optional[List[str]] = None
+    ) -> Dict[str, Any]:
+        """
+        Search sample applications for a TikTok creator.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            application_statuses: List of application statuses to filter by (e.g., ["PENDING"])
+
+        Returns:
+            Dict containing the API response with sample applications
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self.user = discord_id
+            sample_applications_url = (
+                f"{self.BASE_URL}affiliate_creator/202412/sample_applications/search"
+            )
+            sample_applications = []
+            next_page_token = None
+
+            while True:
+                # Build the request payload
+                payload = {}
+                # Use "PENDING" as default if no statuses provided
+                if application_statuses is None:
+                    application_statuses = ["PENDING"]
+                payload["application_statuses"] = application_statuses
+
+                # Build additional parameters for URL (pagination goes here)
+                additional_params = {"page_size": 50}
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+
+                payload_json = json.dumps(payload, separators=(",", ":"))
+
+                signed_url = self.get_signed_url(
+                    base_url=sample_applications_url,
+                    body=payload_json,
+                    additional_params=additional_params,
+                )
+
+                response = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=self.base_headers,
+                    data=payload_json,
+                    timeout=30,
+                )
+
+                logger.info("Successfully searched sample applications.")
+                logger.debug(f"Sample applications response: {response.json()}")
+                response.raise_for_status()
+                response_data = response.json().get("data", {})
+                next_page_token = response_data.get("next_page_token", None)
+                sample_applications.extend(response_data.get("sample_applications", []))
+                if not next_page_token:
+                    break
+
+            # Return the full response structure to show all data correctly
+            return {
+                "sample_applications": sample_applications,
+                "total_count": len(sample_applications)
+            }
+
+        except Exception as e:
+            raise RequestException(f"Failed to search sample applications: {str(e)}")
+
 
 class SellerAPI(TikTokAuthMixin):
     """API client for TikTok Seller operations."""

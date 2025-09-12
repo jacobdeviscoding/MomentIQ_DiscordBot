@@ -1,0 +1,76 @@
+from core.responses import ResponseMixin
+from rest_framework.exceptions import ValidationError
+from core.responses import Response
+from rest_framework import status
+from core.logger import logger
+from integration.tiktok import CreatorAPI
+from ..serializers.sample_applications import SampleApplicationSearchSerializer, SampleApplicationResponseSerializer
+from ..services.user import UserService
+from ..commons import prepare_creator_auth_link
+
+
+class SampleApplicationHandler(ResponseMixin):
+    def __init__(self) -> None:
+        self.creator_api = CreatorAPI()
+
+    def search_sample_applications(self, request):
+        """
+        Search sample applications for a TikTok creator.
+        
+        Args:
+            request: HTTP request containing discord_id and optional application_statuses
+            
+        Returns:
+            Response containing sample applications data
+        """
+        try:
+            serializer = SampleApplicationSearchSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+            
+            discord_id = serializer.validated_data.get("discord_id")
+            application_statuses = serializer.validated_data.get("application_statuses")
+
+            # Check if user exists and is authenticated
+            if not UserService().check_if_user_exists(discord_id):
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="Please Auth the creator with TikTok App first.",
+                )
+
+            # Call the API to search sample applications
+            sample_applications_data = self.creator_api.search_sample_applications(
+                discord_id=discord_id,
+                application_statuses=application_statuses
+            )
+
+            # Serialize the response
+            response_serializer = SampleApplicationResponseSerializer(data=sample_applications_data)
+            if response_serializer.is_valid():
+                return self.success_response(
+                    data=response_serializer.validated_data,
+                    message="Successfully retrieved sample applications."
+                )
+            else:
+                logger.error(f"Response serialization error: {response_serializer.errors}")
+                return self.success_response(
+                    data=sample_applications_data,
+                    message="Successfully retrieved sample applications (raw data)."
+                )
+
+        except ValidationError as e:
+            logger.error(f"Validation error: {e}")
+            return self.failure_response(
+                status=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+            )
+        except Exception as e:
+            logger.error(f"Error searching sample applications: {e}")
+            return self.failure_response(
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                message="Failed to search sample applications.",
+            )
