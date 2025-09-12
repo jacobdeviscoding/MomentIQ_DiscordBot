@@ -113,7 +113,8 @@ class CreatorAPI(TikTokAuthMixin):
                 page_products = response_data.get("products", [])
                 products.extend(page_products)
                 next_page_token = response_data.get("next_page_token", None)
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             return products
@@ -231,7 +232,8 @@ class CreatorAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 sample_applications.extend(response_data.get("sample_applications", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
@@ -337,7 +339,8 @@ class SellerAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 sample_requests.extend(response_data.get("sample_applications", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
@@ -426,7 +429,8 @@ class SellerAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 target_collaborations.extend(response_data.get("target_collaborations", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
@@ -539,7 +543,8 @@ class SellerAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 search_orders.extend(response_data.get("orders", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
@@ -704,7 +709,8 @@ class SellerAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
@@ -831,7 +837,8 @@ class PartnerAPI(TikTokAuthMixin):
                 response_data = response.json().get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
-                if not next_page_token:
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
                     break
 
             # Log only once after all pages are processed
