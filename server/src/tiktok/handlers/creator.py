@@ -4,7 +4,7 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import CreatorAPI, SellerAPI
-from ..serializers.products import ShowCaseProductAddSerializer
+from ..serializers.products import ShowCaseProductAddSerializer, GetShowcaseProductsSerializer, GetShowcaseProductsResponseSerializer
 from ..services.user import UserService
 from ..commons import prepare_creator_auth_link
 from tiktok.utils.stats import check_creator_qualify_brand_stats
@@ -71,4 +71,76 @@ class ShowCaseProductHandler(ResponseMixin):
             return self.failure_response(
                 status=status.HTTP_400_BAD_REQUEST,
                 message=str(e),
+            )
+        except Exception as e:
+            logger.error(f"Error adding showcase products: {e}")
+            return self.failure_response(
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                message="Failed to add showcase products.",
+            )
+
+    def get_showcase_products(self, request):
+        """
+        Get showcase products for a TikTok creator.
+
+        Args:
+            request: HTTP request containing discord_id parameter
+
+        Returns:
+            Response containing showcase products data
+        """
+        try:
+            serializer = GetShowcaseProductsSerializer(data=request.query_params)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+
+            discord_id = serializer.validated_data.get("discord_id")
+
+            # Check if user exists and is authenticated
+            if not UserService().check_if_user_exists(discord_id):
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="Please Auth the creator with TikTok App first.",
+                )
+
+            # Call the API to get showcase products
+            showcase_products = self.creator_api.get_the_showcase_products(
+                discord_id=discord_id
+            )
+
+            # Prepare response data
+            response_data = {
+                "products": showcase_products or [],
+                "total_count": len(showcase_products) if showcase_products else 0
+            }
+
+            # Serialize the response
+            response_serializer = GetShowcaseProductsResponseSerializer(data=response_data)
+            if response_serializer.is_valid():
+                return self.success_response(
+                    data=response_serializer.validated_data,
+                    message=f"Successfully retrieved {response_data['total_count']} showcase products."
+                )
+            else:
+                logger.error(f"Response serialization error: {response_serializer.errors}")
+                return self.success_response(
+                    data=response_data,
+                    message=f"Successfully retrieved {response_data['total_count']} showcase products (raw data)."
+                )
+
+        except ValidationError as e:
+            logger.error(f"Validation error: {e}")
+            return self.failure_response(
+                status=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+            )
+        except Exception as e:
+            logger.error(f"Error getting showcase products: {e}")
+            return self.failure_response(
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                message="Failed to get showcase products.",
             )

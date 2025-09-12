@@ -57,3 +57,37 @@ class ShowCaseProductAddSerializer(serializers.Serializer):
             seen_links.add(link)
 
         return value
+
+
+class GetShowcaseProductsSerializer(serializers.Serializer):
+    """Serializer for getting showcase products request."""
+
+    discord_id = serializers.CharField(
+        max_length=255,
+        help_text="Discord ID of the creator"
+    )
+
+
+class ShowcaseProductSerializer(serializers.Serializer):
+    """Serializer for individual showcase product."""
+
+    id = serializers.CharField(help_text="Product ID")
+    title = serializers.CharField(help_text="Product title")
+    image = serializers.URLField(help_text="Product image URL", required=False)
+    price = serializers.CharField(help_text="Product price", required=False)
+    commission_rate = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        help_text="Commission rate as percentage",
+        required=False
+    )
+    status = serializers.CharField(help_text="Product status", required=False)
+    shop_name = serializers.CharField(help_text="Shop name", required=False)
+    shop_id = serializers.CharField(help_text="Shop ID", required=False)
+
+
+class GetShowcaseProductsResponseSerializer(serializers.Serializer):
+    """Serializer for showcase products response."""
+
+    products = ShowcaseProductSerializer(many=True, help_text="List of showcase products")
+    total_count = serializers.IntegerField(help_text="Total number of products")
