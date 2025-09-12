@@ -91,10 +91,22 @@ class CreatorAPI(TikTokAuthMixin):
             products = []
             self.user = discord_id
             next_page_token = None
+            page_count = 0
+            max_pages = 50  # Safety limit to prevent infinite loops
+            seen_tokens = set()  # Track seen tokens to detect loops
+
             showcase_products_url = (
                 f"{self.BASE_URL}affiliate_creator/202405/showcases/products"
             )
+
             while True:
+                page_count += 1
+
+                # Safety check to prevent infinite loops
+                if page_count > max_pages:
+                    logger.warning(f"Reached maximum page limit ({max_pages}) for showcase products. Breaking loop.")
+                    break
+
                 additional_params = {"page_size": 20, "origin": "SHOWCASE"}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
@@ -109,14 +121,36 @@ class CreatorAPI(TikTokAuthMixin):
                     timeout=30,
                 )
                 response.raise_for_status()
-                response_data = response.json().get("data", {})
+                response_json = response.json()
+                response_data = response_json.get("data", {})
                 page_products = response_data.get("products", [])
                 products.extend(page_products)
                 next_page_token = response_data.get("next_page_token", None)
+
+                logger.debug(f"Page {page_count}: Retrieved {len(page_products)} products, next_page_token: '{next_page_token}'")
+
+                # Debug: Log the full response structure for the first page to understand the format
+                if page_count == 1:
+                    logger.debug(f"First page response structure: {list(response_json.keys())}")
+                    logger.debug(f"Data structure: {list(response_data.keys()) if response_data else 'No data'}")
+
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":
+                    logger.debug(f"Breaking pagination: next_page_token is '{next_page_token}'")
                     break
 
+                # Additional safety: if no products returned, break to avoid infinite loop
+                if len(page_products) == 0:
+                    logger.warning("No products returned in this page, breaking pagination loop")
+                    break
+
+                # Safety check: detect if we've seen this token before (infinite loop detection)
+                if next_page_token in seen_tokens:
+                    logger.warning(f"Detected repeated next_page_token '{next_page_token}', breaking to prevent infinite loop")
+                    break
+                seen_tokens.add(next_page_token)
+
+            logger.info(f"Retrieved {len(products)} total showcase products across {page_count} pages")
             return products
 
         except RequestException as e:
