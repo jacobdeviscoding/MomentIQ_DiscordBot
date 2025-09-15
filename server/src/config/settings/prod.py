@@ -4,6 +4,9 @@ from kombu import Queue
 from core.constants import CeleryQueue
 from .base import *
 
+# Production settings
+DEBUG = False
+ALLOWED_HOSTS = env.list("ALLOWED_HOSTS")
 
 CELERY_TIMEZONE = "America/Los_Angeles"
 
