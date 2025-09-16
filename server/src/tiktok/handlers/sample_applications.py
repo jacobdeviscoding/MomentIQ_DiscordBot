@@ -63,13 +63,19 @@ class SampleApplicationHandler(ResponseMixin):
                 new_count = save_result.get('new_count', 0)
                 new_app_ids = save_result.get('new_application_ids', [])
                 new_product_ids = save_result.get('new_product_ids', [])
+                is_first_time = save_result.get('is_first_time', False)
 
                 logger.info(f"Saved {saved_count} sample applications to database for creator {discord_id}")
 
-                if new_count > 0:
+                if is_first_time:
+                    logger.info(f"🏁 FIRST TIME SYNC: Established baseline with {saved_count} applications")
+                elif new_count > 0:
                     logger.info(f"🎉 DETECTED {new_count} NEW sample applications!")
                     logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
                     logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
+                    logger.info(f"💾 NEW applications saved to NewSampleApplication model for notifications")
+                else:
+                    logger.info(f"✅ No new applications detected in this sync")
 
             except Exception as e:
                 logger.error(f"Error saving sample applications to database: {e}")

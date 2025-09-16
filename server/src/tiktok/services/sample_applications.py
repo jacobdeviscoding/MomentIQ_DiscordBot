@@ -1,8 +1,10 @@
 from typing import List, Dict, Any, Optional
 from django.db import transaction, models
+from django.utils import timezone
 from core.logger import logger
-from ..models import SampleApplication, TTCreator
+from ..models import SampleApplication, NewSampleApplication, TTCreator
 from core.models import User
+import uuid
 
 
 class SampleApplicationService:
@@ -15,7 +17,10 @@ class SampleApplicationService:
     ) -> Dict[str, Any]:
         """
         Save sample applications to the database and detect NEW ones.
-        This is the MOST IMPORTANT function for tracking new sample requests.
+
+        IMPORTANT LOGIC:
+        - First time running API: Save all applications, report 0 NEW (baseline)
+        - Subsequent runs: Compare with existing, report only truly NEW applications
 
         Args:
             discord_id: Discord ID of the creator
@@ -35,41 +40,55 @@ class SampleApplicationService:
                 .values_list('sample_application_id', flat=True)
             )
 
-            # STEP 2: Find NEW sample applications
+            # Check if this is the first time running for this creator
+            is_first_time = len(existing_app_ids) == 0
+
+            logger.info(f"📊 Creator {creator.username}: {'First time sync' if is_first_time else 'Subsequent sync'}")
+            logger.info(f"📊 Existing applications in DB: {len(existing_app_ids)}")
+            logger.info(f"📊 Applications from API: {len(sample_applications_data)}")
+
+            # STEP 2: Find NEW sample applications (only if NOT first time)
             new_applications = []
             new_app_ids = []
             new_product_ids = []
 
-            for app_data in sample_applications_data:
-                app_id = app_data.get('id')
-                # Ensure consistent string comparison
-                app_id_str = str(app_id) if app_id else None
-                if app_id_str and app_id_str not in existing_app_ids:
-                    new_applications.append(app_data)
-                    new_app_ids.append(app_id_str)
+            if not is_first_time:
+                # Only check for NEW applications if we have existing data
+                for app_data in sample_applications_data:
+                    app_id = app_data.get('id')
+                    # Ensure consistent string comparison
+                    app_id_str = str(app_id) if app_id else None
+                    if app_id_str and app_id_str not in existing_app_ids:
+                        new_applications.append(app_data)
+                        new_app_ids.append(app_id_str)
 
-                    # Extract product ID
-                    sample_product = app_data.get('sample_product', {})
-                    product_id = sample_product.get('id')
-                    if product_id:
-                        new_product_ids.append(product_id)
+                        # Extract product ID
+                        sample_product = app_data.get('sample_product', {})
+                        product_id = sample_product.get('id')
+                        if product_id:
+                            new_product_ids.append(product_id)
 
-            # STEP 3: Log NEW sample applications found (MOST IMPORTANT!)
-            if new_applications:
-                logger.info(f"🆕 FOUND {len(new_applications)} NEW sample applications for creator {creator.username} (Discord ID: {discord_id})")
-                logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
-                logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
-
-                # Log detailed info for each new application
-                for app in new_applications:
-                    sample_product = app.get('sample_product', {})
-                    sku_names = sample_product.get('sku_sale_property_value_names', [])
-                    logger.info(f"   📋 NEW: App ID: {app.get('id')} | Product ID: {sample_product.get('id')} | Status: {app.get('status')} | SKU: {sample_product.get('sku_id')} | Properties: {sku_names}")
+            # STEP 3: Log results based on whether it's first time or not
+            if is_first_time:
+                logger.info(f"🏁 FIRST TIME SYNC for creator {creator.username} (Discord ID: {discord_id})")
+                logger.info(f"📊 Saving {len(sample_applications_data)} applications as baseline (0 NEW applications)")
             else:
-                logger.info(f"✅ No new sample applications found for creator {creator.username} (Discord ID: {discord_id}). Total from API: {len(sample_applications_data)}, Existing in DB: {len(existing_app_ids)}")
+                if new_applications:
+                    logger.info(f"🆕 FOUND {len(new_applications)} NEW sample applications for creator {creator.username} (Discord ID: {discord_id})")
+                    logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
+                    logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
+
+                    # Log detailed info for each new application
+                    for app in new_applications:
+                        sample_product = app.get('sample_product', {})
+                        sku_names = sample_product.get('sku_sale_property_value_names', [])
+                        logger.info(f"   📋 NEW: App ID: {app.get('id')} | Product ID: {sample_product.get('id')} | Status: {app.get('status')} | SKU: {sample_product.get('sku_id')} | Properties: {sku_names}")
+                else:
+                    logger.info(f"✅ No new sample applications found for creator {creator.username} (Discord ID: {discord_id}). Total from API: {len(sample_applications_data)}, Existing in DB: {len(existing_app_ids)}")
 
             # STEP 4: Save all applications to database
             saved_count = 0
+            sync_run_id = str(uuid.uuid4())[:8]  # Short ID for this sync run
 
             with transaction.atomic():
                 for app_data in sample_applications_data:
@@ -131,6 +150,51 @@ class SampleApplicationService:
 
             logger.info(f"Successfully saved/updated {saved_count} sample applications for creator {creator.username}")
 
+            # STEP 5: Save NEW applications to NewSampleApplication model (only if not first time)
+            if not is_first_time and new_applications:
+                new_saved_count = 0
+
+                for app_data in new_applications:
+                    try:
+                        sample_app_id = app_data.get('id')
+                        sample_product = app_data.get('sample_product', {})
+                        sample_product_id = sample_product.get('id')
+
+                        # Get the corresponding SampleApplication record
+                        sample_app_record = SampleApplication.objects.get(
+                            creator=creator,
+                            sample_application_id=str(sample_app_id)
+                        )
+
+                        # Create NewSampleApplication record
+                        new_sample_app, created = NewSampleApplication.objects.get_or_create(
+                            creator=creator,
+                            sample_application_id=str(sample_app_id),
+                            defaults={
+                                'discord_id': discord_id,
+                                'sample_product_id': str(sample_product_id) if sample_product_id else '',
+                                'sku_id': sample_product.get('sku_id', ''),
+                                'product_title': sample_product.get('title', ''),
+                                'status': app_data.get('status', ''),
+                                'sku_sale_property_value_names': sample_product.get('sku_sale_property_value_names', []),
+                                'sync_run_id': sync_run_id,
+                                'sample_application': sample_app_record,
+                            }
+                        )
+
+                        if created:
+                            new_saved_count += 1
+                            logger.info(f"💾 Saved NEW sample application to NewSampleApplication: {sample_app_id}")
+
+                    except SampleApplication.DoesNotExist:
+                        logger.error(f"Could not find SampleApplication record for ID {sample_app_id}")
+                        continue
+                    except Exception as e:
+                        logger.error(f"Error saving NEW sample application {sample_app_id}: {e}")
+                        continue
+
+                logger.info(f"🆕 Saved {new_saved_count} NEW sample applications to NewSampleApplication model")
+
             # Return comprehensive results with NEW applications info
             return {
                 'saved_count': saved_count,
@@ -139,7 +203,8 @@ class SampleApplicationService:
                 'new_product_ids': new_product_ids,
                 'creator_username': creator.username,
                 'total_from_api': len(sample_applications_data),
-                'existing_count': len(existing_app_ids)
+                'existing_count': len(existing_app_ids),
+                'is_first_time': is_first_time
             }
 
         except User.DoesNotExist:
