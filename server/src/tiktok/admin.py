@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -72,3 +72,70 @@ class PartnerAuthInfoAdmin(admin.ModelAdmin):
 
 
 admin.site.register(PartnerAuthInfo, PartnerAuthInfoAdmin)
+
+
+class NewSampleApplicationAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "creator",
+        "discord_id",
+        "sample_application_id",
+        "sample_product_id",
+        "product_title",
+        "status",
+        "detected_at",
+        "notification_sent",
+        "sync_run_id",
+    )
+    list_filter = (
+        "status",
+        "detected_at",
+        "notification_sent",
+        "sync_run_id",
+        "creator",
+    )
+    search_fields = (
+        "sample_application_id",
+        "sample_product_id",
+        "product_title",
+        "discord_id",
+        "creator__username",
+        "sync_run_id",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "detected_at",
+    )
+    list_per_page = 50
+    date_hierarchy = "detected_at"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related(
+            'creator',
+            'creator__discord_id',
+            'sample_application_record'
+        )
+
+    # Add custom actions
+    actions = ['mark_notification_sent', 'mark_notification_not_sent']
+
+    def mark_notification_sent(self, request, queryset):
+        from django.utils import timezone
+        updated = queryset.update(
+            notification_sent=True,
+            notification_sent_at=timezone.now()
+        )
+        self.message_user(request, f'{updated} NEW sample applications marked as notification sent.')
+    mark_notification_sent.short_description = "Mark selected as notification sent"
+
+    def mark_notification_not_sent(self, request, queryset):
+        updated = queryset.update(
+            notification_sent=False,
+            notification_sent_at=None
+        )
+        self.message_user(request, f'{updated} NEW sample applications marked as notification not sent.')
+    mark_notification_not_sent.short_description = "Mark selected as notification not sent"
+
+
+admin.site.register(NewSampleApplication, NewSampleApplicationAdmin)
