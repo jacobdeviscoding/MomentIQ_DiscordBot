@@ -126,7 +126,6 @@ class ShowCaseProductHandler(ResponseMixin):
                     message=f"Successfully retrieved {response_data['total_count']} showcase products."
                 )
             else:
-                logger.error(f"Response serialization error: {response_serializer.errors}")
                 return self.success_response(
                     data=response_data,
                     message=f"Successfully retrieved {response_data['total_count']} showcase products (raw data)."
