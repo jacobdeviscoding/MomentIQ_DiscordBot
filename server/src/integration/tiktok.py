@@ -32,6 +32,14 @@ class CreatorAPI(TikTokAuthMixin):
 
     BASE_URL = settings.API_BASE_URL
 
+    def _set_user_from_discord_id(self, discord_id: str):
+        """Helper method to set self.user from Discord ID."""
+        from core.models import User
+        try:
+            self.user = User.objects.get(discord_id=discord_id)
+        except User.DoesNotExist:
+            raise RequestException(f"User with Discord ID {discord_id} not found")
+
     def add_product_to_showcase(
         self, data: List[str], discord_id: str
     ) -> Dict[str, Any]:
@@ -52,7 +60,7 @@ class CreatorAPI(TikTokAuthMixin):
         showcase_products_url = (
             f"{self.BASE_URL}affiliate_creator/202405/showcases/products/add"
         )
-        self.user = discord_id
+        self._set_user_from_discord_id(discord_id)
 
         payload = {
             "add_type": "PRODUCT_LINK",
@@ -89,7 +97,7 @@ class CreatorAPI(TikTokAuthMixin):
         """
         try:
             products = []
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             next_page_token = None
             page_count = 0
             max_pages = 50  # Safety limit to prevent infinite loops
@@ -170,7 +178,7 @@ class CreatorAPI(TikTokAuthMixin):
             Dict containing the API response.
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             remove_url = f"{self.BASE_URL}affiliate_creator/202409/showcases/products"
             payload = {
                 "product_ids": product_ids,
@@ -193,7 +201,8 @@ class CreatorAPI(TikTokAuthMixin):
 
     def get_creator_profile(self, discord_id: str) -> object:
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
+
             get_profile_url = f"{self.BASE_URL}affiliate_creator/202405/profiles"
             signed_url = self.get_signed_url(get_profile_url)
             response = self._make_request(
@@ -204,8 +213,10 @@ class CreatorAPI(TikTokAuthMixin):
             )
             response.raise_for_status()
             return response.json()
+        except RequestException:
+            raise  # Re-raise RequestException from _set_user_from_discord_id
         except Exception as e:
-            raise RequestException(f"Failed to get creator performance: {str(e)}")
+            raise RequestException(f"Failed to get creator profile: {str(e)}")
 
     def search_sample_applications(
         self,
@@ -226,7 +237,8 @@ class CreatorAPI(TikTokAuthMixin):
             RequestException: If the API request fails
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
+
             sample_applications_url = (
                 f"{self.BASE_URL}affiliate_creator/202412/sample_applications/search"
             )
@@ -323,7 +335,7 @@ class SellerAPI(TikTokAuthMixin):
 
     def get_creator_marketplace_performance(self, discord_id: str) -> object:
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             marketplace_creator_url = f"{self.BASE_URL}affiliate_seller/202505/marketplace_creators/{self.creator_auth_info.creator_user_id}"
             signed_url = self.get_signed_url(marketplace_creator_url, shop=True)
             headers = {
@@ -343,8 +355,7 @@ class SellerAPI(TikTokAuthMixin):
 
     def search_sample_applications(self, discord_id: str) -> object:
         try:
-
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             sample_application_url = (
                 f"{self.BASE_URL}affiliate_seller/202409/sample_applications/search"
             )
@@ -411,7 +422,7 @@ class SellerAPI(TikTokAuthMixin):
             RequestException: If the API request fails
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             target_collaborations_url = (
                 f"{self.BASE_URL}affiliate_seller/202409/target_collaborations/search"
             )
@@ -514,7 +525,7 @@ class SellerAPI(TikTokAuthMixin):
             RequestException: If the API request fails
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             orders_search_url = f"{self.BASE_URL}order/202309/orders/search"
 
             search_orders = []
@@ -620,7 +631,7 @@ class SellerAPI(TikTokAuthMixin):
             RequestException: If the API request fails
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             create_collaboration_url = (
                 f"{self.BASE_URL}affiliate_seller/202405/target_collaborations"
             )
@@ -702,7 +713,7 @@ class SellerAPI(TikTokAuthMixin):
         """
         try:
             campaigns = []
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             next_page_token = page_token
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
 
@@ -769,7 +780,7 @@ class SellerAPI(TikTokAuthMixin):
             RequestException: If the API request fails
         """
         try:
-            self.user = discord_id
+            self._set_user_from_discord_id(discord_id)
             category_assets_url = f"{self.BASE_URL}authorization/202405/category_assets"
 
             signed_url = self.get_signed_url(
