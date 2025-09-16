@@ -31,7 +31,7 @@ class SampleApplicationService:
 
             # STEP 1: Get existing sample application IDs from database BEFORE saving
             existing_app_ids = set(
-                SampleApplication.objects.filter(creator=creator)
+                str(app_id) for app_id in SampleApplication.objects.filter(creator=creator)
                 .values_list('sample_application_id', flat=True)
             )
 
@@ -42,9 +42,11 @@ class SampleApplicationService:
 
             for app_data in sample_applications_data:
                 app_id = app_data.get('id')
-                if app_id and app_id not in existing_app_ids:
+                # Ensure consistent string comparison
+                app_id_str = str(app_id) if app_id else None
+                if app_id_str and app_id_str not in existing_app_ids:
                     new_applications.append(app_data)
-                    new_app_ids.append(app_id)
+                    new_app_ids.append(app_id_str)
 
                     # Extract product ID
                     sample_product = app_data.get('sample_product', {})
