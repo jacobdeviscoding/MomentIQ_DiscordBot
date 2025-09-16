@@ -40,7 +40,7 @@ def sync_all_sample_applications():
             # Fetch sample applications from TikTok API
             sample_applications_data = creator_api.search_sample_applications(
                 discord_id=discord_id,
-                application_statuses=["PENDING", "AWAITING_SHIPMENT", "APPROVED", "SHIPPED", "DELIVERED"]
+                application_statuses=["PENDING", "AWAITING_SHIPMENT"]
             )
             
             # Save to database and detect NEW applications
@@ -113,7 +113,7 @@ def sync_creator_sample_applications(discord_id: str):
         # Fetch sample applications from TikTok API
         sample_applications_data = creator_api.search_sample_applications(
             discord_id=discord_id,
-            application_statuses=["PENDING", "AWAITING_SHIPMENT", "APPROVED", "SHIPPED", "DELIVERED"]
+            application_statuses=["PENDING", "AWAITING_SHIPMENT"]
         )
         
         # Save to database and detect NEW applications
