@@ -33,10 +33,15 @@ class CreatorAPI(TikTokAuthMixin):
     BASE_URL = settings.API_BASE_URL
 
     def _set_user_from_discord_id(self, discord_id: str):
-        """Helper method to set self.user from Discord ID."""
+        """Helper method to set self.user from Discord ID and clear auth cache."""
         from core.models import User
         try:
             self.user = User.objects.get(discord_id=discord_id)
+            # Clear cached auth info to force refresh for new user
+            if hasattr(self, '_creator_auth_info'):
+                delattr(self, '_creator_auth_info')
+            if hasattr(self, '_seller_auth_info'):
+                delattr(self, '_seller_auth_info')
         except User.DoesNotExist:
             raise RequestException(f"User with Discord ID {discord_id} not found")
 
