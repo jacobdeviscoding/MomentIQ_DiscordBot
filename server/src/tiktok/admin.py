@@ -83,6 +83,7 @@ class NewSampleApplicationAdmin(admin.ModelAdmin):
         "sample_product_id",
         "product_title",
         "status",
+        "commission_rate_display",
         "detected_at",
         "notification_sent",
         "sync_run_id",
@@ -93,6 +94,7 @@ class NewSampleApplicationAdmin(admin.ModelAdmin):
         "notification_sent",
         "sync_run_id",
         "creator",
+        "commission_rate",
     )
     search_fields = (
         "sample_application_id",
@@ -116,6 +118,15 @@ class NewSampleApplicationAdmin(admin.ModelAdmin):
             'creator__discord_id',
             'sample_application_record'
         )
+
+    def commission_rate_display(self, obj):
+        """Display commission rate as percentage."""
+        if obj.commission_rate is not None:
+            percentage = obj.commission_rate / 100
+            return f"{percentage:.2f}%"
+        return "N/A"
+    commission_rate_display.short_description = "Commission Rate"
+    commission_rate_display.admin_order_field = "commission_rate"
 
     # Add custom actions
     actions = ['mark_notification_sent', 'mark_notification_not_sent']

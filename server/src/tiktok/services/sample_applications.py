@@ -154,6 +154,10 @@ class SampleApplicationService:
             if not is_first_time and new_applications:
                 new_saved_count = 0
 
+                # STEP 5.1: Get commission rates from showcase products
+                commission_rates = self._get_commission_rates_for_creator(discord_id)
+                logger.info(f"📊 Retrieved commission rates for {len(commission_rates)} showcase products")
+
                 for app_data in new_applications:
                     try:
                         sample_app_id = app_data.get('id')
@@ -166,6 +170,13 @@ class SampleApplicationService:
                             sample_application_id=str(sample_app_id)
                         )
 
+                        # Get commission rate for this product
+                        commission_rate = commission_rates.get(str(sample_product_id))
+                        if commission_rate:
+                            logger.info(f"💰 Found commission rate {commission_rate} for product {sample_product_id}")
+                        else:
+                            logger.warning(f"⚠️ No commission rate found for product {sample_product_id}")
+
                         # Create NewSampleApplication record
                         new_sample_app, created = NewSampleApplication.objects.get_or_create(
                             creator=creator,
@@ -177,6 +188,7 @@ class SampleApplicationService:
                                 'product_title': sample_product.get('title', ''),
                                 'status': app_data.get('status', ''),
                                 'sku_sale_property_value_names': sample_product.get('sku_sale_property_value_names', []),
+                                'commission_rate': commission_rate,
                                 'sync_run_id': sync_run_id,
                                 'sample_application_record': sample_app_record,
                             }
@@ -275,5 +287,46 @@ class SampleApplicationService:
         """
         sample_apps = self.get_sample_applications_for_creator(discord_id)
         return [app.sample_product_id for app in sample_apps]
+
+    def _get_commission_rates_for_creator(self, discord_id: str) -> dict:
+        """
+        Get commission rates for all showcase products for a creator.
+
+        Args:
+            discord_id: Discord ID of the creator
+
+        Returns:
+            Dict mapping product_id -> commission_rate
+        """
+        try:
+            from integration.tiktok import CreatorAPI
+
+            creator_api = CreatorAPI()
+            showcase_data = creator_api.get_showcase_products(discord_id=discord_id)
+
+            commission_rates = {}
+
+            if showcase_data and showcase_data.get('code') == 0:
+                products = showcase_data.get('data', {}).get('products', [])
+
+                for product in products:
+                    product_id = product.get('id')
+                    commission = product.get('commission', {})
+                    commission_rate = commission.get('rate')
+
+                    if product_id and commission_rate is not None:
+                        commission_rates[str(product_id)] = commission_rate
+                        logger.debug(f"💰 Product {product_id}: {commission_rate} commission rate")
+
+                logger.info(f"📊 Found commission rates for {len(commission_rates)} products")
+            else:
+                error_msg = showcase_data.get('message', 'Unknown error') if showcase_data else 'No response'
+                logger.warning(f"⚠️ Failed to get showcase products: {error_msg}")
+
+            return commission_rates
+
+        except Exception as e:
+            logger.error(f"Error getting commission rates for creator {discord_id}: {e}")
+            return {}
 
 

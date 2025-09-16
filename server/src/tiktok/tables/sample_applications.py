@@ -159,6 +159,13 @@ class NewSampleApplication(CreatedAndUpdatedAtMixin):
         help_text="List of SKU property value names (e.g., ['Color: Red', 'Size: M'])"
     )
 
+    # Commission information
+    commission_rate = models.IntegerField(
+        blank=True,
+        null=True,
+        help_text="Commission rate from showcase products (e.g., 3000 = 30.00%)"
+    )
+
     # Detection metadata
     detected_at = models.DateTimeField(
         auto_now_add=True,
