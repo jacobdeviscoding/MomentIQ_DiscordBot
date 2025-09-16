@@ -26,22 +26,26 @@ class Command(BaseCommand):
             self.stdout.write(
                 self.style.SUCCESS('\n🔧 STEP 2: Applying Fixes')
             )
-            
-            # Fix usernames
-            self.stdout.write("\n📝 Fixing None usernames...")
-            call_command('fix_creator_usernames', '--fix-usernames')
-            
-            # Remove duplicates
-            self.stdout.write("\n🗑️  Removing duplicates...")
+
+            # Remove duplicates first
+            self.stdout.write("\n🗑️  Removing duplicate creators...")
             call_command('fix_creator_usernames', '--remove-duplicates')
-            
+
+            # Update usernames from TikTok API
+            self.stdout.write("\n🔄 Updating usernames from TikTok API...")
+            call_command('update_creator_usernames')
+
+            # Fix any remaining None usernames as fallback
+            self.stdout.write("\n📝 Fixing any remaining None usernames...")
+            call_command('fix_creator_usernames', '--fix-usernames')
+
             self.stdout.write(
                 self.style.SUCCESS('\n✅ STEP 3: Verification - Running Debug Again')
             )
-            
+
             # Run debug again to verify
             call_command('debug_creators')
-            
+
         else:
             self.stdout.write(
                 self.style.WARNING('\n💡 To apply fixes, run: python manage.py cleanup_creators --fix')
