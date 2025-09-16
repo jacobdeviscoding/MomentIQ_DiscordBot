@@ -178,7 +178,7 @@ class SampleApplicationService:
                                 'status': app_data.get('status', ''),
                                 'sku_sale_property_value_names': sample_product.get('sku_sale_property_value_names', []),
                                 'sync_run_id': sync_run_id,
-                                'sample_application': sample_app_record,
+                                'sample_application_record': sample_app_record,
                             }
                         )
 

@@ -184,7 +184,7 @@ class NewSampleApplication(CreatedAndUpdatedAtMixin):
     )
 
     # Reference to the full sample application
-    sample_application = models.ForeignKey(
+    sample_application_record = models.ForeignKey(
         SampleApplication,
         on_delete=models.CASCADE,
         related_name="new_application_records",

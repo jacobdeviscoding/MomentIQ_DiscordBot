@@ -111,7 +111,7 @@ class Migration(migrations.Migration):
                     ),
                 ),
                 (
-                    "sample_application",
+                    "sample_application_record",
                     models.ForeignKey(
                         help_text="Reference to the full sample application record",
                         on_delete=django.db.models.deletion.CASCADE,
