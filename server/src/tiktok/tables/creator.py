@@ -20,7 +20,9 @@ class TTCreator(CreatedAndUpdatedAtMixin):
     )
 
     def __str__(self):
-        return f"{self.username}-{self.creator_user_id}"
+        username = self.username or "NoUsername"
+        creator_id = self.creator_user_id or "NoID"
+        return f"{username}-{creator_id}"
 
 
 class SellerAuthInfo(CreatedAndUpdatedAtMixin):

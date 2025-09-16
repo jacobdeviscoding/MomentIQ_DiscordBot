@@ -18,29 +18,42 @@ def sync_all_sample_applications():
     creator_api = CreatorAPI()
     sample_app_service = SampleApplicationService()
     
-    # Get all TikTok creators
-    creators = TTCreator.objects.select_related('discord_id').all()
+    # Get all TikTok creators with valid User records
+    creators = TTCreator.objects.select_related('discord_id').filter(discord_id__isnull=False)
     total_creators = creators.count()
-    
+
     if total_creators == 0:
         logger.info("No TikTok creators found to sync")
         return {"status": "completed", "creators_processed": 0, "total_applications": 0}
-    
+
     logger.info(f"Found {total_creators} creators to sync sample applications")
-    
+
+    # Get unique Discord IDs to avoid processing duplicates
+    processed_discord_ids = set()
     processed_creators = 0
     total_applications_synced = 0
     failed_creators = []
-    
+    skipped_duplicates = 0
+
     for creator in creators:
         try:
             discord_id = creator.discord_id.discord_id
+
+            # Skip if we've already processed this Discord ID
+            if discord_id in processed_discord_ids:
+                skipped_duplicates += 1
+                logger.info(f"Skipping duplicate Discord ID: {discord_id} (Creator: {creator.username})")
+                continue
+
+            # Add to processed set
+            processed_discord_ids.add(discord_id)
+
             logger.info(f"Syncing sample applications for creator: {creator.username} (Discord ID: {discord_id})")
             
             # Fetch sample applications from TikTok API
             sample_applications_data = creator_api.search_sample_applications(
                 discord_id=discord_id,
-                application_statuses=["PENDING", "AWAITING_SHIPMENT"]
+                application_statuses=["PENDING", "AWAITING_SHIPMENT", "APPROVED", "SHIPPED", "DELIVERED"]
             )
             
             # Save to database and detect NEW applications
@@ -78,17 +91,22 @@ def sync_all_sample_applications():
     success_rate = (processed_creators / total_creators) * 100 if total_creators > 0 else 0
     logger.info(f"Daily sync completed: {processed_creators}/{total_creators} creators processed ({success_rate:.1f}% success rate)")
     logger.info(f"Total sample applications synced: {total_applications_synced}")
-    
+
+    if skipped_duplicates > 0:
+        logger.info(f"Skipped {skipped_duplicates} duplicate Discord IDs")
+
     if failed_creators:
         logger.warning(f"Failed to sync {len(failed_creators)} creators: {failed_creators}")
-    
+
     return {
         "status": "completed",
         "creators_processed": processed_creators,
         "total_creators": total_creators,
         "total_applications": total_applications_synced,
         "failed_creators": failed_creators,
-        "success_rate": f"{success_rate:.1f}%"
+        "success_rate": f"{success_rate:.1f}%",
+        "skipped_duplicates": skipped_duplicates,
+        "unique_discord_ids_processed": len(processed_discord_ids)
     }
 
 
@@ -113,7 +131,7 @@ def sync_creator_sample_applications(discord_id: str):
         # Fetch sample applications from TikTok API
         sample_applications_data = creator_api.search_sample_applications(
             discord_id=discord_id,
-            application_statuses=["PENDING", "AWAITING_SHIPMENT"]
+            application_statuses=["PENDING", "AWAITING_SHIPMENT", "APPROVED", "SHIPPED", "DELIVERED"]
         )
         
         # Save to database and detect NEW applications
