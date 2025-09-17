@@ -1,3 +1,6 @@
+from celery.schedules import crontab
+from kombu import Queue
+from core.constants import CeleryQueue
 from .base import *
 
 print("Dev Config file loaded")
@@ -10,6 +13,30 @@ CELERY_BROKER_URL = "redis://redis:6379/0"
 CELERY_RESULT_BACKEND = "redis://redis:6379/0"
 CELERY_TASK_ALWAYS_EAGER = False  # Set to True for synchronous testing
 CELERY_TASK_EAGER_PROPAGATES = True
+
+# Celery Queues for Development
+CELERY_TASK_DEFAULT_QUEUE = "default"
+CELERY_TASK_CREATE_MISSING_QUEUES = False
+CELERY_TASK_QUEUES = (Queue("default"), Queue("batch"), Queue("urgent"))
+
+def route_task(name, args, kwargs, options, task=None, **kw):
+    if ":" in name:
+        queue, _ = name.split(":")
+        return {"queue": queue}
+    return {"queue": "default"}
+
+CELERY_TASK_ROUTES = (route_task,)
+
+# Celery Beat Schedule for Development
+CELERY_BEAT_SCHEDULE = {
+    "sync_all_sample_applications": {
+        "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
+        # For testing: uncomment next line to run every 2 minutes
+        # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
+        "options": {"queue": CeleryQueue.DEFAULT},
+    }
+}
 
 
 # Static files (CSS, JavaScript, Images)
