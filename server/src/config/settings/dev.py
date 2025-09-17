@@ -31,7 +31,7 @@ CELERY_TASK_ROUTES = (route_task,)
 CELERY_BEAT_SCHEDULE = {
     "sync_all_sample_applications": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
-        "schedule": crontab(minute="*/4"),  # Daily at GMT+0 00:00 AM
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
         # For testing: uncomment next line to run every 2 minutes
         # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string

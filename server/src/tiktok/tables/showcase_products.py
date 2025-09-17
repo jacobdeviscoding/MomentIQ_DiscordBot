@@ -64,7 +64,7 @@ class ShowcaseProduct(CreatedAndUpdatedAtMixin):
         ]
     
     def __str__(self):
-        return f"ShowcaseProduct(creator={self.creator.username}, product_id={self.product_id}, title={self.title[:50]})"
+        return f"ShowcaseProduct(creator={self.creator.username}, product_id={self.product_id}, commission_rate={self.commission_rate})"
     
     @property
     def commission_rate_percentage(self):

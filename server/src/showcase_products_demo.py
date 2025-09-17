@@ -66,9 +66,9 @@ def demo_showcase_products_sync(discord_id: str):
             for i, product in enumerate(showcase_products[:5], 1):  # Show first 5
                 commission_pct = product.commission_rate_percentage or 0
                 print(f"   {i}. Product ID: {product.product_id}")
-                print(f"      Title: {product.title[:50]}...")
                 print(f"      Commission: {product.commission_rate} ({commission_pct:.2f}%)")
                 print(f"      Collaboration ID: {product.collaboration_id}")
+                print(f"      Creator: {product.creator.username}")
                 print()
         else:
             print("   No showcase products found.")
