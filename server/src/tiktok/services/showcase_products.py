@@ -43,10 +43,16 @@ class ShowcaseProductService:
             
             # Generate sync run ID for this operation
             sync_run_id = str(uuid.uuid4())[:8]
-            
+
+            # STEP 1: Clear existing showcase products for this creator
+            existing_count = ShowcaseProduct.objects.filter(creator=creator).count()
+            if existing_count > 0:
+                logger.info(f"🗑️ Removing {existing_count} existing showcase products for creator {creator.username}")
+                ShowcaseProduct.objects.filter(creator=creator).delete()
+
             saved_count = 0
-            updated_count = 0
-            
+            updated_count = 0  # This will always be 0 now since we delete old data
+
             logger.info(f"📦 Processing {len(showcase_products_data)} showcase products from API")
             
             for product_data in showcase_products_data:
@@ -71,42 +77,37 @@ class ShowcaseProductService:
                     # Extract collaboration_id if available
                     collaboration_id = product_data.get('collaboration_id', '')
                     
-                    # Create or update showcase product record
-                    showcase_product, created = ShowcaseProduct.objects.update_or_create(
+                    # Create new showcase product record (old ones were deleted)
+                    showcase_product = ShowcaseProduct.objects.create(
                         creator=creator,
                         product_id=str(product_id),
-                        defaults={
-                            'discord_id': discord_id,
-                            'title': title,
-                            'commission_rate': commission_rate,
-                            'collaboration_id': collaboration_id,
-                            'image_url': image_url,
-                            'price': price,
-                            'status': status,
-                            'shop_name': shop_name,
-                            'shop_id': shop_id,
-                            'sync_run_id': sync_run_id,
-                        }
+                        discord_id=discord_id,
+                        title=title,
+                        commission_rate=commission_rate,
+                        collaboration_id=collaboration_id,
+                        image_url=image_url,
+                        price=price,
+                        status=status,
+                        shop_name=shop_name,
+                        shop_id=shop_id,
+                        sync_run_id=sync_run_id,
                     )
-                    
-                    if created:
-                        saved_count += 1
-                        logger.debug(f"💾 Created new showcase product: {product_id} - {title[:50]}")
-                    else:
-                        updated_count += 1
-                        logger.debug(f"🔄 Updated showcase product: {product_id} - {title[:50]}")
+
+                    saved_count += 1
+                    logger.debug(f"💾 Created new showcase product: {product_id} - {title[:50]}")
                         
                 except Exception as e:
                     logger.error(f"❌ Error processing showcase product {product_data.get('id', 'unknown')}: {e}")
                     continue
             
-            logger.info(f"✅ Showcase products sync completed for {creator.username}: {saved_count} created, {updated_count} updated")
-            
+            logger.info(f"✅ Showcase products sync completed for {creator.username}: {saved_count} new products created (replaced {existing_count} old products)")
+
             return {
                 'success': True,
                 'message': f'Successfully synced showcase products for {creator.username}',
                 'saved_count': saved_count,
-                'updated_count': updated_count,
+                'updated_count': 0,  # Always 0 since we replace all data
+                'removed_count': existing_count,
                 'total_from_api': len(showcase_products_data),
                 'creator_username': creator.username,
                 'sync_run_id': sync_run_id
