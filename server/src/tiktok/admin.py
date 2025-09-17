@@ -158,31 +158,23 @@ class ShowcaseProductAdmin(admin.ModelAdmin):
         "creator",
         "discord_id",
         "product_id",
-        "title_truncated",
         "commission_rate_display",
         "collaboration_id",
-        "status",
-        "shop_name",
         "last_synced_at",
         "created_at",
     )
     list_filter = (
-        "status",
         "creator",
         "last_synced_at",
         "created_at",
         "commission_rate",
-        "shop_name",
         "sync_run_id",
     )
     search_fields = (
         "product_id",
-        "title",
         "discord_id",
         "creator__username",
         "collaboration_id",
-        "shop_name",
-        "shop_id",
         "sync_run_id",
     )
     readonly_fields = (
@@ -195,14 +187,6 @@ class ShowcaseProductAdmin(admin.ModelAdmin):
 
     def get_queryset(self, request):
         return super().get_queryset(request).select_related('creator', 'creator__discord_id')
-
-    def title_truncated(self, obj):
-        """Display truncated title for better readability."""
-        if obj.title:
-            return obj.title[:50] + "..." if len(obj.title) > 50 else obj.title
-        return "N/A"
-    title_truncated.short_description = "Title"
-    title_truncated.admin_order_field = "title"
 
     def commission_rate_display(self, obj):
         """Display commission rate as percentage."""

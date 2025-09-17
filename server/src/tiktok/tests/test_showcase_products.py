@@ -36,7 +36,6 @@ class ShowcaseProductServiceTest(TestCase):
             creator=self.creator,
             discord_id=self.discord_id,
             product_id='test_product_123',
-            title='Test Product',
             commission_rate=3000,  # 30.00%
             collaboration_id='collab_123'
         )
@@ -55,25 +54,13 @@ class ShowcaseProductServiceTest(TestCase):
         mock_api_instance.get_the_showcase_products.return_value = [
             {
                 'id': 'product_1',
-                'title': 'Product 1',
                 'commission': {'rate': 2500},
                 'collaboration_id': 'collab_1',
-                'image': 'https://example.com/image1.jpg',
-                'price': '$19.99',
-                'status': 'active',
-                'shop_name': 'Test Shop',
-                'shop_id': 'shop_123'
             },
             {
                 'id': 'product_2',
-                'title': 'Product 2',
                 'commission': {'rate': 3500},
                 'collaboration_id': 'collab_2',
-                'image': 'https://example.com/image2.jpg',
-                'price': '$29.99',
-                'status': 'active',
-                'shop_name': 'Test Shop 2',
-                'shop_id': 'shop_456'
             }
         ]
         
@@ -91,9 +78,9 @@ class ShowcaseProductServiceTest(TestCase):
         self.assertEqual(showcase_products.count(), 2)
         
         product_1 = showcase_products.get(product_id='product_1')
-        self.assertEqual(product_1.title, 'Product 1')
         self.assertEqual(product_1.commission_rate, 2500)
         self.assertEqual(product_1.collaboration_id, 'collab_1')
+        self.assertEqual(product_1.discord_id, self.discord_id)
     
     def test_get_commission_rate_for_product(self):
         """Test getting commission rate for a specific product."""
@@ -102,8 +89,8 @@ class ShowcaseProductServiceTest(TestCase):
             creator=self.creator,
             discord_id=self.discord_id,
             product_id='test_product_123',
-            title='Test Product',
-            commission_rate=3000
+            commission_rate=3000,
+            collaboration_id='test_collab_123'
         )
         
         # Test getting existing product commission rate
@@ -121,15 +108,15 @@ class ShowcaseProductServiceTest(TestCase):
             creator=self.creator,
             discord_id=self.discord_id,
             product_id='product_1',
-            title='Product 1',
-            commission_rate=2500
+            commission_rate=2500,
+            collaboration_id='collab_1'
         )
         ShowcaseProduct.objects.create(
             creator=self.creator,
             discord_id=self.discord_id,
             product_id='product_2',
-            title='Product 2',
-            commission_rate=3500
+            commission_rate=3500,
+            collaboration_id='collab_2'
         )
         
         # Get commission rates map
@@ -164,8 +151,8 @@ class SampleApplicationCommissionUpdateTest(TestCase):
             creator=self.creator,
             discord_id=self.discord_id,
             product_id='product_123',
-            title='Test Product',
-            commission_rate=3000  # 30.00%
+            commission_rate=3000,  # 30.00%
+            collaboration_id='collab_123'
         )
         
         # Create service instance

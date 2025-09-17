@@ -43,7 +43,8 @@ class Command(BaseCommand):
                             f'  - New products created: {result.get("saved_count", 0)}\n'
                             f'  - Old products removed: {result.get("removed_count", 0)}\n'
                             f'  - Total from API: {result.get("total_from_api", 0)} products\n'
-                            f'  - Creator: {result.get("creator_username", discord_id)}'
+                            f'  - Creator: {result.get("creator_username", discord_id)}\n'
+                            f'  - Fields saved: product_id, discord_id, creator_id, commission_rate, collaboration_id'
                         )
                     )
                 else:

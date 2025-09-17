@@ -27,54 +27,18 @@ class ShowcaseProduct(CreatedAndUpdatedAtMixin):
         max_length=100,
         help_text="TikTok product ID"
     )
-    
-    title = models.CharField(
-        max_length=500,
-        blank=True,
-        help_text="Product title/name"
-    )
-    
+
     # Commission and collaboration information
     commission_rate = models.IntegerField(
         blank=True,
         null=True,
         help_text="Commission rate (e.g., 3000 = 30.00%)"
     )
-    
+
     collaboration_id = models.CharField(
         max_length=100,
         blank=True,
         help_text="TikTok collaboration ID if this product is part of a collaboration"
-    )
-    
-    # Additional product details
-    image_url = models.URLField(
-        blank=True,
-        help_text="Product image URL"
-    )
-    
-    price = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Product price as string (e.g., '$19.99')"
-    )
-
-    status = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="Product status in showcase"
-    )
-    
-    shop_name = models.CharField(
-        max_length=255,
-        blank=True,
-        help_text="Name of the shop selling this product"
-    )
-    
-    shop_id = models.CharField(
-        max_length=100,
-        blank=True,
-        help_text="TikTok shop ID"
     )
     
     # Sync metadata
