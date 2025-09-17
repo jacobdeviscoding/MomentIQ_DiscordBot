@@ -34,6 +34,14 @@ class SampleApplicationService:
             user = User.objects.get(discord_id=discord_id)
             creator = TTCreator.objects.get(discord_id=user)
 
+            # STEP 0: Sync showcase products first to ensure we have up-to-date commission rates
+            logger.info(f"🔄 Syncing showcase products for {creator.username} before processing sample applications")
+            showcase_sync_result = self.sync_showcase_products_for_creator(discord_id)
+            if showcase_sync_result['success']:
+                logger.info(f"✅ Showcase products synced: {showcase_sync_result['saved_count']} created, {showcase_sync_result['updated_count']} updated")
+            else:
+                logger.warning(f"⚠️ Showcase products sync failed, continuing with sample applications: {showcase_sync_result['message']}")
+
             # STEP 1: Get existing sample application IDs from database BEFORE saving
             existing_app_ids = set(
                 str(app_id) for app_id in SampleApplication.objects.filter(creator=creator)
@@ -290,7 +298,8 @@ class SampleApplicationService:
 
     def _get_commission_rates_for_creator(self, discord_id: str) -> dict:
         """
-        Get commission rates for all showcase products for a creator.
+        Get commission rates for all showcase products for a creator from the database.
+        This method now uses the ShowcaseProduct model instead of calling the API directly.
 
         Args:
             discord_id: Discord ID of the creator
@@ -299,34 +308,55 @@ class SampleApplicationService:
             Dict mapping product_id -> commission_rate
         """
         try:
-            from integration.tiktok import CreatorAPI
+            from tiktok.services.showcase_products import ShowcaseProductService
 
-            creator_api = CreatorAPI()
-            showcase_data = creator_api.get_showcase_products(discord_id=discord_id)
+            showcase_service = ShowcaseProductService()
+            commission_rates = showcase_service.get_commission_rates_map_for_creator(discord_id)
 
-            commission_rates = {}
+            logger.info(f"📊 Found commission rates for {len(commission_rates)} products from database")
 
-            if showcase_data and showcase_data.get('code') == 0:
-                products = showcase_data.get('data', {}).get('products', [])
-
-                for product in products:
-                    product_id = product.get('id')
-                    commission = product.get('commission', {})
-                    commission_rate = commission.get('rate')
-
-                    if product_id and commission_rate is not None:
-                        commission_rates[str(product_id)] = commission_rate
-                        logger.debug(f"💰 Product {product_id}: {commission_rate} commission rate")
-
-                logger.info(f"📊 Found commission rates for {len(commission_rates)} products")
-            else:
-                error_msg = showcase_data.get('message', 'Unknown error') if showcase_data else 'No response'
-                logger.warning(f"⚠️ Failed to get showcase products: {error_msg}")
+            # Log some debug info about the commission rates
+            for product_id, rate in commission_rates.items():
+                logger.debug(f"💰 Product {product_id}: {rate} commission rate")
 
             return commission_rates
 
         except Exception as e:
             logger.error(f"Error getting commission rates for creator {discord_id}: {e}")
             return {}
+
+    def sync_showcase_products_for_creator(self, discord_id: str) -> Dict[str, Any]:
+        """
+        Sync showcase products for a creator before syncing sample applications.
+        This ensures we have up-to-date commission rates in the database.
+
+        Args:
+            discord_id: Discord ID of the creator
+
+        Returns:
+            Dict containing sync results
+        """
+        try:
+            from tiktok.services.showcase_products import ShowcaseProductService
+
+            showcase_service = ShowcaseProductService()
+            result = showcase_service.sync_showcase_products_for_creator(discord_id)
+
+            if result['success']:
+                logger.info(f"✅ Showcase products synced for {discord_id}: {result['saved_count']} created, {result['updated_count']} updated")
+            else:
+                logger.warning(f"⚠️ Failed to sync showcase products for {discord_id}: {result['message']}")
+
+            return result
+
+        except Exception as e:
+            logger.error(f"❌ Error syncing showcase products for {discord_id}: {e}")
+            return {
+                'success': False,
+                'message': f'Error syncing showcase products: {str(e)}',
+                'saved_count': 0,
+                'updated_count': 0,
+                'total_from_api': 0
+            }
 
 
