@@ -25,7 +25,22 @@ class ShowcaseProductService:
         """
         try:
             # Get creator from database
-            creator = TTCreator.objects.get(discord_id=discord_id)
+            try:
+                creator = TTCreator.objects.get(discord_id=discord_id)
+            except TTCreator.DoesNotExist:
+                # Try to find creator by discord_id field (User model)
+                from core.models import User
+                try:
+                    user = User.objects.get(discord_id=discord_id)
+                    creator = TTCreator.objects.get(discord_id=user)
+                    logger.info(f"✅ Found creator via User lookup: {creator.username}")
+                except (User.DoesNotExist, TTCreator.DoesNotExist):
+                    logger.error(f"❌ No creator found for Discord ID: {discord_id}")
+                    logger.info(f"💡 Available creators in database:")
+                    available_creators = TTCreator.objects.select_related('discord_id').all()[:5]
+                    for c in available_creators:
+                        logger.info(f"   - Creator: {c.username}, Discord ID: {c.discord_id.discord_id if c.discord_id else 'None'}")
+                    raise TTCreator.DoesNotExist(f"Creator not found for Discord ID: {discord_id}")
             
             # Fetch showcase products from TikTok API
             logger.info(f"🔄 Syncing showcase products for creator {creator.username} (Discord ID: {discord_id})")

@@ -7,7 +7,19 @@ from django.db.models import Count
 class Command(BaseCommand):
     help = 'Debug TikTok creators data to find duplicates and issues'
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            '--discord-id',
+            type=str,
+            help='Check specific Discord ID',
+        )
+
     def handle(self, *args, **options):
+        discord_id = options.get('discord_id')
+
+        if discord_id:
+            self.debug_specific_discord_id(discord_id)
+            return
         self.stdout.write(
             self.style.SUCCESS('🔍 Debugging TikTok Creators Data')
         )
@@ -112,3 +124,44 @@ class Command(BaseCommand):
         self.stdout.write(
             self.style.SUCCESS('\n🎉 Debug completed!')
         )
+
+    def debug_specific_discord_id(self, discord_id):
+        """Debug a specific Discord ID."""
+        self.stdout.write(f'\n🔍 Debugging Discord ID: {discord_id}')
+        self.stdout.write('=' * 60)
+
+        # Check if User exists
+        try:
+            user = User.objects.get(discord_id=discord_id)
+            self.stdout.write(f'✅ User found: ID={user.id}, Discord ID={user.discord_id}')
+        except User.DoesNotExist:
+            self.stdout.write(f'❌ No User found with Discord ID: {discord_id}')
+            user = None
+
+        # Check if TTCreator exists (direct lookup)
+        try:
+            creator_direct = TTCreator.objects.get(discord_id=discord_id)
+            self.stdout.write(f'✅ TTCreator found (direct): {creator_direct.username}')
+        except TTCreator.DoesNotExist:
+            self.stdout.write(f'❌ No TTCreator found with direct Discord ID lookup')
+
+        # Check if TTCreator exists (via User)
+        if user:
+            try:
+                creator_via_user = TTCreator.objects.get(discord_id=user)
+                self.stdout.write(f'✅ TTCreator found (via User): {creator_via_user.username}')
+            except TTCreator.DoesNotExist:
+                self.stdout.write(f'❌ No TTCreator found linked to User')
+
+        # Show similar Discord IDs
+        self.stdout.write(f'\n🔍 Similar Discord IDs in database:')
+        similar_users = User.objects.filter(discord_id__icontains=discord_id[-6:])[:5]
+        for u in similar_users:
+            self.stdout.write(f'   - User ID={u.id}, Discord ID={u.discord_id}')
+
+        # Show all creators for reference
+        self.stdout.write(f'\n📋 All available creators:')
+        all_creators = TTCreator.objects.select_related('discord_id').all()[:10]
+        for creator in all_creators:
+            discord_id_str = creator.discord_id.discord_id if creator.discord_id else 'None'
+            self.stdout.write(f'   - Creator: {creator.username}, Discord ID: {discord_id_str}')
