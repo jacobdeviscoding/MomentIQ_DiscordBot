@@ -44,7 +44,19 @@ class ShowcaseProductService:
             
             # Fetch showcase products from TikTok API
             logger.info(f"🔄 Syncing showcase products for creator {creator.username} (Discord ID: {discord_id})")
-            showcase_products_data = self.creator_api.get_the_showcase_products(discord_id=discord_id)
+
+            try:
+                showcase_products_data = self.creator_api.get_the_showcase_products(discord_id=discord_id)
+            except Exception as api_error:
+                logger.error(f"❌ TikTok API error for creator {creator.username}: {api_error}")
+                return {
+                    'success': False,
+                    'message': f'TikTok API error: {str(api_error)}',
+                    'saved_count': 0,
+                    'updated_count': 0,
+                    'total_from_api': 0,
+                    'creator_username': creator.username
+                }
             
             if not showcase_products_data:
                 logger.warning(f"⚠️ No showcase products data returned for creator {discord_id}")
@@ -93,23 +105,48 @@ class ShowcaseProductService:
                     collaboration_id = product_data.get('collaboration_id', '')
                     
                     # Create new showcase product record (old ones were deleted)
-                    showcase_product = ShowcaseProduct.objects.create(
-                        creator=creator,
-                        product_id=str(product_id),
-                        discord_id=discord_id,
-                        title=title,
-                        commission_rate=commission_rate,
-                        collaboration_id=collaboration_id,
-                        image_url=image_url,
-                        price=price,
-                        status=status,
-                        shop_name=shop_name,
-                        shop_id=shop_id,
-                        sync_run_id=sync_run_id,
-                    )
+                    try:
+                        # Truncate fields that might be too long
+                        title_truncated = title[:255] if title else ''
+                        price_truncated = price[:100] if price else ''
+                        status_truncated = status[:100] if status else ''
+                        shop_name_truncated = shop_name[:200] if shop_name else ''
 
-                    saved_count += 1
-                    logger.debug(f"💾 Created new showcase product: {product_id} - {title[:50]}")
+                        showcase_product = ShowcaseProduct.objects.create(
+                            creator=creator,
+                            product_id=str(product_id),
+                            discord_id=discord_id,
+                            title=title_truncated,
+                            commission_rate=commission_rate,
+                            collaboration_id=collaboration_id,
+                            image_url=image_url,
+                            price=price_truncated,
+                            status=status_truncated,
+                            shop_name=shop_name_truncated,
+                            shop_id=shop_id,
+                            sync_run_id=sync_run_id,
+                        )
+
+                        saved_count += 1
+                        logger.debug(f"💾 Created new showcase product: {product_id} - {title_truncated[:50]}")
+
+                        # Log if any fields were truncated
+                        if len(title) > 255:
+                            logger.warning(f"⚠️ Title truncated for product {product_id}: {len(title)} -> 255 chars")
+                        if len(price) > 100:
+                            logger.warning(f"⚠️ Price truncated for product {product_id}: {len(price)} -> 100 chars")
+                        if len(status) > 100:
+                            logger.warning(f"⚠️ Status truncated for product {product_id}: {len(status)} -> 100 chars")
+                        if len(shop_name) > 200:
+                            logger.warning(f"⚠️ Shop name truncated for product {product_id}: {len(shop_name)} -> 200 chars")
+
+                    except Exception as db_error:
+                        logger.error(f"❌ Database error saving product {product_id}: {db_error}")
+                        logger.error(f"   Title length: {len(title) if title else 0}")
+                        logger.error(f"   Price length: {len(price) if price else 0}")
+                        logger.error(f"   Status length: {len(status) if status else 0}")
+                        logger.error(f"   Shop name length: {len(shop_name) if shop_name else 0}")
+                        continue  # Skip this product and continue with others
                         
                 except Exception as e:
                     logger.error(f"❌ Error processing showcase product {product_data.get('id', 'unknown')}: {e}")
