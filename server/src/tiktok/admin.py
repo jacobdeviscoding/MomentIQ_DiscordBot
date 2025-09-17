@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -150,3 +150,90 @@ class NewSampleApplicationAdmin(admin.ModelAdmin):
 
 
 admin.site.register(NewSampleApplication, NewSampleApplicationAdmin)
+
+
+class ShowcaseProductAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "creator",
+        "discord_id",
+        "product_id",
+        "title_truncated",
+        "commission_rate_display",
+        "collaboration_id",
+        "status",
+        "shop_name",
+        "last_synced_at",
+        "created_at",
+    )
+    list_filter = (
+        "status",
+        "creator",
+        "last_synced_at",
+        "created_at",
+        "commission_rate",
+        "shop_name",
+        "sync_run_id",
+    )
+    search_fields = (
+        "product_id",
+        "title",
+        "discord_id",
+        "creator__username",
+        "collaboration_id",
+        "shop_name",
+        "shop_id",
+        "sync_run_id",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "last_synced_at",
+    )
+    list_per_page = 50
+    date_hierarchy = "last_synced_at"
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('creator', 'creator__discord_id')
+
+    def title_truncated(self, obj):
+        """Display truncated title for better readability."""
+        if obj.title:
+            return obj.title[:50] + "..." if len(obj.title) > 50 else obj.title
+        return "N/A"
+    title_truncated.short_description = "Title"
+    title_truncated.admin_order_field = "title"
+
+    def commission_rate_display(self, obj):
+        """Display commission rate as percentage."""
+        if obj.commission_rate is not None:
+            percentage = obj.commission_rate / 100
+            return f"{percentage:.2f}%"
+        return "N/A"
+    commission_rate_display.short_description = "Commission Rate"
+    commission_rate_display.admin_order_field = "commission_rate"
+
+    # Add custom actions
+    actions = ['sync_selected_creators']
+
+    def sync_selected_creators(self, request, queryset):
+        """Sync showcase products for selected creators."""
+        from tiktok.services.showcase_products import ShowcaseProductService
+
+        showcase_service = ShowcaseProductService()
+        discord_ids = set(queryset.values_list('discord_id', flat=True))
+
+        synced_count = 0
+        for discord_id in discord_ids:
+            try:
+                result = showcase_service.sync_showcase_products_for_creator(discord_id)
+                if result['success']:
+                    synced_count += 1
+            except Exception as e:
+                self.message_user(request, f'Error syncing {discord_id}: {str(e)}', level='ERROR')
+
+        self.message_user(request, f'Successfully synced showcase products for {synced_count} creators.')
+    sync_selected_creators.short_description = "Sync showcase products for selected creators"
+
+
+admin.site.register(ShowcaseProduct, ShowcaseProductAdmin)
