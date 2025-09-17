@@ -106,11 +106,14 @@ class ShowcaseProductService:
                     
                     # Create new showcase product record (old ones were deleted)
                     try:
-                        # Truncate fields that might be too long
-                        title_truncated = title[:255] if title else ''
-                        price_truncated = price[:100] if price else ''
-                        status_truncated = status[:100] if status else ''
-                        shop_name_truncated = shop_name[:200] if shop_name else ''
+                        # Safely truncate fields that might be too long (handle None values)
+                        title_truncated = (title or '')[:500]  # Model has max_length=500
+                        price_truncated = (price or '')[:100]
+                        status_truncated = (status or '')[:100]
+                        shop_name_truncated = (shop_name or '')[:255]  # Model has max_length=255
+                        collaboration_id_truncated = (collaboration_id or '')[:100]
+                        image_url_truncated = (image_url or '')  # URLField has no explicit max_length
+                        shop_id_truncated = (shop_id or '')[:100]
 
                         showcase_product = ShowcaseProduct.objects.create(
                             creator=creator,
@@ -118,12 +121,12 @@ class ShowcaseProductService:
                             discord_id=discord_id,
                             title=title_truncated,
                             commission_rate=commission_rate,
-                            collaboration_id=collaboration_id,
-                            image_url=image_url,
+                            collaboration_id=collaboration_id_truncated,
+                            image_url=image_url_truncated,
                             price=price_truncated,
                             status=status_truncated,
                             shop_name=shop_name_truncated,
-                            shop_id=shop_id,
+                            shop_id=shop_id_truncated,
                             sync_run_id=sync_run_id,
                         )
 
@@ -131,21 +134,27 @@ class ShowcaseProductService:
                         logger.debug(f"💾 Created new showcase product: {product_id} - {title_truncated[:50]}")
 
                         # Log if any fields were truncated
-                        if len(title) > 255:
-                            logger.warning(f"⚠️ Title truncated for product {product_id}: {len(title)} -> 255 chars")
-                        if len(price) > 100:
+                        if title and len(title) > 500:
+                            logger.warning(f"⚠️ Title truncated for product {product_id}: {len(title)} -> 500 chars")
+                        if price and len(price) > 100:
                             logger.warning(f"⚠️ Price truncated for product {product_id}: {len(price)} -> 100 chars")
-                        if len(status) > 100:
+                        if status and len(status) > 100:
                             logger.warning(f"⚠️ Status truncated for product {product_id}: {len(status)} -> 100 chars")
-                        if len(shop_name) > 200:
-                            logger.warning(f"⚠️ Shop name truncated for product {product_id}: {len(shop_name)} -> 200 chars")
+                        if shop_name and len(shop_name) > 255:
+                            logger.warning(f"⚠️ Shop name truncated for product {product_id}: {len(shop_name)} -> 255 chars")
+                        if collaboration_id and len(collaboration_id) > 100:
+                            logger.warning(f"⚠️ Collaboration ID truncated for product {product_id}: {len(collaboration_id)} -> 100 chars")
+                        if shop_id and len(shop_id) > 100:
+                            logger.warning(f"⚠️ Shop ID truncated for product {product_id}: {len(shop_id)} -> 100 chars")
 
                     except Exception as db_error:
                         logger.error(f"❌ Database error saving product {product_id}: {db_error}")
-                        logger.error(f"   Title length: {len(title) if title else 0}")
-                        logger.error(f"   Price length: {len(price) if price else 0}")
-                        logger.error(f"   Status length: {len(status) if status else 0}")
-                        logger.error(f"   Shop name length: {len(shop_name) if shop_name else 0}")
+                        logger.error(f"   Title: '{title}' (length: {len(title) if title else 0})")
+                        logger.error(f"   Price: '{price}' (length: {len(price) if price else 0})")
+                        logger.error(f"   Status: '{status}' (length: {len(status) if status else 0})")
+                        logger.error(f"   Shop name: '{shop_name}' (length: {len(shop_name) if shop_name else 0})")
+                        logger.error(f"   Collaboration ID: '{collaboration_id}' (length: {len(collaboration_id) if collaboration_id else 0})")
+                        logger.error(f"   Commission rate: {commission_rate}")
                         continue  # Skip this product and continue with others
                         
                 except Exception as e:
