@@ -706,8 +706,7 @@ class PartnerAPI(TikTokAuthMixin):
         self,
         campaign_type: str = "MY_CAMPAIGNS",
         query_type_filter: str = "DEFAULT",
-        status: Optional[CampaignStatus] = None,
-        category_asset_cipher: Optional[str] = None
+        status: Optional[CampaignStatus] = None
     ) -> List[Dict[str, Any]]:
         """
         Get campaigns for a TikTok affiliate partner.
@@ -716,7 +715,6 @@ class PartnerAPI(TikTokAuthMixin):
             campaign_type: Type of campaigns (default: "MY_CAMPAIGNS")
             query_type_filter: Query type filter (default: "DEFAULT")
             status: Campaign status filter. Must be one of: READY, UPCOMING, ONGOING, CLOSED
-            category_asset_cipher: Category asset cipher for filtering
 
         Returns:
             List containing the campaigns
@@ -728,6 +726,17 @@ class PartnerAPI(TikTokAuthMixin):
             campaigns = []
             next_page_token = None
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
+
+            # Get category_asset_cipher from database automatically
+            from ..services.partner import PartnerService
+            partner_service = PartnerService()
+            saved_ciphers = partner_service.get_category_ciphers(None)
+            category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
+
+            if category_asset_cipher:
+                logger.info(f"Using saved category asset cipher: {category_asset_cipher}")
+            else:
+                logger.warning("No category asset cipher found in database. You may need to sync category assets first.")
 
             while True:
                 # Build additional parameters for URL

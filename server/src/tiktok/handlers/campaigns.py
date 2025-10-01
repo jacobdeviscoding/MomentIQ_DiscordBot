@@ -40,7 +40,6 @@ class CampaignHandler(ResponseMixin):
             query_type_filter = serializer.validated_data.get("query_type_filter", "DEFAULT")
             page_size = serializer.validated_data.get("page_size", 50)
             status_filter = serializer.validated_data.get("status")
-            category_asset_cipher = serializer.validated_data.get("category_asset_cipher")
 
             # Convert status string to CampaignStatus enum if provided
             campaign_status = None
@@ -54,19 +53,11 @@ class CampaignHandler(ResponseMixin):
                         message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
                     )
 
-            # If no category_asset_cipher provided, try to get the first saved one
-            if not category_asset_cipher:
-                saved_ciphers = self.partner_service.get_category_ciphers(None)  # No discord_id needed
-                if saved_ciphers:
-                    category_asset_cipher = saved_ciphers[0]  # Use the first available cipher
-                    logger.info(f"Using saved category asset cipher: {category_asset_cipher}")
-
-            # Call the TikTok API
+            # Call the TikTok API (category_asset_cipher will be handled automatically from DB)
             result = self.partner_api.get_campaigns(
                 campaign_type=campaign_type,
                 query_type_filter=query_type_filter,
-                status=campaign_status,
-                category_asset_cipher=category_asset_cipher
+                status=campaign_status
             )
             
             # Extract campaign IDs for logging and response

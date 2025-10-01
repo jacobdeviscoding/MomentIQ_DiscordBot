@@ -20,11 +20,6 @@ class CampaignSearchSerializer(serializers.Serializer):
         required=False,
         help_text="Campaign status filter. Valid values: READY, UPCOMING, ONGOING, CLOSED"
     )
-    category_asset_cipher = serializers.CharField(
-        max_length=255,
-        required=False,
-        help_text="Category asset cipher for filtering"
-    )
 
 
 class CampaignSerializer(serializers.Serializer):
