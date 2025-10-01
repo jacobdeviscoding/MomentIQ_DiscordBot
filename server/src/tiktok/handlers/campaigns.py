@@ -3,7 +3,7 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from integration.tiktok import PartnerAPI
+from integration.tiktok import PartnerAPI, CampaignStatus
 from ..serializers.campaigns import CampaignSearchSerializer
 from ..services.user import UserService
 from ..services.partner import PartnerService
@@ -38,9 +38,21 @@ class CampaignHandler(ResponseMixin):
             page_token = serializer.validated_data.get("page_token")
             campaign_type = serializer.validated_data.get("campaign_type", "MY_CAMPAIGNS")
             query_type_filter = serializer.validated_data.get("query_type_filter", "DEFAULT")
-            page_size = serializer.validated_data.get("page_size", 20)
+            page_size = serializer.validated_data.get("page_size", 50)
             status_filter = serializer.validated_data.get("status")
             category_asset_cipher = serializer.validated_data.get("category_asset_cipher")
+
+            # Convert status string to CampaignStatus enum if provided
+            campaign_status = None
+            if status_filter:
+                try:
+                    campaign_status = CampaignStatus(status_filter)
+                except ValueError:
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
+                    )
 
             # If no category_asset_cipher provided, try to get the first saved one
             if not category_asset_cipher:
@@ -51,11 +63,9 @@ class CampaignHandler(ResponseMixin):
 
             # Call the TikTok API
             result = self.partner_api.get_campaigns(
-                page_token=page_token,
                 campaign_type=campaign_type,
                 query_type_filter=query_type_filter,
-                page_size=page_size,
-                status=status_filter,
+                status=campaign_status,
                 category_asset_cipher=category_asset_cipher
             )
             

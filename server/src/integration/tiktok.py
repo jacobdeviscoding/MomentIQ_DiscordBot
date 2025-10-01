@@ -1,4 +1,5 @@
 from typing import Any, Dict, Optional, List
+from enum import Enum
 import json
 import requests
 from django.conf import settings
@@ -6,6 +7,14 @@ from tiktok.mixins.tiktok import TikTokAuthMixin
 from requests.exceptions import RequestException
 
 from core.logger import logger
+
+
+class CampaignStatus(Enum):
+    """Enumerated type for TikTok campaign status values."""
+    READY = "READY"
+    UPCOMING = "UPCOMING"
+    ONGOING = "ONGOING"
+    CLOSED = "CLOSED"
 
 
 class TikTokCreatorAPI:
@@ -688,132 +697,6 @@ class SellerAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to create target collaboration: {str(e)}")
 
-    def get_campaigns(
-        self,
-        discord_id: str,
-        page_token: Optional[str] = None,
-        campaign_type: str = "MY_CAMPAIGNS",
-        query_type_filter: str = "DEFAULT",
-        page_size: int = 20,
-        status: Optional[str] = None,
-        category_asset_cipher: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        """
-        Get campaigns for a TikTok affiliate partner.
-
-        Args:
-            discord_id: The Discord ID of the user.
-            page_token: Token for pagination
-            campaign_type: Type of campaigns (default: "MY_CAMPAIGNS")
-            query_type_filter: Query type filter (default: "DEFAULT")
-            page_size: Number of campaigns per page (default: 20)
-            status: Campaign status filter (e.g., "READY")
-            category_asset_cipher: Category asset cipher for filtering
-
-        Returns:
-            List containing the campaigns
-
-        Raises:
-            RequestException: If the API request fails
-        """
-        try:
-            campaigns = []
-            self._set_user_from_discord_id(discord_id)
-            next_page_token = page_token
-            campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
-
-            while True:
-                # Build additional parameters for URL
-                additional_params = {
-                    "page_size": page_size,
-                    "type": campaign_type,
-                    "query_type_filter": query_type_filter
-                }
-
-                if next_page_token:
-                    additional_params["page_token"] = next_page_token
-                if status:
-                    additional_params["status"] = status
-                if category_asset_cipher:
-                    additional_params["category_asset_cipher"] = category_asset_cipher
-
-                signed_url = self.get_signed_url(
-                    base_url=campaigns_url,
-                    additional_params=additional_params,
-                    shop=True,
-                )
-
-                headers = {
-                    "x-tts-access-token": self.seller_auth_info.access_token,
-                    "Content-Type": "application/json",
-                }
-
-                response = self._make_request(
-                    method="get",
-                    url=signed_url,
-                    headers=headers,
-                    timeout=30,
-                )
-
-                response.raise_for_status()
-                response_data = response.json().get("data", {})
-                next_page_token = response_data.get("next_page_token", None)
-                campaigns.extend(response_data.get("campaigns", []))
-                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
-                if not next_page_token or next_page_token == "0":
-                    break
-
-            # Log only once after all pages are processed
-            logger.info("Successfully fetched campaigns.")
-            logger.debug(f"Total campaigns found: {len(campaigns)}")
-            return campaigns
-
-        except Exception as e:
-            raise RequestException(f"Failed to get campaigns: {str(e)}")
-
-    def get_authorized_category_assets(self, discord_id: str) -> Dict[str, Any]:
-        """
-        Get authorized category assets for a TikTok partner.
-
-        Args:
-            discord_id: The Discord ID of the user.
-
-        Returns:
-            Dict containing the API response with category assets
-
-        Raises:
-            RequestException: If the API request fails
-        """
-        try:
-            self._set_user_from_discord_id(discord_id)
-            category_assets_url = f"{self.BASE_URL}authorization/202405/category_assets"
-
-            signed_url = self.get_signed_url(
-                base_url=category_assets_url,
-                shop=True,
-            )
-
-            headers = {
-                "x-tts-access-token": self.seller_auth_info.access_token,
-                "Content-Type": "application/json",
-            }
-
-            response = self._make_request(
-                method="get",
-                url=signed_url,
-                headers=headers,
-                timeout=30,
-            )
-
-            logger.info("Successfully fetched authorized category assets.")
-            logger.debug(f"Category assets response: {response.json()}")
-            response.raise_for_status()
-            return response.json()
-
-        except Exception as e:
-            raise RequestException(f"Failed to get authorized category assets: {str(e)}")
-
-
 class PartnerAPI(TikTokAuthMixin):
     """API client for TikTok Partner operations."""
 
@@ -821,22 +704,18 @@ class PartnerAPI(TikTokAuthMixin):
 
     def get_campaigns(
         self,
-        page_token: Optional[str] = None,
         campaign_type: str = "MY_CAMPAIGNS",
         query_type_filter: str = "DEFAULT",
-        page_size: int = 20,
-        status: Optional[str] = None,
+        status: Optional[CampaignStatus] = None,
         category_asset_cipher: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Get campaigns for a TikTok affiliate partner.
 
         Args:
-            page_token: Token for pagination
             campaign_type: Type of campaigns (default: "MY_CAMPAIGNS")
             query_type_filter: Query type filter (default: "DEFAULT")
-            page_size: Number of campaigns per page (default: 20)
-            status: Campaign status filter (e.g., "READY")
+            status: Campaign status filter. Must be one of: READY, UPCOMING, ONGOING, CLOSED
             category_asset_cipher: Category asset cipher for filtering
 
         Returns:
@@ -847,21 +726,20 @@ class PartnerAPI(TikTokAuthMixin):
         """
         try:
             campaigns = []
-            next_page_token = page_token
+            next_page_token = None
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
 
             while True:
                 # Build additional parameters for URL
                 additional_params = {
-                    "page_size": page_size,
+                    "page_size": 50,
                     "type": campaign_type,
                     "query_type_filter": query_type_filter
                 }
 
-                if next_page_token:
-                    additional_params["page_token"] = next_page_token
+                # Add optional parameters if provided
                 if status:
-                    additional_params["status"] = status
+                    additional_params["status"] = status.value
                 if category_asset_cipher:
                     additional_params["category_asset_cipher"] = category_asset_cipher
 

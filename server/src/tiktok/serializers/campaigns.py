@@ -1,12 +1,8 @@
 from rest_framework import serializers
+from integration.tiktok import CampaignStatus
 
 
 class CampaignSearchSerializer(serializers.Serializer):
-    page_token = serializers.CharField(
-        max_length=255,
-        required=False,
-        help_text="Token for pagination"
-    )
     campaign_type = serializers.CharField(
         max_length=50,
         required=False,
@@ -19,17 +15,10 @@ class CampaignSearchSerializer(serializers.Serializer):
         default="DEFAULT",
         help_text="Query type filter (default: 'DEFAULT')"
     )
-    page_size = serializers.IntegerField(
+    status = serializers.ChoiceField(
+        choices=[(status.value, status.value) for status in CampaignStatus],
         required=False,
-        default=20,
-        min_value=1,
-        max_value=100,
-        help_text="Number of campaigns per page (default: 20)"
-    )
-    status = serializers.CharField(
-        max_length=50,
-        required=False,
-        help_text="Campaign status filter (e.g., 'READY')"
+        help_text="Campaign status filter. Valid values: READY, UPCOMING, ONGOING, CLOSED"
     )
     category_asset_cipher = serializers.CharField(
         max_length=255,
