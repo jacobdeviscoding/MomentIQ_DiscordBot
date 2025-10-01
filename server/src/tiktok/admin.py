@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -221,3 +221,38 @@ class ShowcaseProductAdmin(admin.ModelAdmin):
 
 
 admin.site.register(ShowcaseProduct, ShowcaseProductAdmin)
+
+
+class CategoryAssetAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "cipher",
+        "target_market",
+        "category_name",
+        "category_id",
+        "partner_info",
+        "created_at",
+        "updated_at"
+    )
+    list_filter = (
+        "target_market",
+        "created_at",
+        "updated_at"
+    )
+    search_fields = (
+        "cipher",
+        "category_name",
+        "target_market"
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at"
+    )
+    ordering = ("-created_at",)
+
+    def get_queryset(self, request):
+        """Optimize queryset with select_related for partner_info."""
+        return super().get_queryset(request).select_related('partner_info')
+
+
+admin.site.register(CategoryAsset, CategoryAssetAdmin)
