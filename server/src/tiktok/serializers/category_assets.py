@@ -1,7 +1,9 @@
 from rest_framework import serializers
 
 
-# No request serializer needed for category assets sync since no parameters required
+class CategoryAssetRequestSerializer(serializers.Serializer):
+    """Empty serializer for category assets sync - no parameters required."""
+    pass
 
 
 class CategorySerializer(serializers.Serializer):

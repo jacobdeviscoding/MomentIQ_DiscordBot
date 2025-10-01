@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
+from decimal import Decimal
 
 
 class BrandStats(serializers.Serializer):
@@ -12,8 +13,8 @@ class ProductLinkSerializer(serializers.Serializer):
     commission_rate = serializers.DecimalField(
         max_digits=5,
         decimal_places=2,
-        min_value=0,
-        max_value=100,
+        min_value=Decimal('0'),
+        max_value=Decimal('100'),
         help_text="Commission rate as percentage (0-100)",
     )
 

@@ -4,6 +4,7 @@ from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_sche
 from tiktok.handlers.category_assets import CategoryAssetHandler
 from core.constants import TIKTOK_CAMPAIGNS
 from tiktok.serializers.category_assets import (
+    CategoryAssetRequestSerializer,
     CategoryAssetResponseSerializer
 )
 
@@ -16,6 +17,7 @@ class GetAndSaveCategoryAssetsView(APIView):
         operation_id="tt_partner_get_save_category_assets",
         summary="Get and Save Category Assets",
         description="Retrieve authorized category assets from TikTok API and save them to database",
+        request=CategoryAssetRequestSerializer,
         responses={
             200: OpenApiResponse(
                 description="Category assets retrieved and saved successfully",

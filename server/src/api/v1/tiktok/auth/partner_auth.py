@@ -1,6 +1,6 @@
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
-from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse
 from tiktok.handlers.auth.creator import TiktokAuthHandler
 from core.constants import TIKTOK_AUTH
 
@@ -30,7 +30,12 @@ class TikTokPartnerCallBackView(APIView):
             )
         ],
         responses={
-            200: "HTML response with success or failure message"
+            200: OpenApiResponse(
+                description="HTML response with success or failure message",
+                response=str
+            ),
+            400: OpenApiResponse(description="Bad request - invalid parameters"),
+            500: OpenApiResponse(description="Internal server error")
         },
     )
     def get(self, request):
