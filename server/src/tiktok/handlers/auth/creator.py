@@ -74,13 +74,16 @@ class TiktokAuthHandler(ResponseMixin):
             return HttpResponse(html_content, content_type="text/html")
 
         try:
+            logger.info(f"🔧 DEBUG: Partner callback - code: {code[:20]}..., state: {state}")
+
             # Exchange code for token
             response = self.creator_api.exchange_code_for_token(code)
+            logger.info(f"🔧 DEBUG: Token exchange response keys: {list(response.keys()) if response else 'None'}")
 
             # Save partner auth info with discord_id from state
             self.partner_auth_service.update_or_create_partner_auth_info(response, state)
 
-            logger.info(f"Successfully authorized partner for discord_id: {state}")
+            logger.info(f"✅ Successfully authorized partner for discord_id: {state}")
             html_content = get_success_html()
 
         except ValidationError as err:

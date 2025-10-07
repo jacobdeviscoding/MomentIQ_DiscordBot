@@ -32,8 +32,29 @@ class TikTokCreatorAPI:
             "auth_code": code,
             "grant_type": "authorized_code",
         }
-        response = requests.get(self.TOKEN_URL, params=params)
-        return response.json()
+
+        try:
+            response = requests.get(self.TOKEN_URL, params=params, timeout=30)
+            response.raise_for_status()  # Raise an exception for bad status codes
+
+            json_response = response.json()
+
+            # Log the response for debugging
+            from core.logger import logger
+            logger.info(f"Token exchange request URL: {self.TOKEN_URL}")
+            logger.info(f"Token exchange params: {params}")
+            logger.info(f"Token exchange response: {json_response}")
+
+            return json_response
+
+        except requests.exceptions.RequestException as e:
+            from core.logger import logger
+            logger.error(f"Token exchange request failed: {str(e)}")
+            raise
+        except ValueError as e:
+            from core.logger import logger
+            logger.error(f"Token exchange JSON parsing failed: {str(e)}")
+            raise
 
 
 class CreatorAPI(TikTokAuthMixin):

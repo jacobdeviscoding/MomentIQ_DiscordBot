@@ -33,13 +33,13 @@ class TikTokPartnerAuthHandler(ResponseMixin):
                     errors={"discord_id": "Discord ID is required"},
                 )
             
-            # Check if user exists and has partner auth info
+            # Check if partner auth info exists (global, not user-specific)
             try:
-                user = User.objects.get(discord_id=discord_id)
-                partner_auth_info = user.tiktok_partner_auth
-                
-                # User has partner auth info
-                logger.info(f"User {discord_id} has partner authentication")
+                # Partner auth is global, so we check if any partner auth exists
+                partner_auth_info = self.partner_auth_service.get_partner_auth_info(discord_id)
+
+                # Partner auth exists
+                logger.info(f"Partner authentication exists for request from user {discord_id}")
                 return self.success_response(
                     data={
                         "authenticated": True,
@@ -47,13 +47,13 @@ class TikTokPartnerAuthHandler(ResponseMixin):
                         "shop_id": partner_auth_info.shop_id,
                         "shop_cipher": partner_auth_info.shop_cipher,
                     },
-                    message="User is already authenticated as TikTok Partner."
+                    message="Partner is already authenticated with TikTok Shop."
                 )
-                
-            except (User.DoesNotExist, PartnerAuthInfo.DoesNotExist):
-                # User doesn't exist or doesn't have partner auth info
+
+            except ValueError:
+                # No partner auth info exists
                 auth_link = prepare_partner_auth_link(discord_id)
-                logger.info(f"User {discord_id} needs partner authentication")
+                logger.info(f"Partner authentication needed for request from user {discord_id}")
                 return self.success_response(
                     data={
                         "authenticated": False,

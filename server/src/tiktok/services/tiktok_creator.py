@@ -162,11 +162,33 @@ class SellerAuthService(TikTokAccessTokenRefreshService):
         """
         from integration.tiktok import SellerAPI
 
+        # Log the full token response for debugging
+        logger.info(f"Token exchange response: {token_response}")
+
+        # Check if token exchange was successful
+        if not token_response:
+            raise ValueError("Token response is None or empty")
+
+        # Check for TikTok API error response
+        if "code" in token_response and token_response.get("code") != 0:
+            error_msg = token_response.get("message", "Unknown TikTok API error")
+            logger.error(f"TikTok API error: {error_msg}")
+            raise ValueError(f"TikTok API error: {error_msg}")
+
         data = token_response.get("data")
+        if not data:
+            logger.error(f"No 'data' key in token response: {token_response}")
+            raise ValueError("Token response does not contain 'data' key")
+
         access_token = data.get("access_token")
         refresh_token = data.get("refresh_token")
         access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
         refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
+
+        if not access_token:
+            logger.error(f"No access_token in response data: {data}")
+            raise ValueError("No access_token found in response")
+
         shop_response = SellerAPI().get_authorized_shops(access_token)
         shop_data = shop_response.get("data", {}).get("shops", [{}])[0]
 
@@ -276,23 +298,30 @@ class PartnerAuthService(TikTokAccessTokenRefreshService):
             logger.error(f"Error creating/updating partner auth info: {str(e)}")
             raise
 
-    def get_partner_auth_info(self) -> PartnerAuthInfo:
+    def get_partner_auth_info(self, discord_id: str = None) -> PartnerAuthInfo:
         """
         Fetch the partner authorization information from the database.
+
+        Since partner auth is global (not user-specific), we get the first available
+        partner auth info regardless of discord_id.
+
+        Args:
+            discord_id (str): Discord ID (optional, for compatibility)
 
         Returns:
             PartnerAuthInfo: Partner authentication information
         """
         try:
             # Get the first (and should be only) partner auth info
+            # Partner auth is global, not tied to specific users
             partner_auth_info = PartnerAuthInfo.objects.first()
             if not partner_auth_info:
-                raise ValueError("No partner authorization information found")
+                raise ValueError("No partner authorization found. Please authorize the partner first.")
         except PartnerAuthInfo.DoesNotExist:
-            raise ValueError("No partner authorization information found")
+            raise ValueError("No partner authorization found. Please authorize the partner first.")
 
         # Check if token needs refresh
         after_2_days = get_date_days_from_now(2)
-        if partner_auth_info.access_expiry_time < after_2_days:
+        if partner_auth_info.access_expiry_time and partner_auth_info.access_expiry_time < after_2_days:
             return self._refresh_access_token_if_needed(partner_auth_info)
         return partner_auth_info
