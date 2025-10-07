@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -72,6 +72,19 @@ class PartnerAuthInfoAdmin(admin.ModelAdmin):
 
 
 admin.site.register(PartnerAuthInfo, PartnerAuthInfoAdmin)
+
+
+class PartnerInfoAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "discord_id",
+        "created_at",
+        "updated_at",
+    )
+    search_fields = ("discord_id__discord_id",)
+
+
+admin.site.register(PartnerInfo, PartnerInfoAdmin)
 
 
 class NewSampleApplicationAdmin(admin.ModelAdmin):

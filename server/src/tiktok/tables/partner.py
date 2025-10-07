@@ -6,14 +6,21 @@ from core.models import User
 class PartnerInfo(CreatedAndUpdatedAtMixin):
     """
     Model to store TikTok Partner information including category assets.
+
+    Note: discord_id can be null for global partner information that's not
+    tied to a specific user.
     """
-    
+
     discord_id = models.OneToOneField(
-        User, on_delete=models.CASCADE, related_name="tiktok_partner"
+        User, on_delete=models.CASCADE, related_name="tiktok_partner",
+        null=True, blank=True
     )
     
     def __str__(self):
-        return f"PartnerInfo-{self.discord_id.discord_id}"
+        if self.discord_id:
+            return f"PartnerInfo-{self.discord_id.discord_id}"
+        else:
+            return "PartnerInfo-Global"
 
 
 class CategoryAsset(CreatedAndUpdatedAtMixin):
