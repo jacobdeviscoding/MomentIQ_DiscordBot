@@ -735,23 +735,16 @@ class PartnerAPI(TikTokAuthMixin):
         return self._partner_auth_info
 
     def _get_base_params(self, shop, access_token, auth):
-        """Override to use partner auth info when shop=True for partner APIs."""
+        """Override to use partner auth info for partner APIs."""
         if auth:
             return {
                 "access_token": access_token,
                 "app_key": settings.APP_KEY,
                 "timestamp": self._generate_timestamp(),
             }
-        elif shop:
-            # For partner APIs, use partner auth info instead of seller auth info
-            return {
-                "shop_cipher": self.partner_auth_info.shop_cipher,
-                "access_token": self.partner_auth_info.access_token,
-                "app_key": settings.APP_KEY,
-                "timestamp": self._generate_timestamp(),
-            }
         else:
-            # This shouldn't be used for partner APIs, but keeping for completeness
+            # For partner APIs, always use partner access token without shop_cipher
+            # Partner tokens don't have shop ciphers, regardless of shop parameter
             return {
                 "access_token": self.partner_auth_info.access_token,
                 "app_key": settings.APP_KEY,
@@ -808,10 +801,11 @@ class PartnerAPI(TikTokAuthMixin):
                 if category_asset_cipher:
                     additional_params["category_asset_cipher"] = category_asset_cipher
 
+                # Partner APIs don't use shop ciphers, so use shop=False
                 signed_url = self.get_signed_url(
                     base_url=campaigns_url,
                     additional_params=additional_params,
-                    shop=True,
+                    shop=False,
                 )
 
                 headers = {
@@ -855,9 +849,10 @@ class PartnerAPI(TikTokAuthMixin):
         try:
             category_assets_url = f"{self.BASE_URL}authorization/202405/category_assets"
 
+            # Partner APIs don't use shop ciphers, so use shop=False
             signed_url = self.get_signed_url(
                 base_url=category_assets_url,
-                shop=True,
+                shop=False,
             )
 
             headers = {
