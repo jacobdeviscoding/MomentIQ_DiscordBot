@@ -4,10 +4,10 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import CreatorAPI
-from ..serializers.sample_applications import SampleApplicationSearchSerializer, SampleApplicationResponseSerializer
-from ..services.user import UserService
-from ..services.sample_applications import SampleApplicationService
-from ..commons import prepare_creator_auth_link
+from tiktok.serializers.sample_applications import SampleApplicationSearchSerializer, SampleApplicationResponseSerializer
+from tiktok.services.user import UserService
+from tiktok.services.sample_applications import SampleApplicationService
+from tiktok.commons import prepare_creator_auth_link
 
 
 class SampleApplicationHandler(ResponseMixin):

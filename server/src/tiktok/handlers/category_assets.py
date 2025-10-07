@@ -5,7 +5,7 @@ from rest_framework import status
 from core.logger import logger
 from integration.tiktok import PartnerAPI
 # CategoryAssetRequestSerializer removed since no parameters needed for partner APIs
-from ..services.partner import PartnerService
+from tiktok.services.partner import PartnerService
 
 
 class CategoryAssetHandler(ResponseMixin):

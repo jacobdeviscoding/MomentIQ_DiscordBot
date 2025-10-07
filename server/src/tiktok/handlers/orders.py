@@ -4,9 +4,9 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import SellerAPI
-from ..serializers.orders import OrderSearchSerializer
-from ..services.user import UserService
-from ..commons import prepare_creator_auth_link
+from tiktok.serializers.orders import OrderSearchSerializer
+from tiktok.services.user import UserService
+from tiktok.commons import prepare_creator_auth_link
 
 
 class OrderHandler(ResponseMixin):

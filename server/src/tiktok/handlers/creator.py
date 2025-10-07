@@ -4,9 +4,9 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import CreatorAPI, SellerAPI
-from ..serializers.products import ShowCaseProductAddSerializer, GetShowcaseProductsSerializer, GetShowcaseProductsResponseSerializer
-from ..services.user import UserService
-from ..commons import prepare_creator_auth_link
+from tiktok.serializers.products import ShowCaseProductAddSerializer, GetShowcaseProductsSerializer, GetShowcaseProductsResponseSerializer
+from tiktok.services.user import UserService
+from tiktok.commons import prepare_creator_auth_link
 from tiktok.utils.stats import check_creator_qualify_brand_stats
 from tiktok.utils.check_commission_rate import (
     get_products_with_higher_commission,

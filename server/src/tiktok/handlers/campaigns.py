@@ -4,10 +4,10 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import PartnerAPI, CampaignStatus
-from ..serializers.campaigns import CampaignSearchSerializer
-from ..services.user import UserService
-from ..services.partner import PartnerService
-from ..commons import prepare_creator_auth_link
+from tiktok.serializers.campaigns import CampaignSearchSerializer
+from tiktok.services.user import UserService
+from tiktok.services.partner import PartnerService
+from tiktok.commons import prepare_creator_auth_link
 
 
 class CampaignHandler(ResponseMixin):

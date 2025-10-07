@@ -3,8 +3,8 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from ..services.tiktok_creator import CreatorAuthService
-from ..serializers.creator_info import CreatorInfoRequestSerializer
+from tiktok.services.tiktok_creator import CreatorAuthService
+from tiktok.serializers.creator_info import CreatorInfoRequestSerializer
 
 
 class CreatorInfoHandler(ResponseMixin):
