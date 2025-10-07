@@ -723,6 +723,41 @@ class PartnerAPI(TikTokAuthMixin):
 
     BASE_URL = settings.API_BASE_URL
 
+    @property
+    def partner_auth_info(self):
+        """Override partner_auth_info to handle global partner authentication."""
+        if not hasattr(self, "_partner_auth_info"):
+            from tiktok.services.tiktok_creator import PartnerAuthService
+            auth_info = PartnerAuthService().get_partner_auth_info()
+            if not auth_info:
+                raise ValueError("No partner authorization information found. Please authorize the partner first.")
+            self._partner_auth_info = auth_info
+        return self._partner_auth_info
+
+    def _get_base_params(self, shop, access_token, auth):
+        """Override to use partner auth info when shop=True for partner APIs."""
+        if auth:
+            return {
+                "access_token": access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+        elif shop:
+            # For partner APIs, use partner auth info instead of seller auth info
+            return {
+                "shop_cipher": self.partner_auth_info.shop_cipher,
+                "access_token": self.partner_auth_info.access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+        else:
+            # This shouldn't be used for partner APIs, but keeping for completeness
+            return {
+                "access_token": self.partner_auth_info.access_token,
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+
     def get_campaigns(
         self,
         campaign_type: str = "MY_CAMPAIGNS",
