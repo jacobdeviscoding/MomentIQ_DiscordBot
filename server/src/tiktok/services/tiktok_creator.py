@@ -226,18 +226,21 @@ class PartnerAuthService(TikTokAccessTokenRefreshService):
     def update_or_create_partner_auth_info(
         self,
         token_response: dict[str:str],
+        discord_id: str = None
     ) -> PartnerAuthInfo:
         """
         Update or create PartnerAuthInfo authentication information based on token response.
 
+        For partner authentication, we don't call the shop API since partner tokens
+        are different from seller tokens and may not have access to shop endpoints.
+
         Args:
             token_response (dict): Response containing authentication tokens
+            discord_id (str): Discord ID of the user (optional)
 
         Returns:
             PartnerAuthInfo: Updated or created PartnerAuthInfo object
         """
-        from integration.tiktok import SellerAPI
-
         try:
             data = token_response.get("data")
             access_token = data.get("access_token")
@@ -245,31 +248,27 @@ class PartnerAuthService(TikTokAccessTokenRefreshService):
             access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
             refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
 
-            # Get shop information using the access token
-            shop_response = SellerAPI().get_authorized_shops(access_token)
-            shop_data = shop_response.get("data", {}).get("shops", [{}])[0]
-
-            # For partner auth, we don't need a specific user - create a global partner auth
-            # Use shop_id as a unique identifier for the partner auth
-            shop_id = shop_data.get("id")
+            # For partner auth, we use a default shop_id since we don't have shop data
+            # Partner tokens are global and not tied to specific shops
+            default_shop_id = "partner_global"
 
             # Use update_or_create to atomically update or create the record
             partner_auth_info, created = PartnerAuthInfo.objects.update_or_create(
-                shop_id=shop_id,
+                shop_id=default_shop_id,
                 defaults={
                     "access_token": access_token,
                     "refresh_token": refresh_token,
                     "access_expiry_time": access_expiry,
                     "refresh_expiry_time": refresh_expiry,
-                    "shop_name": shop_data.get("name"),
-                    "shop_cipher": shop_data.get("cipher"),
+                    "shop_name": "Partner Global Access",
+                    "shop_cipher": None,  # Partner tokens don't have shop ciphers
                 },
             )
 
             if created:
-                logger.info(f"Created new partner auth info for shop {shop_id}: {partner_auth_info}")
+                logger.info(f"Created new partner auth info: {partner_auth_info}")
             else:
-                logger.info(f"Updated partner auth info for shop {shop_id}: {partner_auth_info}")
+                logger.info(f"Updated partner auth info: {partner_auth_info}")
 
             return partner_auth_info
 

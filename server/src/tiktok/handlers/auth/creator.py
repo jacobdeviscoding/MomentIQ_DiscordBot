@@ -60,12 +60,13 @@ class TiktokAuthHandler(ResponseMixin):
         Handle TikTok Partner authorization callback.
 
         Args:
-            request: HTTP request containing code parameter
+            request: HTTP request containing code and state parameters
 
         Returns:
             HttpResponse with success or failure HTML
         """
         code = request.query_params.get("code")
+        state = request.query_params.get("state")  # This should be the discord_id
 
         if not code:
             error_msg = "Authorization code not provided"
@@ -76,10 +77,10 @@ class TiktokAuthHandler(ResponseMixin):
             # Exchange code for token
             response = self.creator_api.exchange_code_for_token(code)
 
-            # Save partner auth info
-            self.partner_auth_service.update_or_create_partner_auth_info(response, None)
+            # Save partner auth info with discord_id from state
+            self.partner_auth_service.update_or_create_partner_auth_info(response, state)
 
-            logger.info("Successfully authorized partner")
+            logger.info(f"Successfully authorized partner for discord_id: {state}")
             html_content = get_success_html()
 
         except ValidationError as err:

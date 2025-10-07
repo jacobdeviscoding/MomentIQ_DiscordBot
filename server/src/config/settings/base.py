@@ -41,6 +41,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "core.middleware.BotBlockerMiddleware",  # Add bot blocker first
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -128,4 +129,36 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": "APIs for Discord Bot",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
+}
+
+# Logging configuration to reduce bot/scanner noise
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {
+        'ignore_404_bots': {
+            '()': 'django.utils.log.CallbackFilter',
+            'callback': lambda record: not (
+                record.status_code == 404 and any(path in record.getMessage() for path in [
+                    '/.env', '/.git/', '/phpinfo', '/favicon.ico', '/robots.txt',
+                    '/sitemap.xml', '/cgi-bin/', '/owa/', '/admin/', '/webui/',
+                    '/_profiler/', '/geoserver/', '/ReportServer', '/wiki'
+                ])
+            )
+        }
+    },
+    'handlers': {
+        'console': {
+            'level': 'INFO',
+            'class': 'logging.StreamHandler',
+            'filters': ['ignore_404_bots'],
+        },
+    },
+    'loggers': {
+        'django.request': {
+            'handlers': ['console'],
+            'level': 'WARNING',  # Only show warnings and errors, not 404s
+            'propagate': False,
+        },
+    },
 }

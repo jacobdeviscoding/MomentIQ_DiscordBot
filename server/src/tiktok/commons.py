@@ -17,7 +17,8 @@ def prepare_partner_auth_link(discord_id):
     """
     # Partner authorization URL: https://partner.us.tiktokshop.com/open/authorize?service_id=7498884683113563950
     partner_auth_url = "https://partner.us.tiktokshop.com/open/authorize"
-    return f"{partner_auth_url}?service_id={settings.APP_KEY}"
+    callback_url = "http://api.bemomentiq.com/v1/tiktok/auth/partner-callback/"
+    return f"{partner_auth_url}?service_id={settings.APP_KEY}&state={discord_id}&redirect_uri={callback_url}"
 
 
 def get_success_html():
