@@ -772,7 +772,7 @@ class PartnerAPI(TikTokAuthMixin):
         Raises:
             RequestException: If the API request fails
         """
-        logger.info(f"🚀 Starting get_campaigns with parameters: campaign_type={campaign_type}, query_type_filter={query_type_filter}, status={status}")
+        logger.info(f"🚀 Starting get_campaigns: {campaign_type}, status={status}")
 
         try:
             campaigns = []
@@ -780,14 +780,13 @@ class PartnerAPI(TikTokAuthMixin):
             page_count = 0
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
 
-            logger.info(f"📍 Using campaigns URL: {campaigns_url}")
-
-            # Log partner auth info details (without exposing sensitive data)
+            # Validate partner auth info
             try:
                 partner_auth = self.partner_auth_info
-                logger.info(f"🔐 Partner auth info loaded - Shop: {partner_auth.shop_name}, Access token length: {len(partner_auth.access_token) if partner_auth.access_token else 0}")
+                if not partner_auth.access_token:
+                    raise RequestException("Partner access token is missing")
             except Exception as auth_error:
-                logger.error(f"❌ Failed to load partner auth info: {auth_error}")
+                logger.error(f"❌ Partner authentication error: {auth_error}")
                 raise RequestException(f"Partner authentication error: {str(auth_error)}")
 
             # Get the specific "Creator matchmaking" cipher for affiliate partner APIs
@@ -803,29 +802,24 @@ class PartnerAPI(TikTokAuthMixin):
                 for asset in category_assets:
                     if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
                         creator_matchmaking_cipher = asset.cipher
-                        logger.info(f"🔑 Found Creator matchmaking cipher by category name")
                         break
 
-                # If not found by name, look for category_id 839312 (from your data)
+                # If not found by name, look for category_id 839312
                 if not creator_matchmaking_cipher:
                     for asset in category_assets:
                         if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
                             creator_matchmaking_cipher = asset.cipher
-                            logger.info(f"🔑 Found Creator matchmaking cipher by category_id 839312")
                             break
 
                 if creator_matchmaking_cipher:
-                    logger.info(f"🔑 Using Creator matchmaking cipher for affiliate partner API: {creator_matchmaking_cipher[:20]}...")
                     category_asset_cipher = creator_matchmaking_cipher
                 else:
-                    logger.warning("⚠️ Creator matchmaking cipher not found. Trying first available cipher...")
+                    logger.warning("⚠️ Creator matchmaking cipher not found, using fallback")
                     # Fallback to first cipher if specific one not found
                     saved_ciphers = partner_service.get_category_ciphers(None)
                     category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
 
-                    if category_asset_cipher:
-                        logger.info(f"🔑 Using fallback cipher: {category_asset_cipher[:20]}...")
-                    else:
+                    if not category_asset_cipher:
                         logger.error("❌ No category asset ciphers found in database")
 
             except Exception as cipher_error:
@@ -834,7 +828,6 @@ class PartnerAPI(TikTokAuthMixin):
 
             while True:
                 page_count += 1
-                logger.info(f"📄 Processing page {page_count} (next_page_token: {next_page_token})")
 
                 # Build additional parameters for URL
                 additional_params = {
@@ -846,20 +839,15 @@ class PartnerAPI(TikTokAuthMixin):
                 # Add optional parameters if provided
                 if status:
                     additional_params["status"] = status.value
-                    logger.info(f"🎯 Adding status filter: {status.value}")
 
                 if category_asset_cipher:
                     # Try both parameter names to see which one works
                     additional_params["category_asset_cipher"] = category_asset_cipher
                     # Also try the affiliate partner cipher parameter name
                     additional_params["affiliate_partner_cipher"] = category_asset_cipher
-                    logger.info(f"🔑 Adding Creator matchmaking cipher to request (trying both parameter names)")
 
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
-                    logger.info(f"📄 Adding pagination token: {next_page_token}")
-
-                logger.info(f"🔧 Request parameters: {additional_params}")
 
                 # Partner APIs don't use shop ciphers, so use shop=False
                 try:
@@ -868,7 +856,6 @@ class PartnerAPI(TikTokAuthMixin):
                         additional_params=additional_params,
                         shop=False,
                     )
-                    logger.info(f"✅ Successfully generated signed URL (length: {len(signed_url)})")
                 except Exception as url_error:
                     logger.error(f"❌ Failed to generate signed URL: {url_error}")
                     raise RequestException(f"URL signing error: {str(url_error)}")
@@ -877,9 +864,6 @@ class PartnerAPI(TikTokAuthMixin):
                     "x-tts-access-token": self.partner_auth_info.access_token,
                     "Content-Type": "application/json",
                 }
-
-                logger.info(f"📡 Making GET request to TikTok API (page {page_count})")
-                logger.debug(f"🔍 Request headers: {dict(headers)}")
 
                 # Retry logic for timeout issues
                 max_retries = 3
@@ -890,7 +874,6 @@ class PartnerAPI(TikTokAuthMixin):
                     try:
                         # Increase timeout for campaigns API as it can be slow
                         timeout = 60 if retry_count == 0 else 90
-                        logger.info(f"🔄 Attempt {retry_count + 1}/{max_retries} with {timeout}s timeout")
 
                         response = self._make_request(
                             method="get",
@@ -898,15 +881,13 @@ class PartnerAPI(TikTokAuthMixin):
                             headers=headers,
                             timeout=timeout,
                         )
-                        logger.info(f"✅ Request completed with status: {response.status_code}")
                         break  # Success, exit retry loop
 
                     except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
                         retry_count += 1
                         if retry_count < max_retries:
                             wait_time = retry_count * 2  # 2s, 4s, 6s
-                            logger.warning(f"⏱️ Request timeout/connection error (attempt {retry_count}/{max_retries}): {timeout_error}")
-                            logger.info(f"🔄 Retrying in {wait_time} seconds...")
+                            logger.warning(f"⏱️ Request timeout, retrying in {wait_time}s (attempt {retry_count}/{max_retries})")
                             time.sleep(wait_time)
                         else:
                             logger.error(f"❌ All {max_retries} attempts failed due to timeout/connection issues")
@@ -918,24 +899,15 @@ class PartnerAPI(TikTokAuthMixin):
                 # Check HTTP status
                 try:
                     response.raise_for_status()
-                    logger.info(f"✅ HTTP status check passed: {response.status_code}")
                 except Exception as status_error:
                     logger.error(f"❌ HTTP status error: {status_error}")
                     logger.error(f"🔍 Response status: {response.status_code}")
-                    logger.error(f"🔍 Response headers: {dict(response.headers)}")
                     logger.error(f"🔍 Response text: {response.text[:500]}...")
                     raise RequestException(f"HTTP status error: {str(status_error)}")
-
-                # Log the raw response for debugging
-                logger.debug(f"📊 Raw response status: {response.status_code}")
-                logger.debug(f"📊 Raw response headers: {response.headers}")
-                logger.debug(f"📊 Raw response text: {response.text}")
 
                 # Parse JSON response
                 try:
                     json_response = response.json()
-                    logger.info(f"✅ Successfully parsed JSON response")
-                    logger.debug(f"🔍 Parsed JSON response: {json_response}")
                 except Exception as json_error:
                     logger.error(f"❌ Failed to parse JSON response: {json_error}")
                     logger.error(f"🔍 Response content type: {response.headers.get('content-type', 'unknown')}")
@@ -955,8 +927,6 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.error(f"🔍 Full API response: {json_response}")
                     raise RequestException(f"TikTok API error (code {api_code}): {api_message}")
 
-                logger.info(f"✅ TikTok API response successful (code: {api_code})")
-
                 response_data = json_response.get("data", {})
                 if not response_data:
                     logger.warning(f"⚠️ No 'data' field in response: {json_response}")
@@ -964,23 +934,14 @@ class PartnerAPI(TikTokAuthMixin):
                 next_page_token = response_data.get("next_page_token", None)
                 page_campaigns = response_data.get("campaigns", [])
 
-                logger.info(f"📊 Page {page_count} results: {len(page_campaigns)} campaigns, next_page_token: {next_page_token}")
-
                 campaigns.extend(page_campaigns)
 
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":
-                    logger.info(f"🏁 Pagination complete - no more pages (next_page_token: {next_page_token})")
                     break
 
             # Log final results
-            logger.info(f"🎉 Successfully fetched campaigns across {page_count} pages")
-            logger.info(f"📊 Total campaigns found: {len(campaigns)}")
-
-            if campaigns:
-                # Log sample campaign IDs for verification
-                campaign_ids = [c.get('id', 'NO_ID') for c in campaigns[:5]]
-                logger.info(f"🔍 Sample campaign IDs: {campaign_ids}")
+            logger.info(f"✅ Successfully fetched {len(campaigns)} campaigns across {page_count} pages")
 
             return campaigns
 

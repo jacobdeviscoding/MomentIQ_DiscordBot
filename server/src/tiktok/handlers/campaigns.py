@@ -60,8 +60,6 @@ class CampaignHandler(ResponseMixin):
                         message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
                     )
 
-            logger.info(f"🚀 Calling PartnerAPI.get_campaigns with parameters...")
-
             # Call the TikTok API (category_asset_cipher will be handled automatically from DB)
             try:
                 result = self.partner_api.get_campaigns(
@@ -69,8 +67,6 @@ class CampaignHandler(ResponseMixin):
                     query_type_filter=query_type_filter,
                     status=campaign_status
                 )
-                logger.info(f"✅ PartnerAPI.get_campaigns returned successfully")
-                logger.info(f"📊 Result type: {type(result)}, Length: {len(result) if result else 'None'}")
 
             except Exception as api_error:
                 logger.error(f"❌ PartnerAPI.get_campaigns failed: {type(api_error).__name__}: {str(api_error)}")
@@ -80,12 +76,11 @@ class CampaignHandler(ResponseMixin):
                 logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
                 raise  # Re-raise to be caught by outer exception handler
 
-            # Extract campaign IDs for logging and response
+            # Extract campaign IDs for response
             campaign_ids = []
             campaign_count = 0
 
             if result and isinstance(result, list):
-                logger.info(f"📊 Processing {len(result)} campaigns from API response")
                 for i, campaign in enumerate(result):
                     if isinstance(campaign, dict):
                         campaign_id = campaign.get('id')
@@ -93,17 +88,13 @@ class CampaignHandler(ResponseMixin):
                             campaign_ids.append(campaign_id)
                             campaign_count += 1
                         else:
-                            logger.warning(f"⚠️ Campaign at index {i} missing 'id' field: {campaign}")
+                            logger.warning(f"⚠️ Campaign at index {i} missing 'id' field")
                     else:
-                        logger.warning(f"⚠️ Campaign at index {i} is not a dict: {type(campaign)} - {campaign}")
+                        logger.warning(f"⚠️ Campaign at index {i} is not a dict: {type(campaign)}")
             else:
-                logger.warning(f"⚠️ Unexpected result format: {type(result)} - {result}")
-
-            logger.info(f"🎉 Successfully retrieved campaigns for partner")
-            logger.info(f"📊 Found {campaign_count} campaigns with IDs: {campaign_ids}")
+                logger.warning(f"⚠️ Unexpected result format: {type(result)}")
 
             # Save campaigns to database
-            logger.info(f"💾 Saving {campaign_count} campaigns to database...")
             from tiktok.services.campaigns import CampaignService
             campaign_service = CampaignService()
 
@@ -111,8 +102,6 @@ class CampaignHandler(ResponseMixin):
                 campaigns_data=result if isinstance(result, list) else [],
                 campaign_type=campaign_type
             )
-
-            logger.info(f"💾 Database save result: {save_result}")
 
             # Prepare response data with extracted IDs and save results
             response_data = {
