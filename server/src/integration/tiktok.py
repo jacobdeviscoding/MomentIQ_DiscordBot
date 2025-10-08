@@ -799,10 +799,10 @@ class PartnerAPI(TikTokAuthMixin):
                 if status:
                     additional_params["status"] = status.value
                 if category_asset_cipher:
-                    # Try different parameter names for affiliate partner cipher
-                    # TikTok error suggests we need "affiliate partner cipher" not "category asset cipher"
-                    additional_params["affiliate_partner_cipher"] = category_asset_cipher
-                    logger.info(f"Using category asset cipher as affiliate_partner_cipher: {category_asset_cipher}")
+                    # Try using just "cipher" as the parameter name
+                    # TikTok error suggests we need "affiliate partner cipher" - let's try simpler names
+                    additional_params["cipher"] = category_asset_cipher
+                    logger.info(f"Using category asset cipher as cipher parameter: {category_asset_cipher}")
 
                 # Partner APIs don't use shop ciphers, so use shop=False
                 signed_url = self.get_signed_url(
@@ -823,7 +823,7 @@ class PartnerAPI(TikTokAuthMixin):
                     timeout=30,
                 )
 
-                response.raise_for_status()
+                # Don't raise_for_status() yet - let's see what TikTok returns first
 
                 # Log the raw response for debugging
                 logger.debug(f"Raw response status: {response.status_code}")
