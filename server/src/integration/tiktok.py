@@ -799,10 +799,9 @@ class PartnerAPI(TikTokAuthMixin):
                 if status:
                     additional_params["status"] = status.value
                 if category_asset_cipher:
-                    # Try using just "cipher" as the parameter name
-                    # TikTok error suggests we need "affiliate partner cipher" - let's try simpler names
-                    additional_params["cipher"] = category_asset_cipher
-                    logger.info(f"Using category asset cipher as cipher parameter: {category_asset_cipher}")
+                    # TikTok API requires "CategoryAssetCipher" (with capital letters)
+                    additional_params["CategoryAssetCipher"] = category_asset_cipher
+                    logger.info(f"Using CategoryAssetCipher parameter: {category_asset_cipher}")
 
                 # Partner APIs don't use shop ciphers, so use shop=False
                 signed_url = self.get_signed_url(
