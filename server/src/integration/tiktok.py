@@ -789,18 +789,44 @@ class PartnerAPI(TikTokAuthMixin):
                 logger.error(f"❌ Failed to load partner auth info: {auth_error}")
                 raise RequestException(f"Partner authentication error: {str(auth_error)}")
 
-            # Get category_asset_cipher from database automatically
+            # Get the specific "Creator matchmaking" cipher for affiliate partner APIs
             from tiktok.services.partner import PartnerService
             partner_service = PartnerService()
 
             try:
-                saved_ciphers = partner_service.get_category_ciphers(None)
-                category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
+                # Get all category assets and find the "Creator matchmaking" one
+                category_assets = partner_service.get_category_assets(None)
+                creator_matchmaking_cipher = None
 
-                if category_asset_cipher:
-                    logger.info(f"🔑 Using saved category asset cipher: {category_asset_cipher[:20]}...")
+                # Look for Creator matchmaking category by name (preferred method)
+                for asset in category_assets:
+                    if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
+                        creator_matchmaking_cipher = asset.cipher
+                        logger.info(f"🔑 Found Creator matchmaking cipher by category name")
+                        break
+
+                # If not found by name, look for category_id 839312 (from your data)
+                if not creator_matchmaking_cipher:
+                    for asset in category_assets:
+                        if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
+                            creator_matchmaking_cipher = asset.cipher
+                            logger.info(f"🔑 Found Creator matchmaking cipher by category_id 839312")
+                            break
+
+                if creator_matchmaking_cipher:
+                    logger.info(f"🔑 Using Creator matchmaking cipher for affiliate partner API: {creator_matchmaking_cipher[:20]}...")
+                    category_asset_cipher = creator_matchmaking_cipher
                 else:
-                    logger.warning("⚠️ No category asset cipher found in database. You may need to sync category assets first.")
+                    logger.warning("⚠️ Creator matchmaking cipher not found. Trying first available cipher...")
+                    # Fallback to first cipher if specific one not found
+                    saved_ciphers = partner_service.get_category_ciphers(None)
+                    category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
+
+                    if category_asset_cipher:
+                        logger.info(f"🔑 Using fallback cipher: {category_asset_cipher[:20]}...")
+                    else:
+                        logger.error("❌ No category asset ciphers found in database")
+
             except Exception as cipher_error:
                 logger.error(f"❌ Error retrieving category asset cipher: {cipher_error}")
                 category_asset_cipher = None
@@ -822,8 +848,11 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.info(f"🎯 Adding status filter: {status.value}")
 
                 if category_asset_cipher:
+                    # Try both parameter names to see which one works
                     additional_params["category_asset_cipher"] = category_asset_cipher
-                    logger.info(f"🔑 Adding category asset cipher to request")
+                    # Also try the affiliate partner cipher parameter name
+                    additional_params["affiliate_partner_cipher"] = category_asset_cipher
+                    logger.info(f"🔑 Adding Creator matchmaking cipher to request (trying both parameter names)")
 
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
