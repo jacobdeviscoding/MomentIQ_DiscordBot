@@ -1,5 +1,5 @@
 from django.db import models
-from core.models import CreatedAndUpdatedAtMixin
+from core.mixins import CreatedAndUpdatedAtMixin
 
 
 class Campaign(CreatedAndUpdatedAtMixin):
