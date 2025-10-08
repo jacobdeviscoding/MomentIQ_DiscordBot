@@ -2,6 +2,7 @@ from typing import Any, Dict, Optional, List
 from enum import Enum
 import json
 import requests
+import time
 from django.conf import settings
 from tiktok.mixins.tiktok import TikTokAuthMixin
 from requests.exceptions import RequestException
@@ -880,14 +881,39 @@ class PartnerAPI(TikTokAuthMixin):
                 logger.info(f"📡 Making GET request to TikTok API (page {page_count})")
                 logger.debug(f"🔍 Request headers: {dict(headers)}")
 
-                try:
-                    response = self._make_request(
-                        method="get",
-                        url=signed_url,
-                        headers=headers,
-                        timeout=30,
-                    )
-                    logger.info(f"✅ Request completed with status: {response.status_code}")
+                # Retry logic for timeout issues
+                max_retries = 3
+                retry_count = 0
+                response = None
+
+                while retry_count < max_retries:
+                    try:
+                        # Increase timeout for campaigns API as it can be slow
+                        timeout = 60 if retry_count == 0 else 90
+                        logger.info(f"🔄 Attempt {retry_count + 1}/{max_retries} with {timeout}s timeout")
+
+                        response = self._make_request(
+                            method="get",
+                            url=signed_url,
+                            headers=headers,
+                            timeout=timeout,
+                        )
+                        logger.info(f"✅ Request completed with status: {response.status_code}")
+                        break  # Success, exit retry loop
+
+                    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
+                        retry_count += 1
+                        if retry_count < max_retries:
+                            wait_time = retry_count * 2  # 2s, 4s, 6s
+                            logger.warning(f"⏱️ Request timeout/connection error (attempt {retry_count}/{max_retries}): {timeout_error}")
+                            logger.info(f"🔄 Retrying in {wait_time} seconds...")
+                            time.sleep(wait_time)
+                        else:
+                            logger.error(f"❌ All {max_retries} attempts failed due to timeout/connection issues")
+                            raise RequestException(f"TikTok API timeout after {max_retries} attempts: {str(timeout_error)}")
+                    except Exception as other_error:
+                        logger.error(f"❌ Non-timeout error: {other_error}")
+                        raise
                 except Exception as request_error:
                     logger.error(f"❌ HTTP request failed: {request_error}")
                     logger.error(f"🔍 Request details - URL length: {len(signed_url)}, Headers: {list(headers.keys())}")
