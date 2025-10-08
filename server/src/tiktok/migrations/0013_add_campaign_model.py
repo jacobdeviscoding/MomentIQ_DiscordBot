@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("tiktok", "0012_increase_partner_token_field_sizes_to_2000"),
+        ("tiktok", "0012_increase_partner_token_field_sizes_to_1000"),
     ]
 
     operations = [
