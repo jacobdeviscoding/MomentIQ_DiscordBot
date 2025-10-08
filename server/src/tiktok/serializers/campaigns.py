@@ -33,7 +33,7 @@ class CampaignSerializer(serializers.Serializer):
     )
     status = serializers.CharField(
         max_length=50,
-        help_text="Campaign status (e.g., 'READY')"
+        help_text="Campaign status (e.g., 'ONGOING')"
     )
     registration_start_time = serializers.IntegerField(
         help_text="Registration start time as Unix timestamp"

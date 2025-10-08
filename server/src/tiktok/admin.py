@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -269,3 +269,140 @@ class CategoryAssetAdmin(admin.ModelAdmin):
 
 
 admin.site.register(CategoryAsset, CategoryAssetAdmin)
+
+
+class CampaignAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "campaign_id",
+        "name",
+        "status",
+        "campaign_type",
+        "campaign_start_datetime_display",
+        "campaign_end_datetime_display",
+        "registration_status_display",
+        "last_synced_at",
+        "created_at",
+    )
+    list_filter = (
+        "status",
+        "campaign_type",
+        "last_synced_at",
+        "created_at",
+    )
+    search_fields = (
+        "campaign_id",
+        "name",
+        "status",
+        "campaign_type",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "last_synced_at",
+        "campaign_start_datetime_display",
+        "campaign_end_datetime_display",
+        "registration_start_datetime_display",
+        "registration_end_datetime_display",
+        "registration_status_display",
+        "campaign_status_display",
+    )
+    list_per_page = 50
+    date_hierarchy = "last_synced_at"
+    ordering = ("-campaign_start_time", "-created_at")
+
+    # Organize fields in fieldsets for better admin interface
+    fieldsets = (
+        ("Campaign Information", {
+            "fields": (
+                "campaign_id",
+                "name",
+                "status",
+                "campaign_type",
+            )
+        }),
+        ("Time Information", {
+            "fields": (
+                "registration_start_datetime_display",
+                "registration_end_datetime_display",
+                "campaign_start_datetime_display",
+                "campaign_end_datetime_display",
+            )
+        }),
+        ("Status Information", {
+            "fields": (
+                "registration_status_display",
+                "campaign_status_display",
+            )
+        }),
+        ("Raw Data", {
+            "fields": ("raw_data",),
+            "classes": ("collapse",),  # Collapsible section
+        }),
+        ("Timestamps", {
+            "fields": (
+                "last_synced_at",
+                "created_at",
+                "updated_at",
+            )
+        }),
+    )
+
+    def campaign_start_datetime_display(self, obj):
+        """Display campaign start time as readable datetime."""
+        return obj.campaign_start_datetime
+    campaign_start_datetime_display.short_description = "Campaign Start"
+    campaign_start_datetime_display.admin_order_field = "campaign_start_time"
+
+    def campaign_end_datetime_display(self, obj):
+        """Display campaign end time as readable datetime."""
+        return obj.campaign_end_datetime
+    campaign_end_datetime_display.short_description = "Campaign End"
+    campaign_end_datetime_display.admin_order_field = "campaign_end_time"
+
+    def registration_start_datetime_display(self, obj):
+        """Display registration start time as readable datetime."""
+        return obj.registration_start_datetime
+    registration_start_datetime_display.short_description = "Registration Start"
+    registration_start_datetime_display.admin_order_field = "registration_start_time"
+
+    def registration_end_datetime_display(self, obj):
+        """Display registration end time as readable datetime."""
+        return obj.registration_end_datetime
+    registration_end_datetime_display.short_description = "Registration End"
+    registration_end_datetime_display.admin_order_field = "registration_end_time"
+
+    def registration_status_display(self, obj):
+        """Display if registration is currently open."""
+        if obj.is_registration_open():
+            return "🟢 Open"
+        else:
+            return "🔴 Closed"
+    registration_status_display.short_description = "Registration Status"
+
+    def campaign_status_display(self, obj):
+        """Display if campaign is currently active."""
+        if obj.is_campaign_active():
+            return "🟢 Active"
+        else:
+            return "🔴 Inactive"
+    campaign_status_display.short_description = "Campaign Status"
+
+    # Add custom actions
+    actions = ['sync_campaigns', 'mark_as_synced']
+
+    def sync_campaigns(self, request, queryset):
+        """Trigger a sync for selected campaigns (placeholder for future implementation)."""
+        count = queryset.count()
+        self.message_user(request, f'Sync triggered for {count} campaigns. (Feature to be implemented)')
+    sync_campaigns.short_description = "Sync selected campaigns"
+
+    def mark_as_synced(self, request, queryset):
+        """Mark selected campaigns as recently synced."""
+        from django.utils import timezone
+        updated = queryset.update(last_synced_at=timezone.now())
+        self.message_user(request, f'{updated} campaigns marked as synced.')
+    mark_as_synced.short_description = "Mark selected as synced"
+
+
+admin.site.register(Campaign, CampaignAdmin)

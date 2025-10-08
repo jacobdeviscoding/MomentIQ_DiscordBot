@@ -2,6 +2,7 @@ from .tables.creator import TTCreator, SellerAuthInfo, PartnerAuthInfo
 from .tables.partner import PartnerInfo, CategoryAsset
 from .tables.sample_applications import SampleApplication, NewSampleApplication
 from .tables.showcase_products import ShowcaseProduct
+from .tables.campaigns import Campaign
 
 __all__ = [
     "TTCreator",
@@ -12,4 +13,5 @@ __all__ = [
     "SampleApplication",
     "NewSampleApplication",
     "ShowcaseProduct",
+    "Campaign",
 ]

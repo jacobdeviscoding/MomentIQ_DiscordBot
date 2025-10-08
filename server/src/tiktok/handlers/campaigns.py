@@ -102,16 +102,29 @@ class CampaignHandler(ResponseMixin):
             logger.info(f"🎉 Successfully retrieved campaigns for partner")
             logger.info(f"📊 Found {campaign_count} campaigns with IDs: {campaign_ids}")
 
-            # Prepare response data with extracted IDs
+            # Save campaigns to database
+            logger.info(f"💾 Saving {campaign_count} campaigns to database...")
+            from tiktok.services.campaigns import CampaignService
+            campaign_service = CampaignService()
+
+            save_result = campaign_service.save_campaigns_from_api(
+                campaigns_data=result if isinstance(result, list) else [],
+                campaign_type=campaign_type
+            )
+
+            logger.info(f"💾 Database save result: {save_result}")
+
+            # Prepare response data with extracted IDs and save results
             response_data = {
-                "campaigns": result,
-                "campaign_ids": campaign_ids,
-                "total_found": campaign_count
+                "campaigns": result,  # Complete TikTok API response
+                "campaign_ids": campaign_ids,  # Extracted IDs for convenience
+                "total_found": campaign_count,
+                "database_save_result": save_result  # Results of saving to database
             }
 
             return self.success_response(
                 data=response_data,
-                message=f"Campaigns retrieved successfully. Found {campaign_count} campaigns with IDs: {', '.join(campaign_ids) if campaign_ids else 'None'}"
+                message=f"Campaigns retrieved and saved successfully. Found {campaign_count} campaigns. Database: {save_result['saved_count']} new, {save_result['updated_count']} updated."
             )
 
         except ValidationError as e:
