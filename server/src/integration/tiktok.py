@@ -914,10 +914,6 @@ class PartnerAPI(TikTokAuthMixin):
                     except Exception as other_error:
                         logger.error(f"❌ Non-timeout error: {other_error}")
                         raise
-                except Exception as request_error:
-                    logger.error(f"❌ HTTP request failed: {request_error}")
-                    logger.error(f"🔍 Request details - URL length: {len(signed_url)}, Headers: {list(headers.keys())}")
-                    raise RequestException(f"HTTP request error: {str(request_error)}")
 
                 # Check HTTP status
                 try:
