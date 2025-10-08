@@ -777,7 +777,7 @@ class PartnerAPI(TikTokAuthMixin):
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
 
             # Get category_asset_cipher from database automatically
-            from ..services.partner import PartnerService
+            from tiktok.services.partner import PartnerService
             partner_service = PartnerService()
             saved_ciphers = partner_service.get_category_ciphers(None)
             category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
