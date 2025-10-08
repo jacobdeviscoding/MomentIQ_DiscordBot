@@ -821,7 +821,26 @@ class PartnerAPI(TikTokAuthMixin):
                 )
 
                 response.raise_for_status()
-                response_data = response.json().get("data", {})
+
+                # Log the raw response for debugging
+                logger.debug(f"Raw response status: {response.status_code}")
+                logger.debug(f"Raw response headers: {response.headers}")
+                logger.debug(f"Raw response text: {response.text}")
+
+                # Parse JSON response
+                try:
+                    json_response = response.json()
+                    logger.debug(f"Parsed JSON response: {json_response}")
+                except Exception as json_error:
+                    logger.error(f"Failed to parse JSON response: {json_error}")
+                    logger.error(f"Response text: {response.text}")
+                    raise RequestException(f"Invalid JSON response from TikTok API: {json_error}")
+
+                if json_response is None:
+                    logger.error("JSON response is None")
+                    raise RequestException("TikTok API returned null response")
+
+                response_data = json_response.get("data", {})
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
