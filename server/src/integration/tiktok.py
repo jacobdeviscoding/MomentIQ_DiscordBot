@@ -771,23 +771,44 @@ class PartnerAPI(TikTokAuthMixin):
         Raises:
             RequestException: If the API request fails
         """
+        logger.info(f"🚀 Starting get_campaigns with parameters: campaign_type={campaign_type}, query_type_filter={query_type_filter}, status={status}")
+
         try:
             campaigns = []
             next_page_token = None
+            page_count = 0
             campaigns_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns"
+
+            logger.info(f"📍 Using campaigns URL: {campaigns_url}")
+
+            # Log partner auth info details (without exposing sensitive data)
+            try:
+                partner_auth = self.partner_auth_info
+                logger.info(f"🔐 Partner auth info loaded - Shop: {partner_auth.shop_name}, Access token length: {len(partner_auth.access_token) if partner_auth.access_token else 0}")
+            except Exception as auth_error:
+                logger.error(f"❌ Failed to load partner auth info: {auth_error}")
+                raise RequestException(f"Partner authentication error: {str(auth_error)}")
 
             # Get category_asset_cipher from database automatically
             from tiktok.services.partner import PartnerService
             partner_service = PartnerService()
-            saved_ciphers = partner_service.get_category_ciphers(None)
-            category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
 
-            if category_asset_cipher:
-                logger.info(f"Using saved category asset cipher: {category_asset_cipher}")
-            else:
-                logger.warning("No category asset cipher found in database. You may need to sync category assets first.")
+            try:
+                saved_ciphers = partner_service.get_category_ciphers(None)
+                category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
+
+                if category_asset_cipher:
+                    logger.info(f"🔑 Using saved category asset cipher: {category_asset_cipher[:20]}...")
+                else:
+                    logger.warning("⚠️ No category asset cipher found in database. You may need to sync category assets first.")
+            except Exception as cipher_error:
+                logger.error(f"❌ Error retrieving category asset cipher: {cipher_error}")
+                category_asset_cipher = None
 
             while True:
+                page_count += 1
+                logger.info(f"📄 Processing page {page_count} (next_page_token: {next_page_token})")
+
                 # Build additional parameters for URL
                 additional_params = {
                     "page_size": 50,
@@ -798,75 +819,127 @@ class PartnerAPI(TikTokAuthMixin):
                 # Add optional parameters if provided
                 if status:
                     additional_params["status"] = status.value
+                    logger.info(f"🎯 Adding status filter: {status.value}")
+
                 if category_asset_cipher:
-                    # TikTok API requires "CategoryAssetCipher" (with capital letters)
-                    additional_params["CategoryAssetCipher"] = category_asset_cipher
-                    logger.info(f"Using CategoryAssetCipher parameter: {category_asset_cipher}")
+                    additional_params["category_asset_cipher"] = category_asset_cipher
+                    logger.info(f"🔑 Adding category asset cipher to request")
+
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+                    logger.info(f"📄 Adding pagination token: {next_page_token}")
+
+                logger.info(f"🔧 Request parameters: {additional_params}")
 
                 # Partner APIs don't use shop ciphers, so use shop=False
-                signed_url = self.get_signed_url(
-                    base_url=campaigns_url,
-                    additional_params=additional_params,
-                    shop=False,
-                )
+                try:
+                    signed_url = self.get_signed_url(
+                        base_url=campaigns_url,
+                        additional_params=additional_params,
+                        shop=False,
+                    )
+                    logger.info(f"✅ Successfully generated signed URL (length: {len(signed_url)})")
+                except Exception as url_error:
+                    logger.error(f"❌ Failed to generate signed URL: {url_error}")
+                    raise RequestException(f"URL signing error: {str(url_error)}")
 
                 headers = {
                     "x-tts-access-token": self.partner_auth_info.access_token,
                     "Content-Type": "application/json",
                 }
 
-                response = self._make_request(
-                    method="get",
-                    url=signed_url,
-                    headers=headers,
-                    timeout=30,
-                )
+                logger.info(f"📡 Making GET request to TikTok API (page {page_count})")
+                logger.debug(f"🔍 Request headers: {dict(headers)}")
 
-                # Don't raise_for_status() yet - let's see what TikTok returns first
+                try:
+                    response = self._make_request(
+                        method="get",
+                        url=signed_url,
+                        headers=headers,
+                        timeout=30,
+                    )
+                    logger.info(f"✅ Request completed with status: {response.status_code}")
+                except Exception as request_error:
+                    logger.error(f"❌ HTTP request failed: {request_error}")
+                    logger.error(f"🔍 Request details - URL length: {len(signed_url)}, Headers: {list(headers.keys())}")
+                    raise RequestException(f"HTTP request error: {str(request_error)}")
+
+                # Check HTTP status
+                try:
+                    response.raise_for_status()
+                    logger.info(f"✅ HTTP status check passed: {response.status_code}")
+                except Exception as status_error:
+                    logger.error(f"❌ HTTP status error: {status_error}")
+                    logger.error(f"🔍 Response status: {response.status_code}")
+                    logger.error(f"🔍 Response headers: {dict(response.headers)}")
+                    logger.error(f"🔍 Response text: {response.text[:500]}...")
+                    raise RequestException(f"HTTP status error: {str(status_error)}")
 
                 # Log the raw response for debugging
-                logger.debug(f"Raw response status: {response.status_code}")
-                logger.debug(f"Raw response headers: {response.headers}")
-                logger.debug(f"Raw response text: {response.text}")
+                logger.debug(f"📊 Raw response status: {response.status_code}")
+                logger.debug(f"📊 Raw response headers: {response.headers}")
+                logger.debug(f"📊 Raw response text: {response.text}")
 
                 # Parse JSON response
                 try:
                     json_response = response.json()
-                    logger.debug(f"Parsed JSON response: {json_response}")
+                    logger.info(f"✅ Successfully parsed JSON response")
+                    logger.debug(f"🔍 Parsed JSON response: {json_response}")
                 except Exception as json_error:
-                    logger.error(f"Failed to parse JSON response: {json_error}")
-                    logger.error(f"Response text: {response.text}")
+                    logger.error(f"❌ Failed to parse JSON response: {json_error}")
+                    logger.error(f"🔍 Response content type: {response.headers.get('content-type', 'unknown')}")
+                    logger.error(f"🔍 Response text (first 1000 chars): {response.text[:1000]}")
                     raise RequestException(f"Invalid JSON response from TikTok API: {json_error}")
 
                 if json_response is None:
-                    logger.error("JSON response is None")
+                    logger.error("❌ JSON response is None")
                     raise RequestException("TikTok API returned null response")
 
-                # Check for TikTok API errors
-                if "code" in json_response and json_response["code"] != 0:
-                    error_code = json_response.get("code")
-                    error_message = json_response.get("message", "Unknown error")
-                    logger.error(f"TikTok API error {error_code}: {error_message}")
-                    raise RequestException(f"TikTok API error {error_code}: {error_message}")
+                # Check for TikTok API error response
+                api_code = json_response.get("code")
+                api_message = json_response.get("message", "No message provided")
 
-                # Handle the case where data might be null
-                response_data = json_response.get("data")
-                if response_data is None:
-                    logger.warning("TikTok API returned null data field")
-                    response_data = {}
+                if api_code is not None and api_code != 0:
+                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}")
+                    logger.error(f"🔍 Full API response: {json_response}")
+                    raise RequestException(f"TikTok API error (code {api_code}): {api_message}")
+
+                logger.info(f"✅ TikTok API response successful (code: {api_code})")
+
+                response_data = json_response.get("data", {})
+                if not response_data:
+                    logger.warning(f"⚠️ No 'data' field in response: {json_response}")
 
                 next_page_token = response_data.get("next_page_token", None)
-                campaigns.extend(response_data.get("campaigns", []))
+                page_campaigns = response_data.get("campaigns", [])
+
+                logger.info(f"📊 Page {page_count} results: {len(page_campaigns)} campaigns, next_page_token: {next_page_token}")
+
+                campaigns.extend(page_campaigns)
+
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":
+                    logger.info(f"🏁 Pagination complete - no more pages (next_page_token: {next_page_token})")
                     break
 
-            # Log only once after all pages are processed
-            logger.info("Successfully fetched campaigns.")
-            logger.debug(f"Total campaigns found: {len(campaigns)}")
+            # Log final results
+            logger.info(f"🎉 Successfully fetched campaigns across {page_count} pages")
+            logger.info(f"📊 Total campaigns found: {len(campaigns)}")
+
+            if campaigns:
+                # Log sample campaign IDs for verification
+                campaign_ids = [c.get('id', 'NO_ID') for c in campaigns[:5]]
+                logger.info(f"🔍 Sample campaign IDs: {campaign_ids}")
+
             return campaigns
 
+        except RequestException:
+            # Re-raise RequestException as-is (already logged above)
+            raise
         except Exception as e:
+            logger.error(f"❌ Unexpected error in get_campaigns: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             raise RequestException(f"Failed to get campaigns: {str(e)}")
 
     def get_authorized_category_assets(self) -> Dict[str, Any]:

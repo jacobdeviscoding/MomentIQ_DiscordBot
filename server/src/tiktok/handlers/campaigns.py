@@ -25,9 +25,12 @@ class CampaignHandler(ResponseMixin):
         Returns:
             Response with campaigns data or error
         """
+        logger.info(f"🎯 CampaignHandler.get_campaigns called with request data: {request.data}")
+
         try:
             serializer = CampaignSearchSerializer(data=request.data)
             if not serializer.is_valid():
+                logger.error(f"❌ Serializer validation failed: {serializer.errors}")
                 return Response(
                     success=False,
                     status_code=status.HTTP_400_BAD_REQUEST,
@@ -41,59 +44,87 @@ class CampaignHandler(ResponseMixin):
             page_size = serializer.validated_data.get("page_size", 50)
             status_filter = serializer.validated_data.get("status")
 
+            logger.info(f"📋 Extracted parameters: campaign_type={campaign_type}, query_type_filter={query_type_filter}, status_filter={status_filter}, page_size={page_size}, page_token={page_token}")
+
             # Convert status string to CampaignStatus enum if provided
             campaign_status = None
             if status_filter:
                 try:
                     campaign_status = CampaignStatus(status_filter)
-                except ValueError:
+                    logger.info(f"✅ Status filter converted to enum: {campaign_status}")
+                except ValueError as status_error:
+                    logger.error(f"❌ Invalid status value '{status_filter}': {status_error}")
                     return Response(
                         success=False,
                         status_code=status.HTTP_400_BAD_REQUEST,
                         message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
                     )
 
+            logger.info(f"🚀 Calling PartnerAPI.get_campaigns with parameters...")
+
             # Call the TikTok API (category_asset_cipher will be handled automatically from DB)
-            result = self.partner_api.get_campaigns(
-                campaign_type=campaign_type,
-                query_type_filter=query_type_filter,
-                status=campaign_status
-            )
-            
+            try:
+                result = self.partner_api.get_campaigns(
+                    campaign_type=campaign_type,
+                    query_type_filter=query_type_filter,
+                    status=campaign_status
+                )
+                logger.info(f"✅ PartnerAPI.get_campaigns returned successfully")
+                logger.info(f"📊 Result type: {type(result)}, Length: {len(result) if result else 'None'}")
+
+            except Exception as api_error:
+                logger.error(f"❌ PartnerAPI.get_campaigns failed: {type(api_error).__name__}: {str(api_error)}")
+                # Log additional context for debugging
+                logger.error(f"🔍 API call context - campaign_type: {campaign_type}, query_type_filter: {query_type_filter}, status: {campaign_status}")
+                import traceback
+                logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+                raise  # Re-raise to be caught by outer exception handler
+
             # Extract campaign IDs for logging and response
             campaign_ids = []
             campaign_count = 0
-            
+
             if result and isinstance(result, list):
-                for campaign in result:
-                    if isinstance(campaign, dict) and 'id' in campaign:
-                        campaign_ids.append(campaign['id'])
-                        campaign_count += 1
-            
-            logger.info("Successfully retrieved campaigns for partner")
-            logger.info(f"Found {campaign_count} campaigns with IDs: {campaign_ids}")
-            
+                logger.info(f"📊 Processing {len(result)} campaigns from API response")
+                for i, campaign in enumerate(result):
+                    if isinstance(campaign, dict):
+                        campaign_id = campaign.get('id')
+                        if campaign_id:
+                            campaign_ids.append(campaign_id)
+                            campaign_count += 1
+                        else:
+                            logger.warning(f"⚠️ Campaign at index {i} missing 'id' field: {campaign}")
+                    else:
+                        logger.warning(f"⚠️ Campaign at index {i} is not a dict: {type(campaign)} - {campaign}")
+            else:
+                logger.warning(f"⚠️ Unexpected result format: {type(result)} - {result}")
+
+            logger.info(f"🎉 Successfully retrieved campaigns for partner")
+            logger.info(f"📊 Found {campaign_count} campaigns with IDs: {campaign_ids}")
+
             # Prepare response data with extracted IDs
             response_data = {
                 "campaigns": result,
                 "campaign_ids": campaign_ids,
                 "total_found": campaign_count
             }
-            
+
             return self.success_response(
                 data=response_data,
                 message=f"Campaigns retrieved successfully. Found {campaign_count} campaigns with IDs: {', '.join(campaign_ids) if campaign_ids else 'None'}"
             )
-            
+
         except ValidationError as e:
-            logger.error(f"Validation error in get_campaigns: {str(e)}")
+            logger.error(f"❌ Validation error in get_campaigns: {str(e)}")
             return Response(
                 success=False,
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors={"validation_error": str(e)},
             )
         except Exception as e:
-            logger.error(f"Error in get_campaigns: {str(e)}")
+            logger.error(f"❌ Unexpected error in get_campaigns handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

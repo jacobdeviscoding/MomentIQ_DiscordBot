@@ -160,7 +160,17 @@ class TikTokAuthMixin:
     def _make_request(self, method, url, headers, data=None, timeout=30):
         """Make HTTP request with retry logic for all exceptions."""
         try:
-            logger.info(f"Making {method} request to {url}")
+            # Log request details (without sensitive data)
+            safe_headers = {k: v for k, v in headers.items() if k.lower() not in ['x-tts-access-token', 'authorization']}
+            safe_headers_with_token_info = dict(safe_headers)
+            if 'x-tts-access-token' in headers:
+                token_length = len(headers['x-tts-access-token']) if headers['x-tts-access-token'] else 0
+                safe_headers_with_token_info['x-tts-access-token'] = f"[TOKEN_LENGTH:{token_length}]"
+
+            logger.info(f"🌐 Making {method.upper()} request to URL (length: {len(url)})")
+            logger.info(f"🔧 Request headers: {safe_headers_with_token_info}")
+            logger.info(f"📦 Request data length: {len(data) if data else 0}")
+            logger.info(f"⏱️ Request timeout: {timeout}s")
 
             if method.lower() == "get":
                 response = requests.get(url=url, headers=headers, timeout=timeout)
@@ -175,10 +185,35 @@ class TikTokAuthMixin:
             else:
                 raise ValueError(f"Unsupported HTTP method: {method}")
 
+            logger.info(f"✅ Request completed - Status: {response.status_code}, Response size: {len(response.content)} bytes")
             return response
+
+        except requests.exceptions.Timeout as e:
+            logger.error(f"⏱️ Request timeout after {timeout}s: {str(e)}")
+            logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            time.sleep(1)
+            raise
+        except requests.exceptions.ConnectionError as e:
+            logger.error(f"🔌 Connection error: {str(e)}")
+            logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            time.sleep(1)
+            raise
+        except requests.exceptions.HTTPError as e:
+            logger.error(f"📡 HTTP error: {str(e)}")
+            logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            time.sleep(1)
+            raise
+        except requests.exceptions.RequestException as e:
+            logger.error(f"🌐 Request exception: {str(e)}")
+            logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            time.sleep(1)
+            raise
         except Exception as e:
             error_type = type(e).__name__
             error_msg = str(e)
-            logger.error(f"Request failed with {error_type}: {error_msg}")
+            logger.error(f"❌ Unexpected error in _make_request: {error_type}: {error_msg}")
+            logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             time.sleep(1)
             raise
