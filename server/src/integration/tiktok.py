@@ -799,7 +799,10 @@ class PartnerAPI(TikTokAuthMixin):
                 if status:
                     additional_params["status"] = status.value
                 if category_asset_cipher:
-                    additional_params["category_asset_cipher"] = category_asset_cipher
+                    # Try different parameter names for affiliate partner cipher
+                    # TikTok error suggests we need "affiliate partner cipher" not "category asset cipher"
+                    additional_params["affiliate_partner_cipher"] = category_asset_cipher
+                    logger.info(f"Using category asset cipher as affiliate_partner_cipher: {category_asset_cipher}")
 
                 # Partner APIs don't use shop ciphers, so use shop=False
                 signed_url = self.get_signed_url(
@@ -840,7 +843,19 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.error("JSON response is None")
                     raise RequestException("TikTok API returned null response")
 
-                response_data = json_response.get("data", {})
+                # Check for TikTok API errors
+                if "code" in json_response and json_response["code"] != 0:
+                    error_code = json_response.get("code")
+                    error_message = json_response.get("message", "Unknown error")
+                    logger.error(f"TikTok API error {error_code}: {error_message}")
+                    raise RequestException(f"TikTok API error {error_code}: {error_message}")
+
+                # Handle the case where data might be null
+                response_data = json_response.get("data")
+                if response_data is None:
+                    logger.warning("TikTok API returned null data field")
+                    response_data = {}
+
                 next_page_token = response_data.get("next_page_token", None)
                 campaigns.extend(response_data.get("campaigns", []))
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
