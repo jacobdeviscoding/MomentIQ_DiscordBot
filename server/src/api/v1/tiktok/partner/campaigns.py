@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from tiktok.handlers.campaigns import CampaignHandler
+from tiktok.services.affiliate_links import AffiliateLinkService
 from core.constants import TIKTOK_CAMPAIGNS
 from tiktok.serializers.campaigns import (
     CampaignSearchSerializer,
@@ -341,3 +342,276 @@ class MatchSampleProductsView(APIView):
         creating SampleProductMatch records with creator and product details.
         """
         return CampaignHandler().match_sample_products(request)
+
+
+class GenerateAffiliateLinkView(APIView):
+    """
+    Generate TikTok affiliate partner campaign product promotion link.
+
+    This endpoint allows you to generate affiliate links for specific products
+    with custom commission rates for testing and manual link generation.
+    """
+
+    @swagger_auto_schema(
+        operation_summary="🔗 Generate Affiliate Link",
+        operation_description="""
+        Generate a TikTok affiliate partner campaign product promotion link.
+
+        **Use Cases:**
+        - Test affiliate link generation with specific commission rates
+        - Generate links manually for creators
+        - Test API integration with TikTok Partner API
+
+        **Commission Rate Format:**
+        - Use integers (e.g., 1000 = 10.00%, 2200 = 22.00%)
+        - Higher rates provide better creator earnings
+
+        **Requirements:**
+        - Valid campaign_id and product_id from TikTok
+        - Partner authentication must be configured
+        - Creator matchmaking cipher must be available
+        """,
+        request_body=openapi.Schema(
+            type=openapi.TYPE_OBJECT,
+            required=['campaign_id', 'product_id', 'creator_commission_rate'],
+            properties={
+                'campaign_id': openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description='TikTok campaign ID (e.g., "7373988288167036678")',
+                    example="7373988288167036678"
+                ),
+                'product_id': openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description='TikTok product ID (e.g., "1730064726487763199")',
+                    example="1730064726487763199"
+                ),
+                'creator_commission_rate': openapi.Schema(
+                    type=openapi.TYPE_INTEGER,
+                    description='Commission rate as integer (1000 = 10.00%, 2200 = 22.00%)',
+                    example=2200,
+                    minimum=100,
+                    maximum=5000
+                ),
+                'creator': openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description='Creator username (optional, for tracking)',
+                    example="john_creator"
+                ),
+                'discord_id': openapi.Schema(
+                    type=openapi.TYPE_STRING,
+                    description='Creator Discord ID (optional, for tracking)',
+                    example="123456789012345678"
+                ),
+                'save_to_database': openapi.Schema(
+                    type=openapi.TYPE_BOOLEAN,
+                    description='Whether to save the generated link to database',
+                    example=True,
+                    default=False
+                )
+            }
+        ),
+        responses={
+            200: openapi.Response(
+                description="Affiliate link generated successfully",
+                schema=openapi.Schema(
+                    type=openapi.TYPE_OBJECT,
+                    properties={
+                        'success': openapi.Schema(type=openapi.TYPE_BOOLEAN, example=True),
+                        'message': openapi.Schema(type=openapi.TYPE_STRING, example="Affiliate link generated successfully"),
+                        'data': openapi.Schema(
+                            type=openapi.TYPE_OBJECT,
+                            properties={
+                                'affiliate_link': openapi.Schema(
+                                    type=openapi.TYPE_STRING,
+                                    description='Generated affiliate promotion link',
+                                    example="https://tiktok.com/affiliate/link/..."
+                                ),
+                                'link_id': openapi.Schema(
+                                    type=openapi.TYPE_STRING,
+                                    description='TikTok link ID',
+                                    example="link_123456789"
+                                ),
+                                'campaign_id': openapi.Schema(type=openapi.TYPE_STRING, example="7373988288167036678"),
+                                'product_id': openapi.Schema(type=openapi.TYPE_STRING, example="1730064726487763199"),
+                                'creator_commission_rate': openapi.Schema(type=openapi.TYPE_INTEGER, example=2200),
+                                'commission_percentage': openapi.Schema(
+                                    type=openapi.TYPE_STRING,
+                                    description='Formatted commission percentage',
+                                    example="22.00%"
+                                ),
+                                'database_record_id': openapi.Schema(
+                                    type=openapi.TYPE_INTEGER,
+                                    description='Database record ID (if saved)',
+                                    example=123
+                                )
+                            }
+                        ),
+                        'api_response_time': openapi.Schema(type=openapi.TYPE_STRING, example="1.23s"),
+                        'generated_at': openapi.Schema(type=openapi.TYPE_STRING, example="2024-01-15T10:30:00Z")
+                    }
+                )
+            ),
+            400: openapi.Response(
+                description="Invalid request parameters",
+                schema=openapi.Schema(
+                    type=openapi.TYPE_OBJECT,
+                    properties={
+                        'error': openapi.Schema(type=openapi.TYPE_STRING, example="Missing required field: campaign_id")
+                    }
+                )
+            ),
+            500: openapi.Response(
+                description="TikTok API error or internal server error",
+                schema=openapi.Schema(
+                    type=openapi.TYPE_OBJECT,
+                    properties={
+                        'error': openapi.Schema(type=openapi.TYPE_STRING, example="TikTok API error: Invalid campaign_id")
+                    }
+                )
+            )
+        },
+        tags=['🔗 Affiliate Links']
+    )
+    def post(self, request):
+        """Generate affiliate link for campaign product"""
+        start_time = timezone.now()
+
+        try:
+            # Validate required fields
+            campaign_id = request.data.get('campaign_id')
+            product_id = request.data.get('product_id')
+            creator_commission_rate = request.data.get('creator_commission_rate')
+
+            if not campaign_id:
+                return Response(
+                    {"error": "Missing required field: campaign_id"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if not product_id:
+                return Response(
+                    {"error": "Missing required field: product_id"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            if not creator_commission_rate:
+                return Response(
+                    {"error": "Missing required field: creator_commission_rate"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Validate commission rate
+            try:
+                commission_rate = int(creator_commission_rate)
+                if commission_rate < 100 or commission_rate > 5000:
+                    return Response(
+                        {"error": "creator_commission_rate must be between 100 (1.00%) and 5000 (50.00%)"},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+            except (ValueError, TypeError):
+                return Response(
+                    {"error": "creator_commission_rate must be a valid integer"},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Optional fields
+            creator = request.data.get('creator', 'test_creator')
+            discord_id = request.data.get('discord_id', '000000000000000000')
+            save_to_database = request.data.get('save_to_database', False)
+
+            logger.info(f"🔗 Generating affiliate link for campaign {campaign_id}, product {product_id}")
+            logger.info(f"💰 Commission rate: {commission_rate} ({commission_rate/100:.2f}%)")
+
+            # Generate the affiliate link using TikTok API
+            from integration.tiktok import PartnerAPI
+            partner_api = PartnerAPI()
+
+            api_start_time = timezone.now()
+            link_result = partner_api.generate_affiliate_link(
+                campaign_id=campaign_id,
+                product_id=product_id,
+                creator_commission_rate=commission_rate
+            )
+            api_end_time = timezone.now()
+            api_duration = api_end_time - api_start_time
+
+            logger.info(f"✅ TikTok API responded in {api_duration.total_seconds():.2f}s")
+            logger.info(f"🔗 Generated link: {link_result['affiliate_link'][:50]}...")
+
+            # Prepare response data
+            response_data = {
+                'affiliate_link': link_result['affiliate_link'],
+                'link_id': link_result.get('link_id', ''),
+                'campaign_id': campaign_id,
+                'product_id': product_id,
+                'creator_commission_rate': commission_rate,
+                'commission_percentage': f"{commission_rate/100:.2f}%",
+                'creator': creator,
+                'discord_id': discord_id
+            }
+
+            # Save to database if requested
+            database_record_id = None
+            if save_to_database:
+                try:
+                    # Try to find an existing sample product match
+                    from tiktok.models import SampleProductMatch, AffiliateLink
+
+                    sample_match = SampleProductMatch.objects.filter(
+                        product_id=product_id,
+                        creator=creator
+                    ).first()
+
+                    if sample_match:
+                        # Create affiliate link record linked to the match
+                        affiliate_service = AffiliateLinkService()
+                        affiliate_link = affiliate_service._create_affiliate_link_record(
+                            sample_match, link_result, commission_rate
+                        )
+                        database_record_id = affiliate_link.id
+                        logger.info(f"💾 Saved to database with ID: {database_record_id}")
+                    else:
+                        # Create standalone affiliate link record
+                        affiliate_link = AffiliateLink.objects.create(
+                            product_id=product_id,
+                            campaign_id=campaign_id,
+                            creator=creator,
+                            discord_id=discord_id,
+                            used_commission_rate=commission_rate,
+                            affiliate_link=link_result['affiliate_link'],
+                            link_id=link_result.get('link_id', ''),
+                            product_name=f"Test Product {product_id}",
+                            shop_name="Test Shop",
+                            raw_api_response=link_result.get('raw_response', {})
+                        )
+                        database_record_id = affiliate_link.id
+                        logger.info(f"💾 Saved standalone record with ID: {database_record_id}")
+
+                except Exception as db_error:
+                    logger.warning(f"⚠️ Failed to save to database: {str(db_error)}")
+                    # Don't fail the entire request if database save fails
+
+            if database_record_id:
+                response_data['database_record_id'] = database_record_id
+
+            end_time = timezone.now()
+            total_duration = end_time - start_time
+
+            return Response({
+                "success": True,
+                "message": "Affiliate link generated successfully",
+                "data": response_data,
+                "api_response_time": f"{api_duration.total_seconds():.2f}s",
+                "total_response_time": f"{total_duration.total_seconds():.2f}s",
+                "generated_at": end_time.isoformat()
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            logger.error(f"❌ Affiliate link generation failed: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                {"error": f"Affiliate link generation failed: {str(e)}"},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )

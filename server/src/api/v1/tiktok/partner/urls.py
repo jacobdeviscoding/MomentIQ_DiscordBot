@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignProductsView, MatchSampleProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
 
@@ -23,6 +23,11 @@ urlpatterns = [
         "campaigns/products/match-samples/",
         MatchSampleProductsView.as_view(),
         name="partner_match_sample_products",
+    ),
+    path(
+        "campaigns/products/generate-affiliate-link/",
+        GenerateAffiliateLinkView.as_view(),
+        name="partner_generate_affiliate_link",
     ),
     path(
         "category-assets/sync/",

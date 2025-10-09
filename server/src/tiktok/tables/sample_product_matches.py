@@ -121,7 +121,7 @@ class SampleProductMatch(CreatedAndUpdatedAtMixin):
     def commission_rate_difference(self):
         """Calculate difference between sample and campaign commission rates"""
         if self.sample_commission_rate and self.campaign_total_commission_rate:
-            diff = self.sample_commission_rate - self.campaign_total_commission_rate
+            diff = self.campaign_total_commission_rate - self.sample_commission_rate
             return f"{diff / 100:.2f}%"
         return None
     
