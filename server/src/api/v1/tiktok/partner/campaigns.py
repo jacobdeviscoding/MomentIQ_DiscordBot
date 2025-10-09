@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework import status
+from rest_framework.parsers import JSONParser, FormParser, MultiPartParser
 from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
 from drf_spectacular.openapi import AutoSchema
@@ -362,6 +363,7 @@ class GenerateAffiliateLinkView(APIView):
     with custom commission rates for testing and manual link generation.
     """
     permission_classes = [AllowAny]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
 
     @extend_schema(
         tags=["🔗 Affiliate Links"],
@@ -395,14 +397,30 @@ class GenerateAffiliateLinkView(APIView):
         start_time = timezone.now()
 
         try:
+            # Debug: Log the incoming request data
+            logger.info(f"🔍 Request data: {request.data}")
+            logger.info(f"🔍 Request content type: {request.content_type}")
+
+            # Try to get data from both request.data and request.POST
+            data = request.data if request.data else request.POST
+
             # Validate required fields
-            campaign_id = request.data.get('campaign_id')
-            product_id = request.data.get('product_id')
-            creator_commission_rate = request.data.get('creator_commission_rate')
+            campaign_id = data.get('campaign_id')
+            product_id = data.get('product_id')
+            creator_commission_rate = data.get('creator_commission_rate')
+
+            logger.info(f"🔍 Extracted values - campaign_id: {campaign_id}, product_id: {product_id}, commission_rate: {creator_commission_rate}")
 
             if not campaign_id:
                 return Response(
-                    {"error": "Missing required field: campaign_id"},
+                    {
+                        "error": "Missing required field: campaign_id",
+                        "debug_info": {
+                            "received_data": dict(data) if data else None,
+                            "content_type": request.content_type,
+                            "method": request.method
+                        }
+                    },
                     status=status.HTTP_400_BAD_REQUEST
                 )
 

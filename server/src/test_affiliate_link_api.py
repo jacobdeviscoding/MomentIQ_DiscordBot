@@ -8,7 +8,7 @@ import json
 from datetime import datetime
 
 # API Configuration
-BASE_URL = "http://localhost:8000"  # Adjust if your server runs on different port
+BASE_URL = "https://api.bemomentiq.com"  # Updated to match your production URL
 API_ENDPOINT = f"{BASE_URL}/v1/tiktok/partner/campaigns/products/generate-affiliate-link/"
 
 def test_generate_affiliate_link():
