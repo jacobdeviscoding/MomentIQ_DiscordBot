@@ -81,7 +81,11 @@ class SampleProductMatchingService:
                                 logger.info(f"🔄 Updated existing match: {sample_app.creator} - {campaign_product.name[:50]}")
                             
                             matches_found += 1
-                            
+
+                            # Check if we should generate an affiliate link
+                            if match_result.get('match'):
+                                self._check_and_generate_affiliate_link(match_result['match'])
+
                         except Exception as match_error:
                             error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
                             logger.error(f"❌ {error_msg}")
@@ -259,3 +263,65 @@ class SampleProductMatchingService:
         
         logger.info(f"🧹 Cleaned up {count} matches older than {days_old} days")
         return count
+
+    def _check_and_generate_affiliate_link(self, match: 'SampleProductMatch') -> None:
+        """
+        Check if campaign commission is higher than sample commission and generate affiliate link.
+
+        Args:
+            match: The SampleProductMatch to check
+        """
+        try:
+            # Check if both commission rates are available
+            if not match.sample_commission_rate or not match.campaign_total_commission_rate:
+                logger.debug(f"🔍 Skipping affiliate link check for {match.creator} - missing commission rates")
+                return
+
+            # Check if campaign commission is higher than sample commission
+            if match.campaign_total_commission_rate <= match.sample_commission_rate:
+                logger.debug(f"🔍 Campaign commission ({match.campaign_total_commission_rate/100:.2f}%) not higher than sample commission ({match.sample_commission_rate/100:.2f}%) for {match.creator}")
+                return
+
+            # Check if affiliate link already exists
+            from tiktok.models import AffiliateLink
+            existing_link = AffiliateLink.objects.filter(
+                product_id=match.product_id,
+                creator=match.creator,
+                campaign_id=match.campaign_id
+            ).first()
+
+            if existing_link:
+                logger.debug(f"🔗 Affiliate link already exists for {match.creator} - {match.product_id}")
+                return
+
+            logger.info(f"🎯 Campaign commission ({match.campaign_total_commission_rate/100:.2f}%) is higher than sample commission ({match.sample_commission_rate/100:.2f}%) for {match.creator}")
+            logger.info(f"🔗 Generating affiliate link with higher commission rate...")
+
+            # Generate affiliate link using the higher campaign commission rate
+            from integration.tiktok import PartnerAPI
+            from tiktok.services.affiliate_links import AffiliateLinkService
+
+            partner_api = PartnerAPI()
+            affiliate_service = AffiliateLinkService()
+
+            # Generate the affiliate link
+            link_result = partner_api.generate_affiliate_link(
+                campaign_id=match.campaign_id,
+                product_id=match.product_id,
+                creator_commission_rate=match.campaign_total_commission_rate
+            )
+
+            # Create AffiliateLink record
+            affiliate_link = affiliate_service._create_affiliate_link_record(
+                match,
+                link_result,
+                match.campaign_total_commission_rate
+            )
+
+            improvement = match.campaign_total_commission_rate - match.sample_commission_rate
+            logger.info(f"✅ Generated affiliate link for {match.creator}: +{improvement/100:.2f}% better commission")
+            logger.info(f"🔗 Link: {affiliate_link.affiliate_link[:50]}...")
+
+        except Exception as link_error:
+            logger.error(f"❌ Failed to generate affiliate link for {match.creator} - {match.product_id}: {str(link_error)}")
+            # Don't raise the error - we don't want to fail the entire matching process

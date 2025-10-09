@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch, AffiliateLink
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -741,3 +741,214 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
 
 
 admin.site.register(SampleProductMatch, SampleProductMatchAdmin)
+
+
+class AffiliateLinkAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "creator",
+        "discord_id",
+        "product_name_truncated",
+        "shop_name",
+        "link_status",
+        "used_commission_percentage_display",
+        "commission_improvement_display",
+        "usage_count",
+        "generated_at",
+        "last_used_at",
+    )
+    list_filter = (
+        "link_status",
+        "shop_name",
+        "category_name",
+        "generated_at",
+        "last_used_at",
+        "usage_count",
+    )
+    search_fields = (
+        "creator",
+        "discord_id",
+        "product_id",
+        "product_name",
+        "shop_name",
+        "campaign_id",
+        "affiliate_link",
+    )
+    readonly_fields = (
+        "generated_at",
+        "created_at",
+        "updated_at",
+        "product_name_truncated",
+        "used_commission_percentage_display",
+        "sample_commission_percentage_display",
+        "campaign_commission_percentage_display",
+        "commission_improvement_display",
+        "lowest_price_formatted",
+        "highest_price_formatted",
+        "days_since_generated_display",
+        "days_since_last_used_display",
+        "affiliate_link_preview",
+    )
+    list_per_page = 50
+    date_hierarchy = "generated_at"
+    ordering = ("-generated_at", "-created_at")
+
+    # Organize fields in fieldsets
+    fieldsets = (
+        ("Creator Information", {
+            "fields": (
+                "creator",
+                "discord_id",
+            )
+        }),
+        ("Product Information", {
+            "fields": (
+                "product_id",
+                "campaign_id",
+                "product_name",
+                "shop_name",
+                "category_name",
+            )
+        }),
+        ("Commission Rates", {
+            "fields": (
+                "sample_commission_rate",
+                "campaign_commission_rate",
+                "used_commission_rate",
+                "sample_commission_percentage_display",
+                "campaign_commission_percentage_display",
+                "used_commission_percentage_display",
+                "commission_improvement_display",
+            )
+        }),
+        ("Affiliate Link", {
+            "fields": (
+                "affiliate_link_preview",
+                "affiliate_link",
+                "link_id",
+                "link_status",
+            )
+        }),
+        ("Pricing Information", {
+            "fields": (
+                "lowest_price_formatted",
+                "highest_price_formatted",
+                "lowest_price_amount",
+                "lowest_price_currency",
+                "highest_price_amount",
+                "highest_price_currency",
+            )
+        }),
+        ("Usage Statistics", {
+            "fields": (
+                "usage_count",
+                "last_used_at",
+                "days_since_last_used_display",
+            )
+        }),
+        ("Metadata", {
+            "fields": (
+                "generated_at",
+                "days_since_generated_display",
+                "sample_product_match",
+                "created_at",
+                "updated_at",
+            )
+        }),
+        ("Raw API Response", {
+            "fields": ("raw_api_response",),
+            "classes": ("collapse",),
+        }),
+    )
+
+    def product_name_truncated(self, obj):
+        """Display truncated product name."""
+        if len(obj.product_name) > 50:
+            return f"{obj.product_name[:50]}..."
+        return obj.product_name
+    product_name_truncated.short_description = "Product Name"
+    product_name_truncated.admin_order_field = "product_name"
+
+    def used_commission_percentage_display(self, obj):
+        """Display used commission rate as percentage."""
+        return obj.used_commission_percentage
+    used_commission_percentage_display.short_description = "Used Commission %"
+
+    def sample_commission_percentage_display(self, obj):
+        """Display sample commission rate as percentage."""
+        return obj.sample_commission_percentage
+    sample_commission_percentage_display.short_description = "Sample Commission %"
+
+    def campaign_commission_percentage_display(self, obj):
+        """Display campaign commission rate as percentage."""
+        return obj.campaign_commission_percentage
+    campaign_commission_percentage_display.short_description = "Campaign Commission %"
+
+    def commission_improvement_display(self, obj):
+        """Display commission improvement."""
+        improvement = obj.commission_improvement
+        if improvement:
+            return f"🔺 {improvement}"
+        return None
+    commission_improvement_display.short_description = "Improvement"
+
+    def days_since_generated_display(self, obj):
+        """Display days since link was generated."""
+        days = obj.days_since_generated
+        if days is not None:
+            if days == 0:
+                return "Today"
+            elif days == 1:
+                return "1 day ago"
+            else:
+                return f"{days} days ago"
+        return None
+    days_since_generated_display.short_description = "Generated"
+
+    def days_since_last_used_display(self, obj):
+        """Display days since link was last used."""
+        if not obj.last_used_at:
+            return "Never used"
+        days = obj.days_since_last_used
+        if days is not None:
+            if days == 0:
+                return "Today"
+            elif days == 1:
+                return "1 day ago"
+            else:
+                return f"{days} days ago"
+        return None
+    days_since_last_used_display.short_description = "Last Used"
+
+    def affiliate_link_preview(self, obj):
+        """Display preview of affiliate link."""
+        if len(obj.affiliate_link) > 100:
+            return f"{obj.affiliate_link[:100]}..."
+        return obj.affiliate_link
+    affiliate_link_preview.short_description = "Link Preview"
+
+    # Add custom actions
+    actions = ['mark_as_used', 'deactivate_links', 'reactivate_links']
+
+    def mark_as_used(self, request, queryset):
+        """Mark selected links as used."""
+        for link in queryset:
+            link.mark_as_used()
+        count = queryset.count()
+        self.message_user(request, f'{count} links marked as used.')
+    mark_as_used.short_description = "Mark selected as used"
+
+    def deactivate_links(self, request, queryset):
+        """Deactivate selected links."""
+        updated = queryset.update(link_status='INACTIVE')
+        self.message_user(request, f'{updated} links deactivated.')
+    deactivate_links.short_description = "Deactivate selected links"
+
+    def reactivate_links(self, request, queryset):
+        """Reactivate selected links."""
+        updated = queryset.update(link_status='ACTIVE')
+        self.message_user(request, f'{updated} links reactivated.')
+    reactivate_links.short_description = "Reactivate selected links"
+
+
+admin.site.register(AffiliateLink, AffiliateLinkAdmin)

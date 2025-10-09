@@ -1163,6 +1163,119 @@ class PartnerAPI(TikTokAuthMixin):
             logger.error(f"❌ Unexpected error in get_campaign_products: {type(e).__name__}: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            raise
+
+    def generate_affiliate_link(
+        self,
+        campaign_id: str,
+        product_id: str,
+        creator_commission_rate: int
+    ) -> Dict[str, Any]:
+        """
+        Generate affiliate partner campaign product promotion link.
+
+        Args:
+            campaign_id: TikTok campaign ID
+            product_id: TikTok product ID
+            creator_commission_rate: Commission rate to use (e.g., 1000 = 10.00%)
+
+        Returns:
+            Dict containing the generated link and metadata
+        """
+        logger.info(f"🔗 Generating affiliate link for campaign {campaign_id}, product {product_id}")
+        logger.info(f"💰 Using creator commission rate: {creator_commission_rate / 100:.2f}%")
+
+        try:
+            # Get partner authentication
+            partner_auth = self._get_partner_auth()
+            if not partner_auth:
+                raise ValueError("Partner authentication not found")
+
+            # Get Creator matchmaking cipher
+            cipher_info = self._get_creator_matchmaking_cipher()
+            if not cipher_info:
+                raise ValueError("Creator matchmaking cipher not found")
+
+            # Prepare the API endpoint
+            endpoint = f"/affiliate_partner/202405/campaigns/{campaign_id}/products/{product_id}/promotion_link/generate"
+
+            # Prepare request payload
+            payload = {
+                "creator_commission_rate": creator_commission_rate
+            }
+
+            # Prepare query parameters
+            query_params = {
+                "category_asset_cipher": cipher_info["cipher"]
+            }
+
+            logger.info(f"🔧 Request payload: {payload}")
+            logger.info(f"🔑 Using Creator matchmaking cipher: {cipher_info['cipher'][:20]}...")
+
+            # Generate signed URL
+            signed_url = self._generate_signed_url(
+                endpoint=endpoint,
+                query_params=query_params,
+                method="POST"
+            )
+
+            logger.info(f"📍 Using affiliate link generation URL: {signed_url}")
+
+            # Prepare headers
+            headers = {
+                "x-tts-access-token": partner_auth.access_token,
+                "Content-Type": "application/json"
+            }
+
+            # Make the API request
+            response = requests.post(
+                signed_url,
+                headers=headers,
+                json=payload,
+                timeout=30
+            )
+
+            logger.info(f"📡 API Response Status: {response.status_code}")
+
+            if response.status_code != 200:
+                logger.error(f"❌ API request failed with status {response.status_code}")
+                logger.error(f"📄 Response: {response.text}")
+                raise Exception(f"TikTok API error: {response.status_code} - {response.text}")
+
+            # Parse response
+            response_data = response.json()
+            logger.info(f"📄 API Response: {response_data}")
+
+            # Check if response indicates success
+            if response_data.get("code") != 0:
+                error_msg = response_data.get("message", "Unknown error")
+                logger.error(f"❌ TikTok API returned error: {error_msg}")
+                raise Exception(f"TikTok API error: {error_msg}")
+
+            # Extract link data
+            data = response_data.get("data", {})
+            affiliate_link = data.get("promotion_link", "")
+            link_id = data.get("link_id", "")
+
+            if not affiliate_link:
+                logger.error("❌ No affiliate link returned in response")
+                raise Exception("No affiliate link generated")
+
+            logger.info(f"✅ Successfully generated affiliate link: {affiliate_link[:50]}...")
+
+            return {
+                "affiliate_link": affiliate_link,
+                "link_id": link_id,
+                "campaign_id": campaign_id,
+                "product_id": product_id,
+                "creator_commission_rate": creator_commission_rate,
+                "raw_response": response_data
+            }
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in generate_affiliate_link: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             raise RequestException(f"Failed to get campaign products: {str(e)}")
 
     def get_authorized_category_assets(self) -> Dict[str, Any]:
