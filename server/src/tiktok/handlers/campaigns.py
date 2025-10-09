@@ -243,3 +243,48 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
             )
+
+    def sync_all_campaign_products(self, request):
+        """
+        Fetch and save products for all campaigns in the database.
+
+        This method will:
+        1. Get all campaign IDs from the database
+        2. Call the TikTok API for each campaign to get its products
+        3. Save all products to the database
+        """
+        try:
+            from tiktok.services.campaign_products import CampaignProductService
+
+            campaign_product_service = CampaignProductService()
+
+            # Fetch and save products for all campaigns
+            result = campaign_product_service.fetch_and_save_all_campaign_products()
+
+            # Prepare response data
+            response_data = {
+                "sync_result": result,
+                "summary": {
+                    "total_campaigns_processed": result["total_campaigns"],
+                    "successful_campaigns": result["successful_campaigns"],
+                    "failed_campaigns": result["failed_campaigns"],
+                    "total_products_saved": result["total_products_saved"],
+                    "total_products_updated": result["total_products_updated"],
+                    "success_rate": f"{(result['successful_campaigns'] / result['total_campaigns'] * 100):.1f}%" if result['total_campaigns'] > 0 else "0%"
+                }
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Campaign products sync completed. Processed {result['total_campaigns']} campaigns, saved {result['total_products_saved']} new products, updated {result['total_products_updated']} existing products."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in sync_all_campaign_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )

@@ -93,3 +93,22 @@ class GetCampaignProductsView(APIView):
     )
     def get(self, request):
         return CampaignHandler().get_campaign_products(request)
+
+
+class SyncAllCampaignProductsView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_all_campaign_products",
+        summary="Sync All Campaign Products",
+        description="Fetch and save products for all campaigns in the database. This will call the TikTok API for each campaign and save all products to the database.",
+        responses={
+            200: OpenApiResponse(
+                description="Campaign products sync completed successfully"
+            ),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def post(self, request):
+        return CampaignHandler().sync_all_campaign_products(request)

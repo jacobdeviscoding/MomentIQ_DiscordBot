@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -406,3 +406,149 @@ class CampaignAdmin(admin.ModelAdmin):
 
 
 admin.site.register(Campaign, CampaignAdmin)
+
+
+class CampaignProductAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "product_id",
+        "campaign_id",
+        "name_truncated",
+        "shop_name",
+        "review_status",
+        "is_available",
+        "lowest_price_formatted",
+        "commission_rate_percentage",
+        "inventory",
+        "product_sales",
+        "last_synced_at",
+    )
+    list_filter = (
+        "review_status",
+        "is_available",
+        "shop_name",
+        "category_name",
+        "last_synced_at",
+        "created_at",
+    )
+    search_fields = (
+        "product_id",
+        "campaign_id",
+        "name",
+        "shop_name",
+        "category_name",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "last_synced_at",
+        "lowest_price_formatted",
+        "highest_price_formatted",
+        "commission_rate_percentage",
+        "name_truncated",
+        "sku_count_display",
+    )
+    list_per_page = 50
+    date_hierarchy = "last_synced_at"
+    ordering = ("-last_synced_at", "-created_at")
+
+    # Organize fields in fieldsets for better admin interface
+    fieldsets = (
+        ("Product Information", {
+            "fields": (
+                "product_id",
+                "campaign_id",
+                "name",
+                "shop_name",
+                "main_image_url",
+            )
+        }),
+        ("Category & Status", {
+            "fields": (
+                "category_id",
+                "category_name",
+                "review_status",
+                "is_available",
+            )
+        }),
+        ("Pricing Information", {
+            "fields": (
+                "lowest_price_formatted",
+                "highest_price_formatted",
+                "lowest_price_amount",
+                "lowest_price_currency",
+                "highest_price_amount",
+                "highest_price_currency",
+            )
+        }),
+        ("Inventory & Sales", {
+            "fields": (
+                "inventory",
+                "product_sales",
+                "sample_quota",
+            )
+        }),
+        ("Commission Rates", {
+            "fields": (
+                "commission_rate_percentage",
+                "total_commission_rate",
+                "creator_commission_rate",
+                "partner_commission_rate",
+                "open_collaboration_commission_rate",
+            )
+        }),
+        ("SKU Information", {
+            "fields": (
+                "sku_count_display",
+                "sku_information_list",
+            ),
+            "classes": ("collapse",),
+        }),
+        ("Product Description", {
+            "fields": ("product_description",),
+            "classes": ("collapse",),
+        }),
+        ("Raw Data", {
+            "fields": ("raw_data",),
+            "classes": ("collapse",),
+        }),
+        ("Timestamps", {
+            "fields": (
+                "last_synced_at",
+                "created_at",
+                "updated_at",
+            )
+        }),
+    )
+
+    def name_truncated(self, obj):
+        """Display truncated product name."""
+        if len(obj.name) > 50:
+            return f"{obj.name[:50]}..."
+        return obj.name
+    name_truncated.short_description = "Product Name"
+    name_truncated.admin_order_field = "name"
+
+    def sku_count_display(self, obj):
+        """Display number of SKUs."""
+        return obj.sku_count
+    sku_count_display.short_description = "SKU Count"
+
+    # Add custom actions
+    actions = ['mark_as_synced', 'sync_selected_products']
+
+    def mark_as_synced(self, request, queryset):
+        """Mark selected products as recently synced."""
+        from django.utils import timezone
+        updated = queryset.update(last_synced_at=timezone.now())
+        self.message_user(request, f'{updated} products marked as synced.')
+    mark_as_synced.short_description = "Mark selected as synced"
+
+    def sync_selected_products(self, request, queryset):
+        """Sync selected products (placeholder for future implementation)."""
+        count = queryset.count()
+        self.message_user(request, f'Sync triggered for {count} products. (Feature to be implemented)')
+    sync_selected_products.short_description = "Sync selected products"
+
+
+admin.site.register(CampaignProduct, CampaignProductAdmin)
