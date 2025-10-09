@@ -36,26 +36,6 @@ class GenerateAffiliateLinkSerializer(serializers.Serializer):
         help_text='Commission rate as integer (1000 = 10.00%, 2200 = 22.00%)'
     )
 
-    creator = serializers.CharField(
-        max_length=200,
-        required=False,
-        default='test_creator',
-        help_text='Creator username (optional, for tracking)'
-    )
-
-    discord_id = serializers.CharField(
-        max_length=100,
-        required=False,
-        default='000000000000000000',
-        help_text='Creator Discord ID (optional, for tracking)'
-    )
-
-    save_to_database = serializers.BooleanField(
-        required=False,
-        default=False,
-        help_text='Whether to save the generated link to database'
-    )
-
 
 class GetCampaignsView(APIView):
     permission_classes = [AllowAny]
@@ -145,6 +125,11 @@ class GetCampaignProductsView(APIView):
 
 class SyncAllCampaignProductsView(APIView):
     permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
 
     @extend_schema(
         tags=[TIKTOK_CAMPAIGNS],
@@ -263,6 +248,11 @@ class SyncAllCampaignProductsView(APIView):
 
 class MatchSampleProductsView(APIView):
     permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
 
     @extend_schema(
         tags=[TIKTOK_CAMPAIGNS],
@@ -411,17 +401,26 @@ class GenerateAffiliateLinkView(APIView):
 
         **Use Cases:**
         - Test affiliate link generation with specific commission rates
-        - Generate links manually for creators
+        - Generate links manually for testing
         - Test API integration with TikTok Partner API
 
         **Commission Rate Format:**
-        - Use integers (e.g., 1000 = 10.00%, 2200 = 22.00%)
+        - Use integers (e.g., 1000 = 10.00%, 2200 = 22.00%, 2500 = 25.00%)
         - Higher rates provide better creator earnings
 
         **Requirements:**
         - Valid campaign_id and product_id from TikTok
         - Partner authentication must be configured
         - Creator matchmaking cipher must be available
+
+        **Example Request:**
+        ```json
+        {
+          "campaign_id": "7373988288167036678",
+          "product_id": "1730064726487763199",
+          "creator_commission_rate": 2500
+        }
+        ```
         """,
         request=GenerateAffiliateLinkSerializer,
         responses={
@@ -438,7 +437,6 @@ class GenerateAffiliateLinkView(APIView):
             # Debug: Log the incoming request data
             logger.info(f"🔍 Request data: {request.data}")
             logger.info(f"🔍 Request content type: {request.content_type}")
-            logger.info(f"🔍 Request body: {request.body}")
 
             # Use serializer for validation
             serializer = GenerateAffiliateLinkSerializer(data=request.data)
@@ -447,13 +445,7 @@ class GenerateAffiliateLinkView(APIView):
                 return Response(
                     {
                         "error": "Validation failed",
-                        "details": serializer.errors,
-                        "debug_info": {
-                            "received_data": request.data,
-                            "content_type": request.content_type,
-                            "method": request.method,
-                            "body": str(request.body)[:200] + "..." if len(str(request.body)) > 200 else str(request.body)
-                        }
+                        "details": serializer.errors
                     },
                     status=status.HTTP_400_BAD_REQUEST
                 )
@@ -463,9 +455,6 @@ class GenerateAffiliateLinkView(APIView):
             campaign_id = validated_data['campaign_id']
             product_id = validated_data['product_id']
             commission_rate = validated_data['creator_commission_rate']
-            creator = validated_data.get('creator', 'test_creator')
-            discord_id = validated_data.get('discord_id', '000000000000000000')
-            save_to_database = validated_data.get('save_to_database', False)
 
             logger.info(f"✅ Validated data - campaign_id: {campaign_id}, product_id: {product_id}, commission_rate: {commission_rate}")
 
@@ -497,54 +486,10 @@ class GenerateAffiliateLinkView(APIView):
                 'campaign_id': campaign_id,
                 'product_id': product_id,
                 'creator_commission_rate': commission_rate,
-                'commission_percentage': f"{commission_rate/100:.2f}%",
-                'creator': creator,
-                'discord_id': discord_id
+                'commission_percentage': f"{commission_rate/100:.2f}%"
             }
 
-            # Save to database if requested
-            database_record_id = None
-            if save_to_database:
-                try:
-                    # Try to find an existing sample product match
-                    from tiktok.models import SampleProductMatch, AffiliateLink
-
-                    sample_match = SampleProductMatch.objects.filter(
-                        product_id=product_id,
-                        creator=creator
-                    ).first()
-
-                    if sample_match:
-                        # Create affiliate link record linked to the match
-                        affiliate_service = AffiliateLinkService()
-                        affiliate_link = affiliate_service._create_affiliate_link_record(
-                            sample_match, link_result, commission_rate
-                        )
-                        database_record_id = affiliate_link.id
-                        logger.info(f"💾 Saved to database with ID: {database_record_id}")
-                    else:
-                        # Create standalone affiliate link record
-                        affiliate_link = AffiliateLink.objects.create(
-                            product_id=product_id,
-                            campaign_id=campaign_id,
-                            creator=creator,
-                            discord_id=discord_id,
-                            used_commission_rate=commission_rate,
-                            affiliate_link=link_result['affiliate_link'],
-                            link_id=link_result.get('link_id', ''),
-                            product_name=f"Test Product {product_id}",
-                            shop_name="Test Shop",
-                            raw_api_response=link_result.get('raw_response', {})
-                        )
-                        database_record_id = affiliate_link.id
-                        logger.info(f"💾 Saved standalone record with ID: {database_record_id}")
-
-                except Exception as db_error:
-                    logger.warning(f"⚠️ Failed to save to database: {str(db_error)}")
-                    # Don't fail the entire request if database save fails
-
-            if database_record_id:
-                response_data['database_record_id'] = database_record_id
+            # Note: Database saving removed as creator/discord_id fields are not needed
 
             end_time = timezone.now()
             total_duration = end_time - start_time
