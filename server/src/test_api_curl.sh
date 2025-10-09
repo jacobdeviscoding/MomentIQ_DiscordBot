@@ -8,8 +8,8 @@ curl -X POST https://api.bemomentiq.com/v1/tiktok/partner/campaigns/products/gen
   -H "Content-Type: application/json" \
   -H "Accept: application/json" \
   -d '{
-    "campaign_id": "7373988288167036678",
-    "product_id": "1730064726487763199",
+    "campaign_id": "7550709058911618871",
+    "product_id": "1729466614083719776",
     "creator_commission_rate": 2500
   }' \
   --verbose
