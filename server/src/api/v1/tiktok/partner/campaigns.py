@@ -1,6 +1,11 @@
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework import status
+from django.utils import timezone
 from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.openapi import AutoSchema
+from core.logger import logger
 from tiktok.handlers.campaigns import CampaignHandler
 from tiktok.services.affiliate_links import AffiliateLinkService
 from core.constants import TIKTOK_CAMPAIGNS
@@ -8,6 +13,11 @@ from tiktok.serializers.campaigns import (
     CampaignSearchSerializer,
     CampaignResponseSerializer
 )
+# from tiktok.serializers.affiliate_links import (
+#     GenerateAffiliateLinkSerializer,
+#     AffiliateLinkResponseSerializer,
+#     AffiliateLinkErrorSerializer
+# )
 
 
 class GetCampaignsView(APIView):
@@ -351,10 +361,13 @@ class GenerateAffiliateLinkView(APIView):
     This endpoint allows you to generate affiliate links for specific products
     with custom commission rates for testing and manual link generation.
     """
+    permission_classes = [AllowAny]
 
-    @swagger_auto_schema(
-        operation_summary="🔗 Generate Affiliate Link",
-        operation_description="""
+    @extend_schema(
+        tags=["🔗 Affiliate Links"],
+        operation_id="generate_affiliate_link",
+        summary="🔗 Generate Affiliate Link",
+        description="""
         Generate a TikTok affiliate partner campaign product promotion link.
 
         **Use Cases:**
@@ -371,106 +384,11 @@ class GenerateAffiliateLinkView(APIView):
         - Partner authentication must be configured
         - Creator matchmaking cipher must be available
         """,
-        request_body=openapi.Schema(
-            type=openapi.TYPE_OBJECT,
-            required=['campaign_id', 'product_id', 'creator_commission_rate'],
-            properties={
-                'campaign_id': openapi.Schema(
-                    type=openapi.TYPE_STRING,
-                    description='TikTok campaign ID (e.g., "7373988288167036678")',
-                    example="7373988288167036678"
-                ),
-                'product_id': openapi.Schema(
-                    type=openapi.TYPE_STRING,
-                    description='TikTok product ID (e.g., "1730064726487763199")',
-                    example="1730064726487763199"
-                ),
-                'creator_commission_rate': openapi.Schema(
-                    type=openapi.TYPE_INTEGER,
-                    description='Commission rate as integer (1000 = 10.00%, 2200 = 22.00%)',
-                    example=2200,
-                    minimum=100,
-                    maximum=5000
-                ),
-                'creator': openapi.Schema(
-                    type=openapi.TYPE_STRING,
-                    description='Creator username (optional, for tracking)',
-                    example="john_creator"
-                ),
-                'discord_id': openapi.Schema(
-                    type=openapi.TYPE_STRING,
-                    description='Creator Discord ID (optional, for tracking)',
-                    example="123456789012345678"
-                ),
-                'save_to_database': openapi.Schema(
-                    type=openapi.TYPE_BOOLEAN,
-                    description='Whether to save the generated link to database',
-                    example=True,
-                    default=False
-                )
-            }
-        ),
         responses={
-            200: openapi.Response(
-                description="Affiliate link generated successfully",
-                schema=openapi.Schema(
-                    type=openapi.TYPE_OBJECT,
-                    properties={
-                        'success': openapi.Schema(type=openapi.TYPE_BOOLEAN, example=True),
-                        'message': openapi.Schema(type=openapi.TYPE_STRING, example="Affiliate link generated successfully"),
-                        'data': openapi.Schema(
-                            type=openapi.TYPE_OBJECT,
-                            properties={
-                                'affiliate_link': openapi.Schema(
-                                    type=openapi.TYPE_STRING,
-                                    description='Generated affiliate promotion link',
-                                    example="https://tiktok.com/affiliate/link/..."
-                                ),
-                                'link_id': openapi.Schema(
-                                    type=openapi.TYPE_STRING,
-                                    description='TikTok link ID',
-                                    example="link_123456789"
-                                ),
-                                'campaign_id': openapi.Schema(type=openapi.TYPE_STRING, example="7373988288167036678"),
-                                'product_id': openapi.Schema(type=openapi.TYPE_STRING, example="1730064726487763199"),
-                                'creator_commission_rate': openapi.Schema(type=openapi.TYPE_INTEGER, example=2200),
-                                'commission_percentage': openapi.Schema(
-                                    type=openapi.TYPE_STRING,
-                                    description='Formatted commission percentage',
-                                    example="22.00%"
-                                ),
-                                'database_record_id': openapi.Schema(
-                                    type=openapi.TYPE_INTEGER,
-                                    description='Database record ID (if saved)',
-                                    example=123
-                                )
-                            }
-                        ),
-                        'api_response_time': openapi.Schema(type=openapi.TYPE_STRING, example="1.23s"),
-                        'generated_at': openapi.Schema(type=openapi.TYPE_STRING, example="2024-01-15T10:30:00Z")
-                    }
-                )
-            ),
-            400: openapi.Response(
-                description="Invalid request parameters",
-                schema=openapi.Schema(
-                    type=openapi.TYPE_OBJECT,
-                    properties={
-                        'error': openapi.Schema(type=openapi.TYPE_STRING, example="Missing required field: campaign_id")
-                    }
-                )
-            ),
-            500: openapi.Response(
-                description="TikTok API error or internal server error",
-                schema=openapi.Schema(
-                    type=openapi.TYPE_OBJECT,
-                    properties={
-                        'error': openapi.Schema(type=openapi.TYPE_STRING, example="TikTok API error: Invalid campaign_id")
-                    }
-                )
-            )
-        },
-        tags=['🔗 Affiliate Links']
+            200: OpenApiResponse(description="Affiliate link generated successfully"),
+            400: OpenApiResponse(description="Invalid request parameters"),
+            500: OpenApiResponse(description="TikTok API error or internal server error")
+        }
     )
     def post(self, request):
         """Generate affiliate link for campaign product"""

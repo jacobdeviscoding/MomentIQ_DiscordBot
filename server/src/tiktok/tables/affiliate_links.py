@@ -49,7 +49,9 @@ class AffiliateLink(CreatedAndUpdatedAtMixin):
         'SampleProductMatch',
         on_delete=models.CASCADE,
         related_name='affiliate_links',
-        help_text="The sample product match that triggered this link generation"
+        help_text="The sample product match that triggered this link generation",
+        null=True,
+        blank=True
     )
     
     # Raw API response for debugging
