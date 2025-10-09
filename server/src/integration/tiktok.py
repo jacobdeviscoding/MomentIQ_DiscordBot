@@ -954,6 +954,217 @@ class PartnerAPI(TikTokAuthMixin):
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             raise RequestException(f"Failed to get campaigns: {str(e)}")
 
+    def get_campaign_products(
+        self,
+        campaign_id: str,
+        product_name: Optional[str] = None,
+        product_id: Optional[str] = None,
+        shop_name: Optional[str] = None,
+        review_status: Optional[str] = None,
+        category_id: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
+        """
+        Get products for a specific TikTok affiliate partner campaign.
+
+        Args:
+            campaign_id: The campaign ID to get products for
+            product_name: Optional product name filter
+            product_id: Optional product ID filter
+            shop_name: Optional shop name filter
+            review_status: Optional review status filter (PENDING, APPROVED, REJECTED)
+            category_id: Optional category ID filter
+
+        Returns:
+            List containing the campaign products
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        logger.info(f"🚀 Starting get_campaign_products for campaign: {campaign_id}")
+
+        try:
+            products = []
+            next_page_token = None
+            page_count = 0
+            products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
+
+            # Validate partner auth info
+            try:
+                partner_auth = self.partner_auth_info
+                if not partner_auth.access_token:
+                    raise RequestException("Partner access token is missing")
+            except Exception as auth_error:
+                logger.error(f"❌ Partner authentication error: {auth_error}")
+                raise RequestException(f"Partner authentication error: {str(auth_error)}")
+
+            # Get the specific "Creator matchmaking" cipher for affiliate partner APIs
+            from tiktok.services.partner import PartnerService
+            partner_service = PartnerService()
+
+            try:
+                # Get all category assets and find the "Creator matchmaking" one
+                category_assets = partner_service.get_category_assets(None)
+                creator_matchmaking_cipher = None
+
+                # Look for Creator matchmaking category by name (preferred method)
+                for asset in category_assets:
+                    if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
+                        creator_matchmaking_cipher = asset.cipher
+                        break
+
+                # If not found by name, look for category_id 839312
+                if not creator_matchmaking_cipher:
+                    for asset in category_assets:
+                        if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
+                            creator_matchmaking_cipher = asset.cipher
+                            break
+
+                if creator_matchmaking_cipher:
+                    category_asset_cipher = creator_matchmaking_cipher
+                else:
+                    logger.warning("⚠️ Creator matchmaking cipher not found, using fallback")
+                    # Fallback to first cipher if specific one not found
+                    saved_ciphers = partner_service.get_category_ciphers(None)
+                    category_asset_cipher = saved_ciphers[0] if saved_ciphers else None
+
+                    if not category_asset_cipher:
+                        logger.error("❌ No category asset ciphers found in database")
+
+            except Exception as cipher_error:
+                logger.error(f"❌ Error retrieving category asset cipher: {cipher_error}")
+                category_asset_cipher = None
+
+            while True:
+                page_count += 1
+
+                # Build additional parameters for URL
+                additional_params = {
+                    "page_size": 50
+                }
+
+                # Add optional parameters if provided
+                if product_name:
+                    additional_params["product_name"] = product_name
+                if product_id:
+                    additional_params["product_id"] = product_id
+                if shop_name:
+                    additional_params["shop_name"] = shop_name
+                if review_status:
+                    additional_params["review_status"] = review_status
+                if category_id:
+                    additional_params["category_id"] = category_id
+
+                if category_asset_cipher:
+                    additional_params["category_asset_cipher"] = category_asset_cipher
+
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+
+                # Partner APIs don't use shop ciphers, so use shop=False
+                try:
+                    signed_url = self.get_signed_url(
+                        base_url=products_url,
+                        additional_params=additional_params,
+                        shop=False,
+                    )
+                except Exception as url_error:
+                    logger.error(f"❌ Failed to generate signed URL: {url_error}")
+                    raise RequestException(f"URL signing error: {str(url_error)}")
+
+                headers = {
+                    "x-tts-access-token": self.partner_auth_info.access_token,
+                    "Content-Type": "application/json",
+                }
+
+                # Retry logic for timeout issues
+                max_retries = 3
+                retry_count = 0
+                response = None
+
+                while retry_count < max_retries:
+                    try:
+                        # Increase timeout for products API as it can be slow
+                        timeout = 60 if retry_count == 0 else 90
+
+                        response = self._make_request(
+                            method="get",
+                            url=signed_url,
+                            headers=headers,
+                            timeout=timeout,
+                        )
+                        break  # Success, exit retry loop
+
+                    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
+                        retry_count += 1
+                        if retry_count < max_retries:
+                            wait_time = retry_count * 2  # 2s, 4s, 6s
+                            logger.warning(f"⏱️ Request timeout, retrying in {wait_time}s (attempt {retry_count}/{max_retries})")
+                            time.sleep(wait_time)
+                        else:
+                            logger.error(f"❌ All {max_retries} attempts failed due to timeout/connection issues")
+                            raise RequestException(f"TikTok API timeout after {max_retries} attempts: {str(timeout_error)}")
+                    except Exception as other_error:
+                        logger.error(f"❌ Non-timeout error: {other_error}")
+                        raise
+
+                # Check HTTP status
+                try:
+                    response.raise_for_status()
+                except Exception as status_error:
+                    logger.error(f"❌ HTTP status error: {status_error}")
+                    logger.error(f"🔍 Response status: {response.status_code}")
+                    logger.error(f"🔍 Response text: {response.text[:500]}...")
+                    raise RequestException(f"HTTP status error: {str(status_error)}")
+
+                # Parse JSON response
+                try:
+                    json_response = response.json()
+                except Exception as json_error:
+                    logger.error(f"❌ Failed to parse JSON response: {json_error}")
+                    logger.error(f"🔍 Response content type: {response.headers.get('content-type', 'unknown')}")
+                    logger.error(f"🔍 Response text (first 1000 chars): {response.text[:1000]}")
+                    raise RequestException(f"Invalid JSON response from TikTok API: {json_error}")
+
+                if json_response is None:
+                    logger.error("❌ JSON response is None")
+                    raise RequestException("TikTok API returned null response")
+
+                # Check for TikTok API error response
+                api_code = json_response.get("code")
+                api_message = json_response.get("message", "No message provided")
+
+                if api_code is not None and api_code != 0:
+                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}")
+                    logger.error(f"🔍 Full API response: {json_response}")
+                    raise RequestException(f"TikTok API error (code {api_code}): {api_message}")
+
+                response_data = json_response.get("data", {})
+                if not response_data:
+                    logger.warning(f"⚠️ No 'data' field in response: {json_response}")
+
+                next_page_token = response_data.get("next_page_token", None)
+                page_products = response_data.get("products", [])
+
+                products.extend(page_products)
+
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
+                    break
+
+            # Log final results
+            logger.info(f"✅ Successfully fetched {len(products)} products for campaign {campaign_id} across {page_count} pages")
+
+            return products
+
+        except RequestException:
+            # Re-raise RequestException as-is (already logged above)
+            raise
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in get_campaign_products: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            raise RequestException(f"Failed to get campaign products: {str(e)}")
+
     def get_authorized_category_assets(self) -> Dict[str, Any]:
         """
         Get authorized category assets for a TikTok partner.

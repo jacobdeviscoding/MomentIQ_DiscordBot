@@ -29,3 +29,67 @@ class GetCampaignsView(APIView):
     )
     def post(self, request):
         return CampaignHandler().get_campaigns(request)
+
+
+class GetCampaignProductsView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_get_campaign_products",
+        summary="Get Campaign Products",
+        description="Retrieve products for a specific TikTok affiliate partner campaign",
+        parameters=[
+            OpenApiParameter(
+                name="campaign_id",
+                description="Campaign ID to get products for",
+                required=True,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+            OpenApiParameter(
+                name="product_name",
+                description="Filter by product name",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+            OpenApiParameter(
+                name="product_id",
+                description="Filter by product ID",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+            OpenApiParameter(
+                name="shop_name",
+                description="Filter by shop name",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+            OpenApiParameter(
+                name="review_status",
+                description="Filter by review status (PENDING, APPROVED, REJECTED)",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+            OpenApiParameter(
+                name="category_id",
+                description="Filter by category ID",
+                required=False,
+                type=str,
+                location=OpenApiParameter.QUERY
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Campaign products retrieved successfully"
+            ),
+            400: OpenApiResponse(description="Invalid data"),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def get(self, request):
+        return CampaignHandler().get_campaign_products(request)

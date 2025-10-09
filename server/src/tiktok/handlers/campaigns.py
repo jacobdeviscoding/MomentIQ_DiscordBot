@@ -132,3 +132,114 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
             )
+
+    def get_campaign_products(self, request):
+        """
+        Get products for a specific TikTok affiliate partner campaign.
+
+        Query Parameters:
+        - campaign_id (required): The campaign ID to get products for
+        - product_name (optional): Filter by product name
+        - product_id (optional): Filter by product ID
+        - shop_name (optional): Filter by shop name
+        - review_status (optional): Filter by review status (PENDING, APPROVED, REJECTED)
+        - category_id (optional): Filter by category ID
+        """
+        try:
+            # Get campaign_id from query parameters
+            campaign_id = request.query_params.get('campaign_id')
+            if not campaign_id:
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"campaign_id": "Campaign ID is required"},
+                )
+
+            # Get optional filter parameters
+            product_name = request.query_params.get('product_name')
+            product_id = request.query_params.get('product_id')
+            shop_name = request.query_params.get('shop_name')
+            review_status = request.query_params.get('review_status')
+            category_id = request.query_params.get('category_id')
+
+            # Validate review_status if provided
+            valid_review_statuses = ['PENDING', 'APPROVED', 'REJECTED']
+            if review_status and review_status not in valid_review_statuses:
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"review_status": f"Invalid review status. Must be one of: {', '.join(valid_review_statuses)}"},
+                )
+
+            # Call the TikTok API
+            try:
+                result = self.partner_api.get_campaign_products(
+                    campaign_id=campaign_id,
+                    product_name=product_name,
+                    product_id=product_id,
+                    shop_name=shop_name,
+                    review_status=review_status,
+                    category_id=category_id
+                )
+
+            except Exception as api_error:
+                logger.error(f"❌ PartnerAPI.get_campaign_products failed: {type(api_error).__name__}: {str(api_error)}")
+                logger.error(f"🔍 API call context - campaign_id: {campaign_id}, filters: product_name={product_name}, product_id={product_id}, shop_name={shop_name}, review_status={review_status}, category_id={category_id}")
+                import traceback
+                logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+                raise  # Re-raise to be caught by outer exception handler
+
+            # Extract product IDs for response
+            product_ids = []
+            product_count = 0
+
+            if result and isinstance(result, list):
+                for i, product in enumerate(result):
+                    if isinstance(product, dict):
+                        product_id = product.get('id')
+                        if product_id:
+                            product_ids.append(product_id)
+                            product_count += 1
+                        else:
+                            logger.warning(f"⚠️ Product at index {i} missing 'id' field")
+                    else:
+                        logger.warning(f"⚠️ Product at index {i} is not a dict: {type(product)}")
+            else:
+                logger.warning(f"⚠️ Unexpected result format: {type(result)}")
+
+            # Prepare response data with extracted IDs
+            response_data = {
+                "products": result,  # Complete TikTok API response
+                "product_ids": product_ids,  # Extracted IDs for convenience
+                "total_found": product_count,
+                "campaign_id": campaign_id,  # Include campaign_id in response
+                "filters_applied": {
+                    "product_name": product_name,
+                    "product_id": product_id,
+                    "shop_name": shop_name,
+                    "review_status": review_status,
+                    "category_id": category_id
+                }
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Campaign products retrieved successfully. Found {product_count} products for campaign {campaign_id}."
+            )
+
+        except ValidationError as e:
+            logger.error(f"❌ Validation error in get_campaign_products: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"validation_error": str(e)},
+            )
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in get_campaign_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
