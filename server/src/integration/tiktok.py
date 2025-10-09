@@ -1242,10 +1242,20 @@ class PartnerAPI(TikTokAuthMixin):
             logger.info(f"🔧 Request payload: {payload}")
             logger.info(f"🔑 Using Creator matchmaking cipher: {creator_matchmaking_cipher[:20]}...")
 
+            # Prepare JSON payload for signature
+            import json
+            payload_json = json.dumps(payload, separators=(",", ":"))
+
             # Generate signed URL using the existing method pattern
             full_url = f"{self.BASE_URL.rstrip('/')}{endpoint}"
+
+            logger.info(f"🔧 Full URL before signing: {full_url}")
+            logger.info(f"🔧 Query params: {query_params}")
+            logger.info(f"🔧 Payload JSON: {payload_json}")
+
             signed_url = self.get_signed_url(
                 base_url=full_url,
+                body=payload_json,
                 additional_params=query_params,
                 shop=False,
             )
@@ -1259,12 +1269,11 @@ class PartnerAPI(TikTokAuthMixin):
             }
 
             # Make the API request
-            import json
             response = self._make_request(
                 method="post",
                 url=signed_url,
                 headers=headers,
-                data=json.dumps(payload),
+                data=payload_json,
                 timeout=30
             )
 
