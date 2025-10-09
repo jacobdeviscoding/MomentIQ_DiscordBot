@@ -1187,14 +1187,44 @@ class PartnerAPI(TikTokAuthMixin):
 
         try:
             # Get partner authentication
-            partner_auth = self._get_partner_auth()
-            if not partner_auth:
+            partner_auth = self.partner_auth_info
+            if not partner_auth or not partner_auth.access_token:
                 raise ValueError("Partner authentication not found")
 
             # Get Creator matchmaking cipher
-            cipher_info = self._get_creator_matchmaking_cipher()
-            if not cipher_info:
-                raise ValueError("Creator matchmaking cipher not found")
+            from tiktok.services.partner import PartnerService
+            partner_service = PartnerService()
+
+            try:
+                # Get all category assets and find the "Creator matchmaking" one
+                category_assets = partner_service.get_category_assets(None)
+                creator_matchmaking_cipher = None
+
+                # Look for Creator matchmaking category by name (preferred method)
+                for asset in category_assets:
+                    if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
+                        creator_matchmaking_cipher = asset.cipher
+                        break
+
+                # If not found by name, look for category_id 839312
+                if not creator_matchmaking_cipher:
+                    for asset in category_assets:
+                        if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
+                            creator_matchmaking_cipher = asset.cipher
+                            break
+
+                if not creator_matchmaking_cipher:
+                    logger.warning("⚠️ Creator matchmaking cipher not found, using fallback")
+                    # Fallback to first cipher if specific one not found
+                    saved_ciphers = partner_service.get_category_ciphers(None)
+                    creator_matchmaking_cipher = saved_ciphers[0] if saved_ciphers else None
+
+                if not creator_matchmaking_cipher:
+                    raise ValueError("No category asset ciphers found")
+
+            except Exception as cipher_error:
+                logger.error(f"❌ Error retrieving category asset cipher: {cipher_error}")
+                raise ValueError(f"Failed to get Creator matchmaking cipher: {str(cipher_error)}")
 
             # Prepare the API endpoint
             endpoint = f"/affiliate_partner/202405/campaigns/{campaign_id}/products/{product_id}/promotion_link/generate"
@@ -1206,17 +1236,18 @@ class PartnerAPI(TikTokAuthMixin):
 
             # Prepare query parameters
             query_params = {
-                "category_asset_cipher": cipher_info["cipher"]
+                "category_asset_cipher": creator_matchmaking_cipher
             }
 
             logger.info(f"🔧 Request payload: {payload}")
-            logger.info(f"🔑 Using Creator matchmaking cipher: {cipher_info['cipher'][:20]}...")
+            logger.info(f"🔑 Using Creator matchmaking cipher: {creator_matchmaking_cipher[:20]}...")
 
-            # Generate signed URL
-            signed_url = self._generate_signed_url(
-                endpoint=endpoint,
-                query_params=query_params,
-                method="POST"
+            # Generate signed URL using the existing method pattern
+            full_url = f"{self.BASE_URL.rstrip('/')}{endpoint}"
+            signed_url = self.get_signed_url(
+                base_url=full_url,
+                additional_params=query_params,
+                shop=False,
             )
 
             logger.info(f"📍 Using affiliate link generation URL: {signed_url}")
@@ -1228,8 +1259,9 @@ class PartnerAPI(TikTokAuthMixin):
             }
 
             # Make the API request
-            response = requests.post(
-                signed_url,
+            response = self._make_request(
+                method="post",
+                url=signed_url,
                 headers=headers,
                 json=payload,
                 timeout=30
@@ -1276,7 +1308,7 @@ class PartnerAPI(TikTokAuthMixin):
             logger.error(f"❌ Unexpected error in generate_affiliate_link: {type(e).__name__}: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
-            raise RequestException(f"Failed to get campaign products: {str(e)}")
+            raise RequestException(f"Failed to generate affiliate link: {str(e)}")
 
     def get_authorized_category_assets(self) -> Dict[str, Any]:
         """
