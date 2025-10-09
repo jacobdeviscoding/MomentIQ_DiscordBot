@@ -1268,16 +1268,25 @@ class PartnerAPI(TikTokAuthMixin):
                 timeout=30
             )
 
-            logger.info(f"📄 API Response: {response}")
+            logger.info(f"� API Response Status: {response.status_code}")
+
+            if response.status_code != 200:
+                logger.error(f"❌ API request failed with status {response.status_code}")
+                logger.error(f"📄 Response: {response.text}")
+                raise Exception(f"TikTok API error: {response.status_code} - {response.text}")
+
+            # Parse response
+            response_data = response.json()
+            logger.info(f"�📄 API Response: {response_data}")
 
             # Check if response indicates success
-            if response.get("code") != 0:
-                error_msg = response.get("message", "Unknown error")
+            if response_data.get("code") != 0:
+                error_msg = response_data.get("message", "Unknown error")
                 logger.error(f"❌ TikTok API returned error: {error_msg}")
                 raise Exception(f"TikTok API error: {error_msg}")
 
             # Extract link data
-            data = response.get("data", {})
+            data = response_data.get("data", {})
             affiliate_link = data.get("promotion_link", "")
             link_id = data.get("link_id", "")
 
@@ -1293,7 +1302,7 @@ class PartnerAPI(TikTokAuthMixin):
                 "campaign_id": campaign_id,
                 "product_id": product_id,
                 "creator_commission_rate": creator_commission_rate,
-                "raw_response": response
+                "raw_response": response_data
             }
 
         except Exception as e:
