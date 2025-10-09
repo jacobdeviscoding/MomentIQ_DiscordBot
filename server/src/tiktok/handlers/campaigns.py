@@ -288,3 +288,65 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
             )
+
+    def match_sample_products(self, request):
+        """
+        Match new sample applications with campaign products.
+
+        This method will:
+        1. Get new sample applications from the database
+        2. Search for matching products in campaign products using sample product IDs
+        3. Create SampleProductMatch records for matches found
+        """
+        try:
+            from tiktok.services.sample_product_matching import SampleProductMatchingService
+
+            # Get optional limit parameter
+            limit = request.GET.get('limit')
+            if limit:
+                try:
+                    limit = int(limit)
+                except ValueError:
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        errors={"limit": "Limit must be a valid integer"},
+                    )
+
+            matching_service = SampleProductMatchingService()
+
+            # Perform the matching
+            result = matching_service.match_new_sample_applications(limit=limit)
+
+            # Prepare response data
+            response_data = {
+                "matching_result": result,
+                "summary": {
+                    "total_sample_applications_processed": result["total_sample_apps"],
+                    "matches_found": result["matches_found"],
+                    "new_matches_created": result["matches_created"],
+                    "existing_matches_updated": result["matches_updated"],
+                    "no_matches_found": result["no_matches"],
+                    "errors_count": len(result["errors"]),
+                    "success_rate": f"{((result['matches_found'] / result['total_sample_apps']) * 100):.1f}%" if result['total_sample_apps'] > 0 else "0%"
+                }
+            }
+
+            # Add statistics
+            stats = matching_service.get_matching_statistics()
+            response_data["statistics"] = stats
+
+            return self.success_response(
+                data=response_data,
+                message=f"Sample product matching completed. Processed {result['total_sample_apps']} sample applications, found {result['matches_found']} matches ({result['matches_created']} new, {result['matches_updated']} updated)."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in match_sample_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )

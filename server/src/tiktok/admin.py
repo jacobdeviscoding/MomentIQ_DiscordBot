@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -552,3 +552,192 @@ class CampaignProductAdmin(admin.ModelAdmin):
 
 
 admin.site.register(CampaignProduct, CampaignProductAdmin)
+
+
+class SampleProductMatchAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "creator",
+        "discord_id",
+        "sample_product_id",
+        "product_name_truncated",
+        "shop_name",
+        "match_status",
+        "review_status",
+        "is_available",
+        "sample_commission_percentage_display",
+        "campaign_commission_percentage_display",
+        "commission_difference_display",
+        "match_date",
+    )
+    list_filter = (
+        "match_status",
+        "review_status",
+        "is_available",
+        "shop_name",
+        "category_name",
+        "match_date",
+        "last_synced_at",
+    )
+    search_fields = (
+        "creator",
+        "discord_id",
+        "sample_product_id",
+        "product_id",
+        "product_name",
+        "shop_name",
+        "campaign_id",
+        "sample_application_id",
+    )
+    readonly_fields = (
+        "match_date",
+        "last_synced_at",
+        "created_at",
+        "updated_at",
+        "product_name_truncated",
+        "sample_commission_percentage_display",
+        "campaign_commission_percentage_display",
+        "commission_difference_display",
+        "lowest_price_formatted",
+        "highest_price_formatted",
+        "match_age_display",
+    )
+    list_per_page = 50
+    date_hierarchy = "match_date"
+    ordering = ("-match_date", "-created_at")
+
+    # Organize fields in fieldsets
+    fieldsets = (
+        ("Creator Information", {
+            "fields": (
+                "creator",
+                "discord_id",
+            )
+        }),
+        ("Sample Application", {
+            "fields": (
+                "sample_application_id",
+                "sample_product_id",
+                "sample_commission_rate",
+                "sample_commission_percentage_display",
+                "sample_application_record",
+            )
+        }),
+        ("Campaign Product", {
+            "fields": (
+                "campaign_id",
+                "product_id",
+                "product_name",
+                "shop_name",
+                "campaign_product_record",
+            )
+        }),
+        ("Commission Rates", {
+            "fields": (
+                "campaign_total_commission_rate",
+                "campaign_creator_commission_rate",
+                "campaign_partner_commission_rate",
+                "campaign_open_collaboration_commission_rate",
+                "campaign_commission_percentage_display",
+                "commission_difference_display",
+            )
+        }),
+        ("Product Details", {
+            "fields": (
+                "category_id",
+                "category_name",
+                "review_status",
+                "is_available",
+                "inventory",
+                "product_sales",
+                "sample_quota",
+            )
+        }),
+        ("Pricing", {
+            "fields": (
+                "lowest_price_formatted",
+                "highest_price_formatted",
+                "lowest_price_amount",
+                "lowest_price_currency",
+                "highest_price_amount",
+                "highest_price_currency",
+            )
+        }),
+        ("Match Information", {
+            "fields": (
+                "match_status",
+                "match_date",
+                "match_age_display",
+                "last_synced_at",
+                "created_at",
+                "updated_at",
+            )
+        }),
+    )
+
+    def product_name_truncated(self, obj):
+        """Display truncated product name."""
+        if len(obj.product_name) > 50:
+            return f"{obj.product_name[:50]}..."
+        return obj.product_name
+    product_name_truncated.short_description = "Product Name"
+    product_name_truncated.admin_order_field = "product_name"
+
+    def sample_commission_percentage_display(self, obj):
+        """Display sample commission rate as percentage."""
+        return obj.sample_commission_percentage_calculated
+    sample_commission_percentage_display.short_description = "Sample Commission %"
+
+    def campaign_commission_percentage_display(self, obj):
+        """Display campaign commission rate as percentage."""
+        return obj.campaign_total_commission_percentage
+    campaign_commission_percentage_display.short_description = "Campaign Commission %"
+
+    def commission_difference_display(self, obj):
+        """Display commission rate difference."""
+        diff = obj.commission_rate_difference
+        if diff:
+            # Color code the difference
+            if diff.startswith('-'):
+                return f"🔻 {diff}"  # Sample rate lower
+            else:
+                return f"🔺 {diff}"  # Sample rate higher
+        return None
+    commission_difference_display.short_description = "Commission Diff"
+
+    def match_age_display(self, obj):
+        """Display match age in days."""
+        age = obj.match_age_days
+        if age is not None:
+            if age == 0:
+                return "Today"
+            elif age == 1:
+                return "1 day ago"
+            else:
+                return f"{age} days ago"
+        return None
+    match_age_display.short_description = "Match Age"
+
+    # Add custom actions
+    actions = ['mark_as_active', 'mark_as_inactive', 'update_match_data']
+
+    def mark_as_active(self, request, queryset):
+        """Mark selected matches as active."""
+        updated = queryset.update(match_status='ACTIVE')
+        self.message_user(request, f'{updated} matches marked as active.')
+    mark_as_active.short_description = "Mark selected as active"
+
+    def mark_as_inactive(self, request, queryset):
+        """Mark selected matches as inactive."""
+        updated = queryset.update(match_status='INACTIVE')
+        self.message_user(request, f'{updated} matches marked as inactive.')
+    mark_as_inactive.short_description = "Mark selected as inactive"
+
+    def update_match_data(self, request, queryset):
+        """Update match data (placeholder for future implementation)."""
+        count = queryset.count()
+        self.message_user(request, f'Update triggered for {count} matches. (Feature to be implemented)')
+    update_match_data.short_description = "Update match data"
+
+
+admin.site.register(SampleProductMatch, SampleProductMatchAdmin)

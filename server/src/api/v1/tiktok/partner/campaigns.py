@@ -211,3 +211,133 @@ class SyncAllCampaignProductsView(APIView):
         This is the main API to keep your product catalog up-to-date.
         """
         return CampaignHandler().sync_all_campaign_products(request)
+
+
+class MatchSampleProductsView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_match_sample_products",
+        summary="🔍 Match Sample Applications with Campaign Products",
+        description="""
+        **Match new sample applications with campaign products based on product IDs.**
+
+        ## What this API does:
+        1. 📋 Gets new sample applications from the database
+        2. 🔍 Searches campaign products for matching product IDs (sample_product_id = product_id)
+        3. 💾 Creates SampleProductMatch records with creator info, commission rates, and product details
+        4. 📊 Returns comprehensive matching statistics
+
+        ## Matching Process:
+        - For each sample application, searches campaign products by product ID
+        - If match found, creates/updates SampleProductMatch record with:
+          - Creator information (username, Discord ID)
+          - Sample application data (commission rates, sample product ID)
+          - Campaign product data (pricing, inventory, category, etc.)
+          - Match metadata (status, date, references)
+
+        ## Use Cases:
+        - **Daily Processing**: Run after getting new sample applications
+        - **Batch Matching**: Process multiple sample applications at once
+        - **Creator Tracking**: Track which creators requested which products
+        - **Commission Analysis**: Compare sample vs campaign commission rates
+
+        ## Query Parameters:
+        - `limit` (optional): Limit number of sample applications to process (for testing)
+
+        ## Response includes:
+        - Total sample applications processed
+        - Number of matches found/created/updated
+        - Applications with no matches
+        - Overall statistics about all matches in database
+        - Detailed error messages if any
+
+        ## Expected Workflow:
+        1. **Get sample applications** (daily sync)
+        2. **Sync campaign products** (daily sync)
+        3. **Run this matching API** (after both syncs complete)
+        4. **Use matched data** for creator notifications, commission tracking, etc.
+
+        ⚠️ **Note**: Requires both sample applications and campaign products to be synced first.
+        """,
+        parameters=[
+            OpenApiParameter(
+                name='limit',
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description='Optional limit on number of sample applications to process (for testing)',
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Sample product matching completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "matching_result": {
+                                "total_sample_apps": 10,
+                                "matches_found": 8,
+                                "matches_created": 6,
+                                "matches_updated": 2,
+                                "no_matches": 2,
+                                "errors": []
+                            },
+                            "summary": {
+                                "total_sample_applications_processed": 10,
+                                "matches_found": 8,
+                                "new_matches_created": 6,
+                                "existing_matches_updated": 2,
+                                "no_matches_found": 2,
+                                "errors_count": 0,
+                                "success_rate": "80.0%"
+                            },
+                            "statistics": {
+                                "total_matches": 156,
+                                "active_matches": 145,
+                                "approved_matches": 134,
+                                "available_matches": 128,
+                                "unique_creators": 23,
+                                "unique_campaigns": 45,
+                                "unique_shops": 12,
+                                "unique_products": 89
+                            }
+                        },
+                        "message": "Sample product matching completed. Processed 10 sample applications, found 8 matches (6 new, 2 updated)."
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="❌ Bad request - invalid parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "limit": "Limit must be a valid integer"
+                        }
+                    }
+                }
+            ),
+            500: OpenApiResponse(
+                description="❌ Internal server error",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "error": "Database connection error"
+                        }
+                    }
+                }
+            ),
+        },
+    )
+    def post(self, request):
+        """
+        🔍 Match Sample Applications with Campaign Products
+
+        Finds matches between sample product IDs and campaign product IDs,
+        creating SampleProductMatch records with creator and product details.
+        """
+        return CampaignHandler().match_sample_products(request)
