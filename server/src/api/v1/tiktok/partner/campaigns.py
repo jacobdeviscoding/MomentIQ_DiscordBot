@@ -14,11 +14,47 @@ from tiktok.serializers.campaigns import (
     CampaignSearchSerializer,
     CampaignResponseSerializer
 )
-# from tiktok.serializers.affiliate_links import (
-#     GenerateAffiliateLinkSerializer,
-#     AffiliateLinkResponseSerializer,
-#     AffiliateLinkErrorSerializer
-# )
+from rest_framework import serializers
+
+
+class GenerateAffiliateLinkSerializer(serializers.Serializer):
+    """Serializer for generating affiliate links"""
+
+    campaign_id = serializers.CharField(
+        max_length=100,
+        help_text='TikTok campaign ID (e.g., "7373988288167036678")'
+    )
+
+    product_id = serializers.CharField(
+        max_length=100,
+        help_text='TikTok product ID (e.g., "1730064726487763199")'
+    )
+
+    creator_commission_rate = serializers.IntegerField(
+        min_value=100,
+        max_value=5000,
+        help_text='Commission rate as integer (1000 = 10.00%, 2200 = 22.00%)'
+    )
+
+    creator = serializers.CharField(
+        max_length=200,
+        required=False,
+        default='test_creator',
+        help_text='Creator username (optional, for tracking)'
+    )
+
+    discord_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        default='000000000000000000',
+        help_text='Creator Discord ID (optional, for tracking)'
+    )
+
+    save_to_database = serializers.BooleanField(
+        required=False,
+        default=False,
+        help_text='Whether to save the generated link to database'
+    )
 
 
 class GetCampaignsView(APIView):
@@ -364,6 +400,7 @@ class GenerateAffiliateLinkView(APIView):
     """
     permission_classes = [AllowAny]
     parser_classes = [JSONParser, FormParser, MultiPartParser]
+    serializer_class = GenerateAffiliateLinkSerializer
 
     @extend_schema(
         tags=["🔗 Affiliate Links"],
@@ -386,6 +423,7 @@ class GenerateAffiliateLinkView(APIView):
         - Partner authentication must be configured
         - Creator matchmaking cipher must be available
         """,
+        request=GenerateAffiliateLinkSerializer,
         responses={
             200: OpenApiResponse(description="Affiliate link generated successfully"),
             400: OpenApiResponse(description="Invalid request parameters"),
@@ -400,60 +438,38 @@ class GenerateAffiliateLinkView(APIView):
             # Debug: Log the incoming request data
             logger.info(f"🔍 Request data: {request.data}")
             logger.info(f"🔍 Request content type: {request.content_type}")
+            logger.info(f"🔍 Request body: {request.body}")
 
-            # Try to get data from both request.data and request.POST
-            data = request.data if request.data else request.POST
-
-            # Validate required fields
-            campaign_id = data.get('campaign_id')
-            product_id = data.get('product_id')
-            creator_commission_rate = data.get('creator_commission_rate')
-
-            logger.info(f"🔍 Extracted values - campaign_id: {campaign_id}, product_id: {product_id}, commission_rate: {creator_commission_rate}")
-
-            if not campaign_id:
+            # Use serializer for validation
+            serializer = GenerateAffiliateLinkSerializer(data=request.data)
+            if not serializer.is_valid():
+                logger.error(f"❌ Validation errors: {serializer.errors}")
                 return Response(
                     {
-                        "error": "Missing required field: campaign_id",
+                        "error": "Validation failed",
+                        "details": serializer.errors,
                         "debug_info": {
-                            "received_data": dict(data) if data else None,
+                            "received_data": request.data,
                             "content_type": request.content_type,
-                            "method": request.method
+                            "method": request.method,
+                            "body": str(request.body)[:200] + "..." if len(str(request.body)) > 200 else str(request.body)
                         }
                     },
                     status=status.HTTP_400_BAD_REQUEST
                 )
 
-            if not product_id:
-                return Response(
-                    {"error": "Missing required field: product_id"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            # Extract validated data
+            validated_data = serializer.validated_data
+            campaign_id = validated_data['campaign_id']
+            product_id = validated_data['product_id']
+            commission_rate = validated_data['creator_commission_rate']
+            creator = validated_data.get('creator', 'test_creator')
+            discord_id = validated_data.get('discord_id', '000000000000000000')
+            save_to_database = validated_data.get('save_to_database', False)
 
-            if not creator_commission_rate:
-                return Response(
-                    {"error": "Missing required field: creator_commission_rate"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+            logger.info(f"✅ Validated data - campaign_id: {campaign_id}, product_id: {product_id}, commission_rate: {commission_rate}")
 
-            # Validate commission rate
-            try:
-                commission_rate = int(creator_commission_rate)
-                if commission_rate < 100 or commission_rate > 5000:
-                    return Response(
-                        {"error": "creator_commission_rate must be between 100 (1.00%) and 5000 (50.00%)"},
-                        status=status.HTTP_400_BAD_REQUEST
-                    )
-            except (ValueError, TypeError):
-                return Response(
-                    {"error": "creator_commission_rate must be a valid integer"},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
 
-            # Optional fields
-            creator = request.data.get('creator', 'test_creator')
-            discord_id = request.data.get('discord_id', '000000000000000000')
-            save_to_database = request.data.get('save_to_database', False)
 
             logger.info(f"🔗 Generating affiliate link for campaign {campaign_id}, product {product_id}")
             logger.info(f"💰 Commission rate: {commission_rate} ({commission_rate/100:.2f}%)")
