@@ -1296,14 +1296,19 @@ class PartnerAPI(TikTokAuthMixin):
 
             # Extract link data
             data = response_data.get("data", {})
-            affiliate_link = data.get("promotion_link", "")
+            # TikTok API returns 'product_promotion_link' not 'promotion_link'
+            affiliate_link = data.get("product_promotion_link", "") or data.get("promotion_link", "")
             link_id = data.get("link_id", "")
+
+            logger.info(f"🔍 Extracted affiliate_link: {affiliate_link}")
+            logger.info(f"🔍 Extracted link_id: {link_id}")
 
             if not affiliate_link:
                 logger.error("❌ No affiliate link returned in response")
+                logger.error(f"🔍 Available data keys: {list(data.keys())}")
                 raise Exception("No affiliate link generated")
 
-            logger.info(f"✅ Successfully generated affiliate link: {affiliate_link[:50]}...")
+            logger.info(f"✅ Successfully generated affiliate link: {affiliate_link}")
 
             return {
                 "affiliate_link": affiliate_link,
