@@ -120,12 +120,39 @@ class SampleProductMatchingService:
         if sample_app.commission_rate:
             commission_percentage = f"{sample_app.commission_rate / 100:.2f}%"
         
-        # Prepare match data
+        # Prepare match data - handle creator field properly
+        creator_value = ''
+        discord_id_value = ''
+
+        if sample_app.creator:
+            # Creator is a ForeignKey to TTCreator, get the username
+            if hasattr(sample_app.creator, 'username') and sample_app.creator.username:
+                creator_value = sample_app.creator.username
+            elif hasattr(sample_app.creator, '__str__'):
+                creator_value = str(sample_app.creator)
+            else:
+                creator_value = str(sample_app.creator)
+
+        # discord_id is a CharField in NewSampleApplication, but let's be safe
+        if sample_app.discord_id:
+            discord_id_value = str(sample_app.discord_id)
+        elif sample_app.creator and hasattr(sample_app.creator, 'discord_id'):
+            # Fallback: get discord_id from the TTCreator if not in NewSampleApplication
+            if hasattr(sample_app.creator.discord_id, 'discord_id'):
+                # TTCreator.discord_id is a OneToOneField to User, get the discord_id from User
+                discord_id_value = str(sample_app.creator.discord_id.discord_id)
+            else:
+                discord_id_value = str(sample_app.creator.discord_id)
+
+        # Log the extracted values for debugging
+        logger.debug(f"🔍 Extracted creator: '{creator_value}' (type: {type(creator_value)})")
+        logger.debug(f"🔍 Extracted discord_id: '{discord_id_value}' (type: {type(discord_id_value)})")
+
         match_data = {
-            'creator': sample_app.creator or '',
-            'discord_id': sample_app.discord_id or '',
-            'sample_application_id': sample_app.sample_application_id or '',
-            'sample_product_id': sample_app.sample_product_id or '',
+            'creator': creator_value,
+            'discord_id': discord_id_value,
+            'sample_application_id': str(sample_app.sample_application_id) if sample_app.sample_application_id else '',
+            'sample_product_id': str(sample_app.sample_product_id) if sample_app.sample_product_id else '',
             'campaign_id': campaign_product.campaign_id,
             'product_id': campaign_product.product_id,
             'product_name': campaign_product.name,
@@ -154,11 +181,20 @@ class SampleProductMatchingService:
         }
         
         # Use update_or_create to handle duplicates
-        match, created = SampleProductMatch.objects.update_or_create(
-            sample_application_id=sample_app.sample_application_id,
-            product_id=campaign_product.product_id,
-            defaults=match_data
-        )
+        try:
+            match, created = SampleProductMatch.objects.update_or_create(
+                sample_application_id=str(sample_app.sample_application_id) if sample_app.sample_application_id else '',
+                product_id=str(campaign_product.product_id) if campaign_product.product_id else '',
+                defaults=match_data
+            )
+        except Exception as create_error:
+            logger.error(f"❌ Failed to create/update SampleProductMatch:")
+            logger.error(f"   Sample App ID: {sample_app.sample_application_id}")
+            logger.error(f"   Product ID: {campaign_product.product_id}")
+            logger.error(f"   Creator value: '{creator_value}' (type: {type(creator_value)})")
+            logger.error(f"   Discord ID value: '{discord_id_value}' (type: {type(discord_id_value)})")
+            logger.error(f"   Error: {str(create_error)}")
+            raise create_error
         
         return {
             'created': created,
