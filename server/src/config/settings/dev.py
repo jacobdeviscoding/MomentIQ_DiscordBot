@@ -31,14 +31,21 @@ CELERY_TASK_ROUTES = (route_task,)
 CELERY_BEAT_SCHEDULE = {
     "sync_all_sample_applications": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
-        "schedule": crontab(minute="05", hour="0"),  # Daily at GMT+0 00:00 AM
+        "schedule": crontab(minute="05", hour="0"),  # Daily at GMT+0 00:05 AM
         # For testing: uncomment next line to run every 2 minutes
         # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
+    "match_sample_products": {
+        "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
+        "schedule": crontab(minute="20", hour="0"),  # Daily at GMT+0 00:20 AM (15 minutes after sample apps sync)
+        # For testing: uncomment next line to run every 4 minutes
+        # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
+        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
+    },
     "sync_all_showcase_products": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
-        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 23:30 (30 minutes before sample apps)
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
         # For testing: uncomment next line to run every 3 minutes
         # "schedule": crontab(minute="*/3"),  # Every 3 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string

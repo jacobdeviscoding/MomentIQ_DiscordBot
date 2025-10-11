@@ -4,6 +4,8 @@ from core.logger import logger
 from core.constants import CeleryQueue
 from tiktok.models import TTCreator
 from tiktok.services.sample_applications import SampleApplicationService
+from tiktok.services.sample_product_matching import SampleProductMatchingService
+from tiktok.services.affiliate_links import AffiliateLinkService
 from integration.tiktok import CreatorAPI
 
 
@@ -281,3 +283,58 @@ def sync_all_showcase_products():
         "skipped_duplicates": skipped_duplicates,
         "unique_discord_ids_processed": len(processed_discord_ids)
     }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:match_sample_products")
+def match_sample_products():
+    """
+    Daily task to match sample applications with campaign products.
+    This task runs automatically 15 minutes after sample applications sync.
+
+    Creates SampleProductMatch records for products that exist in both:
+    - Sample applications (from creators requesting samples)
+    - Campaign products (from partner campaigns with commission rates)
+    """
+    logger.info("🔍 Starting daily sample product matching process")
+
+    try:
+        # Initialize the matching service
+        matching_service = SampleProductMatchingService()
+
+        # Run the matching process
+        result = matching_service.match_new_sample_applications()
+
+        # Log results
+        logger.info(f"🎉 Sample product matching completed:")
+        logger.info(f"   📊 Total sample apps processed: {result['total_sample_apps']}")
+        logger.info(f"   🎯 Matches found: {result['matches_found']}")
+        logger.info(f"   ✅ New matches created: {result['matches_created']}")
+        logger.info(f"   🔄 Existing matches updated: {result['matches_updated']}")
+        logger.info(f"   ❌ No matches found: {result['no_matches']}")
+        logger.info(f"   🚨 Errors: {len(result['errors'])}")
+
+        if result['errors']:
+            logger.warning("⚠️ Errors encountered during matching:")
+            for error in result['errors']:
+                logger.warning(f"   - {error}")
+
+        # Note: Affiliate link generation and showcase replacement now happens
+        # automatically within the matching service when better commissions are found
+
+        # Add status and return
+        result['status'] = 'completed'
+        return result
+
+    except Exception as e:
+        error_msg = f"Failed to match sample products: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        return {
+            "status": "error",
+            "error": error_msg,
+            "total_sample_apps": 0,
+            "matches_found": 0,
+            "matches_created": 0,
+            "matches_updated": 0,
+            "no_matches": 0,
+            "errors": [error_msg]
+        }

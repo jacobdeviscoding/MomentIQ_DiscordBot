@@ -322,6 +322,38 @@ class SampleProductMatchingService:
             logger.info(f"✅ Generated affiliate link for {match.creator}: +{improvement/100:.2f}% better commission")
             logger.info(f"🔗 Link: {affiliate_link.affiliate_link[:50]}...")
 
+            # Automatically replace showcase product with better commission version
+            try:
+                logger.info(f"🔄 Automatically replacing showcase product with better commission...")
+                from integration.tiktok import TikTokCreatorAPI
+
+                creator_api = TikTokCreatorAPI()
+
+                # Step 1: Remove the old product from showcase
+                logger.info(f"🗑️ Removing product {match.product_id} from showcase")
+                remove_result = creator_api.remove_the_showcase_product(
+                    discord_id=match.discord_id,
+                    product_ids=[match.product_id]
+                )
+
+                # Step 2: Add the product back with new affiliate link
+                logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
+                add_result = creator_api.add_product_to_showcase(
+                    data=[affiliate_link.affiliate_link],
+                    discord_id=match.discord_id
+                )
+
+                # Update the affiliate link record to mark it as used in showcase
+                affiliate_link.used_in_showcase = True
+                affiliate_link.showcase_updated_at = timezone.now()
+                affiliate_link.save()
+
+                logger.info(f"🎉 Successfully replaced showcase product with {match.campaign_total_commission_rate/100:.2f}% commission")
+
+            except Exception as showcase_error:
+                logger.error(f"❌ Failed to replace showcase product: {str(showcase_error)}")
+                # Don't raise - affiliate link was still created successfully
+
         except Exception as link_error:
             logger.error(f"❌ Failed to generate affiliate link for {match.creator} - {match.product_id}: {str(link_error)}")
             # Don't raise the error - we don't want to fail the entire matching process
