@@ -3,6 +3,7 @@ from django.db import transaction, models
 from django.utils import timezone
 from core.logger import logger
 from tiktok.models import SampleProductMatch, AffiliateLink
+from integration.tiktok import TikTokCreatorAPI
 
 
 class AffiliateLinkService:
@@ -96,7 +97,21 @@ class AffiliateLinkService:
             "links_failed": links_failed,
             "errors": errors
         }
-        
+
+        # Automatically replace showcase products with better commission versions
+        if links_generated > 0:
+            logger.info("🔄 Starting automatic showcase product replacement...")
+            try:
+                replacement_result = self.replace_showcase_products_with_better_commissions()
+                result["showcase_replacements"] = replacement_result['products_replaced']
+                logger.info(f"✅ Showcase replacement: {replacement_result['products_replaced']} products updated")
+            except Exception as e:
+                logger.error(f"❌ Showcase replacement failed: {str(e)}")
+                errors.append(f"Showcase replacement failed: {str(e)}")
+                result["showcase_replacements"] = 0
+        else:
+            result["showcase_replacements"] = 0
+
         logger.info(f"🎉 Affiliate link generation completed: {result}")
         return result
     
@@ -219,6 +234,106 @@ class AffiliateLinkService:
         links = AffiliateLink.objects.filter(creator=creator, link_status='ACTIVE')
         count = links.count()
         links.update(link_status='INACTIVE')
-        
+
         logger.info(f"🔒 Deactivated {count} affiliate links for creator {creator}")
         return count
+
+    def replace_showcase_products_with_better_commissions(self, limit: Optional[int] = None) -> Dict[str, Any]:
+        """
+        Replace showcase products with higher commission versions after generating affiliate links.
+
+        This method:
+        1. Finds affiliate links with better commission rates
+        2. Removes the old product from showcase
+        3. Adds the same product back with new affiliate link and higher commission
+
+        Args:
+            limit: Optional limit on number of products to process
+
+        Returns:
+            Dict with replacement statistics
+        """
+        logger.info("🔄 Starting showcase product replacement with better commissions")
+
+        start_time = timezone.now()
+        total_processed = 0
+        products_replaced = 0
+        errors = []
+
+        try:
+            # Find affiliate links that have better commission rates than original sample rates
+            affiliate_links_query = AffiliateLink.objects.filter(
+                sample_product_match__isnull=False,
+                sample_product_match__sample_commission_rate__isnull=False,
+                used_commission_rate__gt=models.F('sample_product_match__sample_commission_rate')
+            ).select_related('sample_product_match')
+
+            if limit:
+                affiliate_links_query = affiliate_links_query[:limit]
+
+            affiliate_links = list(affiliate_links_query)
+            logger.info(f"📊 Found {len(affiliate_links)} affiliate links with better commissions")
+
+            for affiliate_link in affiliate_links:
+                total_processed += 1
+
+                try:
+                    match = affiliate_link.sample_product_match
+                    discord_id = match.discord_id
+                    product_id = match.product_id
+
+                    logger.info(f"🔄 Processing product {product_id} for user {match.creator} (Discord: {discord_id})")
+                    logger.info(f"💰 Commission upgrade: {match.sample_commission_rate/100:.2f}% → {affiliate_link.used_commission_rate/100:.2f}%")
+
+                    # Initialize TikTok Creator API
+                    creator_api = TikTokCreatorAPI()
+
+                    # Step 1: Remove the old product from showcase
+                    logger.info(f"🗑️ Removing product {product_id} from showcase")
+                    remove_result = creator_api.remove_the_showcase_product(
+                        discord_id=discord_id,
+                        product_ids=[product_id]
+                    )
+                    logger.info(f"✅ Remove result: {remove_result}")
+
+                    # Step 2: Add the product back with new affiliate link
+                    logger.info(f"➕ Adding product {product_id} back to showcase with affiliate link")
+                    add_result = creator_api.add_product_to_showcase(
+                        data=[affiliate_link.affiliate_link],
+                        discord_id=discord_id
+                    )
+                    logger.info(f"✅ Add result: {add_result}")
+
+                    # Update the affiliate link record to mark it as used in showcase
+                    affiliate_link.used_in_showcase = True
+                    affiliate_link.showcase_updated_at = timezone.now()
+                    affiliate_link.save()
+
+                    products_replaced += 1
+                    logger.info(f"🎉 Successfully replaced product {product_id} with {affiliate_link.used_commission_rate/100:.2f}% commission")
+
+                except Exception as e:
+                    error_msg = f"Failed to replace product {affiliate_link.product_id}: {str(e)}"
+                    logger.error(f"❌ {error_msg}")
+                    errors.append(error_msg)
+                    continue
+
+        except Exception as e:
+            error_msg = f"Error in showcase replacement process: {str(e)}"
+            logger.error(f"❌ {error_msg}")
+            errors.append(error_msg)
+
+        processing_time = (timezone.now() - start_time).total_seconds()
+
+        logger.info(f"🏁 Showcase replacement completed:")
+        logger.info(f"   📊 Total processed: {total_processed}")
+        logger.info(f"   🔄 Products replaced: {products_replaced}")
+        logger.info(f"   ❌ Errors: {len(errors)}")
+        logger.info(f"   ⏱️ Processing time: {processing_time:.2f}s")
+
+        return {
+            'total_processed': total_processed,
+            'products_replaced': products_replaced,
+            'errors': errors,
+            'processing_time': f"{processing_time:.2f}s"
+        }
