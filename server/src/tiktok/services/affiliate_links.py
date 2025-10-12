@@ -266,6 +266,7 @@ class AffiliateLinkService:
                 sample_product_match__isnull=False,
                 sample_product_match__sample_commission_rate__isnull=False,
                 used_commission_rate__gt=models.F('sample_product_match__sample_commission_rate')
+                # Note: Will add used_in_showcase=False filter when field is available
             ).select_related('sample_product_match')
 
             if limit:
@@ -305,9 +306,12 @@ class AffiliateLinkService:
                     logger.info(f"✅ Add result: {add_result}")
 
                     # Update the affiliate link record to mark it as used in showcase
-                    affiliate_link.used_in_showcase = True
-                    affiliate_link.showcase_updated_at = timezone.now()
-                    affiliate_link.save()
+                    # Note: Showcase tracking fields will be added in future migration
+                    # affiliate_link.used_in_showcase = True
+                    # affiliate_link.showcase_updated_at = timezone.now()
+                    # affiliate_link.save()
+
+                    logger.info(f"📝 Note: Showcase tracking will be added in future update")
 
                     products_replaced += 1
                     logger.info(f"🎉 Successfully replaced product {product_id} with {affiliate_link.used_commission_rate/100:.2f}% commission")

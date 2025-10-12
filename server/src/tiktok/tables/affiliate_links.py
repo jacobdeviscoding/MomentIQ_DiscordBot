@@ -43,10 +43,6 @@ class AffiliateLink(CreatedAndUpdatedAtMixin):
     generated_at = models.DateTimeField(auto_now_add=True, db_index=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
     usage_count = models.IntegerField(default=0)
-
-    # Showcase integration tracking
-    used_in_showcase = models.BooleanField(default=False, help_text="Whether this link has been used to replace a showcase product")
-    showcase_updated_at = models.DateTimeField(null=True, blank=True, help_text="When the showcase was updated with this link")
     
     # References to related records
     sample_product_match = models.ForeignKey(
