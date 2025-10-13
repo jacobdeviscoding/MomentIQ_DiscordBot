@@ -384,39 +384,97 @@ class SampleProductMatchingService:
             logger.info(f"🔗 Link: {affiliate_link.affiliate_link[:50]}...")
 
             # Automatically replace showcase product with better commission version
-            try:
-                logger.info(f"🔄 Automatically replacing showcase product with better commission...")
-                from integration.tiktok import TikTokCreatorAPI
+            self._replace_showcase_product_with_affiliate_link(match, affiliate_link)
 
-                creator_api = TikTokCreatorAPI()
+        except Exception as link_error:
+            logger.error(f"❌ Failed to generate affiliate link for {match.creator} - {match.product_id}: {str(link_error)}")
+            # Don't raise the error - we don't want to fail the entire matching process
 
-                # Step 1: Remove the old product from showcase
-                logger.info(f"🗑️ Removing product {match.product_id} from showcase")
-                remove_result = creator_api.remove_the_showcase_product(
-                    discord_id=match.discord_id,
-                    product_ids=[match.product_id]
-                )
+    def _replace_showcase_product_with_affiliate_link(self, match: 'SampleProductMatch', affiliate_link: 'AffiliateLink') -> None:
+        """
+        Replace a showcase product with an affiliate link and create a ShowcaseUpdate record.
 
-                # Step 2: Add the product back with new affiliate link
-                logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
-                add_result = creator_api.add_product_to_showcase(
-                    data=[affiliate_link.affiliate_link],
-                    discord_id=match.discord_id
-                )
+        Args:
+            match: The SampleProductMatch that triggered the replacement
+            affiliate_link: The AffiliateLink to use for replacement
+        """
+        from tiktok.models import ShowcaseUpdate
+        from integration.tiktok import TikTokCreatorAPI
+        from django.utils import timezone
+
+        # Calculate commission improvement
+        old_commission = match.sample_commission_rate or 0
+        new_commission = affiliate_link.used_commission_rate
+        commission_improvement = new_commission - old_commission
+
+        # Create ShowcaseUpdate record
+        showcase_update = ShowcaseUpdate.objects.create(
+            creator=match.creator,
+            discord_id=match.discord_id,
+            product_id=match.product_id,
+            product_name=match.product_name,
+            shop_name=match.shop_name,
+            old_commission_rate=old_commission,
+            new_commission_rate=new_commission,
+            commission_improvement=commission_improvement,
+            affiliate_link=affiliate_link.affiliate_link,
+            link_id=affiliate_link.link_id,
+            replacement_status='IN_PROGRESS',
+            replacement_method='AUTOMATIC',
+            affiliate_link_record=affiliate_link,
+            sample_product_match=match
+        )
+
+        logger.info(f"🔄 Starting showcase replacement for {match.creator}: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
+
+        try:
+            creator_api = TikTokCreatorAPI()
+
+            # Step 1: Remove the old product from showcase
+            logger.info(f"🗑️ Removing product {match.product_id} from showcase")
+            remove_result = creator_api.remove_the_showcase_product(
+                discord_id=match.discord_id,
+                product_ids=[match.product_id]
+            )
+
+            # Update showcase update record
+            showcase_update.remove_api_success = remove_result.get('success', False) if isinstance(remove_result, dict) else bool(remove_result)
+            showcase_update.remove_api_response = remove_result if isinstance(remove_result, dict) else {'result': str(remove_result)}
+            showcase_update.save()
+
+            logger.info(f"🗑️ Remove result: {remove_result}")
+
+            # Step 2: Add the product back with new affiliate link
+            logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
+            add_result = creator_api.add_product_to_showcase(
+                data=[affiliate_link.affiliate_link],
+                discord_id=match.discord_id
+            )
+
+            # Update showcase update record
+            showcase_update.add_api_success = add_result.get('success', False) if isinstance(add_result, dict) else bool(add_result)
+            showcase_update.add_api_response = add_result if isinstance(add_result, dict) else {'result': str(add_result)}
+            showcase_update.save()
+
+            logger.info(f"➕ Add result: {add_result}")
+
+            # Mark as completed if both operations succeeded
+            if showcase_update.remove_api_success and showcase_update.add_api_success:
+                showcase_update.mark_as_completed()
 
                 # Update the affiliate link record to mark it as used in showcase
                 affiliate_link.used_in_showcase = True
                 affiliate_link.showcase_updated_at = timezone.now()
                 affiliate_link.save()
 
-                logger.info(f"📝 Showcase updated with affiliate link: {affiliate_link.affiliate_link[:50]}...")
+                logger.info(f"🎉 Successfully replaced showcase product with {new_commission/100:.2f}% commission")
+                logger.info(f"📝 ShowcaseUpdate record created: ID {showcase_update.id}")
+            else:
+                showcase_update.mark_as_failed("One or both API operations failed")
+                logger.error(f"❌ Showcase replacement failed - API operations unsuccessful")
 
-                logger.info(f"🎉 Successfully replaced showcase product with {match.campaign_total_commission_rate/100:.2f}% commission")
-
-            except Exception as showcase_error:
-                logger.error(f"❌ Failed to replace showcase product: {str(showcase_error)}")
-                # Don't raise - affiliate link was still created successfully
-
-        except Exception as link_error:
-            logger.error(f"❌ Failed to generate affiliate link for {match.creator} - {match.product_id}: {str(link_error)}")
-            # Don't raise the error - we don't want to fail the entire matching process
+        except Exception as showcase_error:
+            error_msg = f"Failed to replace showcase product: {str(showcase_error)}"
+            showcase_update.mark_as_failed(error_msg)
+            logger.error(f"❌ {error_msg}")
+            # Don't raise - affiliate link was still created successfully

@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch, AffiliateLink
+from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch, AffiliateLink, ShowcaseUpdate
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -952,3 +952,138 @@ class AffiliateLinkAdmin(admin.ModelAdmin):
 
 
 admin.site.register(AffiliateLink, AffiliateLinkAdmin)
+
+
+class ShowcaseUpdateAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "creator",
+        "discord_id",
+        "product_name_truncated",
+        "old_commission_percentage",
+        "new_commission_percentage",
+        "commission_improvement_percentage",
+        "replacement_status",
+        "replacement_method",
+        "remove_api_success",
+        "add_api_success",
+        "replacement_started_at",
+        "replacement_completed_at",
+    )
+    list_filter = (
+        "replacement_status",
+        "replacement_method",
+        "remove_api_success",
+        "add_api_success",
+        "shop_name",
+        "replacement_started_at",
+        "replacement_completed_at",
+    )
+    search_fields = (
+        "creator",
+        "discord_id",
+        "product_id",
+        "product_name",
+        "shop_name",
+        "affiliate_link",
+    )
+    readonly_fields = (
+        "replacement_started_at",
+        "replacement_completed_at",
+        "duration_seconds",
+        "is_successful",
+        "remove_api_response",
+        "add_api_response",
+    )
+    ordering = ["-replacement_started_at"]
+
+    def product_name_truncated(self, obj):
+        """Return truncated product name for display"""
+        if obj.product_name:
+            return obj.product_name[:50] + "..." if len(obj.product_name) > 50 else obj.product_name
+        return "-"
+    product_name_truncated.short_description = "Product Name"
+
+    def old_commission_percentage(self, obj):
+        """Return formatted old commission percentage"""
+        return obj.old_commission_percentage
+    old_commission_percentage.short_description = "Old Commission"
+
+    def new_commission_percentage(self, obj):
+        """Return formatted new commission percentage"""
+        return obj.new_commission_percentage
+    new_commission_percentage.short_description = "New Commission"
+
+    def commission_improvement_percentage(self, obj):
+        """Return formatted commission improvement"""
+        return obj.commission_improvement_percentage
+    commission_improvement_percentage.short_description = "Improvement"
+
+    def duration_seconds(self, obj):
+        """Return replacement duration in seconds"""
+        duration = obj.duration_seconds
+        if duration is not None:
+            return f"{duration:.2f}s"
+        return "-"
+    duration_seconds.short_description = "Duration"
+
+    def is_successful(self, obj):
+        """Return success status"""
+        return obj.is_successful
+    is_successful.boolean = True
+    is_successful.short_description = "Success"
+
+    fieldsets = (
+        ("Creator Information", {
+            "fields": ("creator", "discord_id")
+        }),
+        ("Product Information", {
+            "fields": ("product_id", "product_name", "shop_name")
+        }),
+        ("Commission Information", {
+            "fields": ("old_commission_rate", "new_commission_rate", "commission_improvement")
+        }),
+        ("Affiliate Link", {
+            "fields": ("affiliate_link", "link_id")
+        }),
+        ("Replacement Process", {
+            "fields": ("replacement_status", "replacement_method", "replacement_started_at", "replacement_completed_at", "duration_seconds")
+        }),
+        ("API Operations", {
+            "fields": ("remove_api_success", "add_api_success", "remove_api_response", "add_api_response")
+        }),
+        ("Error Tracking", {
+            "fields": ("error_message", "retry_count")
+        }),
+        ("Related Records", {
+            "fields": ("affiliate_link_record", "sample_product_match")
+        }),
+    )
+
+    actions = ["retry_failed_replacements", "mark_as_completed"]
+
+    def retry_failed_replacements(self, request, queryset):
+        """Retry failed showcase replacements"""
+        failed_updates = queryset.filter(replacement_status='FAILED')
+        count = 0
+
+        for update in failed_updates:
+            try:
+                # Reset status and increment retry count
+                update.replacement_status = 'PENDING'
+                update.increment_retry()
+                count += 1
+            except Exception as e:
+                self.message_user(request, f'Failed to retry update {update.id}: {str(e)}', level='ERROR')
+
+        self.message_user(request, f'{count} failed replacements marked for retry.')
+    retry_failed_replacements.short_description = "Retry failed replacements"
+
+    def mark_as_completed(self, request, queryset):
+        """Mark selected updates as completed"""
+        updated = queryset.update(replacement_status='COMPLETED')
+        self.message_user(request, f'{updated} updates marked as completed.')
+    mark_as_completed.short_description = "Mark as completed"
+
+
+admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)
