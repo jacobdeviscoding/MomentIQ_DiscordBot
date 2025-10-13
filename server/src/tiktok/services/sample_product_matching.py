@@ -479,3 +479,48 @@ class SampleProductMatchingService:
             showcase_update.mark_as_failed(error_msg)
             logger.error(f"❌ {error_msg}")
             # Don't raise - affiliate link was still created successfully
+
+    def _replace_showcase_product_simple(self, match: 'SampleProductMatch', affiliate_link: 'AffiliateLink') -> None:
+        """
+        Simple showcase product replacement without ShowcaseUpdate tracking.
+        Used temporarily until ShowcaseUpdate table is created.
+        """
+        from integration.tiktok import TikTokCreatorAPI
+        from django.utils import timezone
+
+        old_commission = match.sample_commission_rate or 0
+        new_commission = affiliate_link.used_commission_rate
+        commission_improvement = new_commission - old_commission
+
+        logger.info(f"🔄 Starting simple showcase replacement for {match.creator}: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
+
+        try:
+            creator_api = TikTokCreatorAPI()
+
+            # Step 1: Remove the old product from showcase
+            logger.info(f"🗑️ Removing product {match.product_id} from showcase")
+            remove_result = creator_api.remove_the_showcase_product(
+                discord_id=match.discord_id,
+                product_ids=[match.product_id]
+            )
+            logger.info(f"🗑️ Remove result: {remove_result}")
+
+            # Step 2: Add the product back with new affiliate link
+            logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
+            add_result = creator_api.add_product_to_showcase(
+                data=[affiliate_link.affiliate_link],
+                discord_id=match.discord_id
+            )
+            logger.info(f"➕ Add result: {add_result}")
+
+            # Update the affiliate link record to mark it as used in showcase
+            affiliate_link.used_in_showcase = True
+            affiliate_link.showcase_updated_at = timezone.now()
+            affiliate_link.save()
+
+            logger.info(f"🎉 Successfully replaced showcase product with {new_commission/100:.2f}% commission")
+            logger.info(f"📝 AffiliateLink updated: used_in_showcase=True")
+
+        except Exception as showcase_error:
+            logger.error(f"❌ Failed to replace showcase product: {str(showcase_error)}")
+            # Don't raise - affiliate link was still created successfully
