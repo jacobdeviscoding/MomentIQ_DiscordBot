@@ -56,8 +56,8 @@ def test_automatic_workflow():
     # Show some sample data
     print(f"\n📋 Sample Applications (first 3):")
     for app in sample_apps[:3]:
-        print(f"   • {app.creator} | {app.sample_product_id} | {app.product_name}")
-        print(f"     Sample Commission: {app.sample_commission_rate/100:.2f}%" if app.sample_commission_rate else "     Sample Commission: N/A")
+        print(f"   • {app.creator} | {app.sample_product_id} | {app.product_title}")
+        print(f"     Sample Commission: {app.commission_rate/100:.2f}%" if app.commission_rate else "     Sample Commission: N/A")
     
     print(f"\n📦 Campaign Products (first 3):")
     for product in campaign_products[:3]:

@@ -53,48 +53,61 @@ class SampleProductMatchingService:
         no_matches = 0
         errors = []
         
-        with transaction.atomic():
-            for i, sample_app in enumerate(sample_applications, 1):
-                try:
-                    logger.debug(f"🔍 Processing sample app {i}/{len(sample_applications)}: {sample_app.sample_product_id}")
-                    
-                    # Search for matching campaign products
-                    matching_products = CampaignProduct.objects.filter(
-                        product_id=sample_app.sample_product_id
-                    )
-                    
-                    if not matching_products.exists():
-                        logger.debug(f"❌ No campaign product found for sample product ID: {sample_app.sample_product_id}")
-                        no_matches += 1
-                        continue
-                    
-                    # Process each matching product (there might be multiple campaigns with same product)
-                    for campaign_product in matching_products:
-                        try:
+        # Process each sample application individually with its own transaction
+        for i, sample_app in enumerate(sample_applications, 1):
+            try:
+                logger.debug(f"🔍 Processing sample app {i}/{len(sample_applications)}: {sample_app.sample_product_id}")
+
+                # Search for matching campaign products
+                matching_products = CampaignProduct.objects.filter(
+                    product_id=sample_app.sample_product_id
+                )
+
+                if not matching_products.exists():
+                    logger.debug(f"❌ No campaign product found for sample product ID: {sample_app.sample_product_id}")
+                    no_matches += 1
+                    continue
+
+                # Process each matching product (there might be multiple campaigns with same product)
+                for campaign_product in matching_products:
+                    try:
+                        # Use individual transaction for each match creation
+                        with transaction.atomic():
                             match_result = self._create_or_update_match(sample_app, campaign_product)
-                            
+
+                            # Check if the match creation was successful
+                            if match_result.get('error'):
+                                error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {match_result['error']}"
+                                logger.error(f"❌ {error_msg}")
+                                errors.append(error_msg)
+                                continue
+
                             if match_result['created']:
                                 matches_created += 1
                                 logger.info(f"✅ Created new match: {sample_app.creator} - {campaign_product.name[:50]}")
                             elif match_result['updated']:
                                 matches_updated += 1
                                 logger.info(f"🔄 Updated existing match: {sample_app.creator} - {campaign_product.name[:50]}")
-                            
+
                             matches_found += 1
 
-                            # Check if we should generate an affiliate link
-                            if match_result.get('match'):
+                        # Check if we should generate an affiliate link (outside the transaction)
+                        if match_result.get('match'):
+                            try:
                                 self._check_and_generate_affiliate_link(match_result['match'])
+                            except Exception as affiliate_error:
+                                logger.error(f"❌ Failed to generate affiliate link for match {match_result['match'].id}: {str(affiliate_error)}")
+                                # Don't add to errors - the match was still created successfully
 
-                        except Exception as match_error:
-                            error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
-                            logger.error(f"❌ {error_msg}")
-                            errors.append(error_msg)
-                    
-                except Exception as app_error:
-                    error_msg = f"Failed to process sample application {sample_app.sample_application_id}: {str(app_error)}"
-                    logger.error(f"❌ {error_msg}")
-                    errors.append(error_msg)
+                    except Exception as match_error:
+                        error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
+                        logger.error(f"❌ {error_msg}")
+                        errors.append(error_msg)
+
+            except Exception as app_error:
+                error_msg = f"Failed to process sample application {sample_app.sample_application_id}: {str(app_error)}"
+                logger.error(f"❌ {error_msg}")
+                errors.append(error_msg)
         
         result = {
             "total_sample_apps": len(sample_applications),
@@ -152,53 +165,101 @@ class SampleProductMatchingService:
         logger.debug(f"🔍 Extracted creator: '{creator_value}' (type: {type(creator_value)})")
         logger.debug(f"🔍 Extracted discord_id: '{discord_id_value}' (type: {type(discord_id_value)})")
 
-        match_data = {
-            'creator': creator_value,
-            'discord_id': discord_id_value,
-            'sample_application_id': str(sample_app.sample_application_id) if sample_app.sample_application_id else '',
-            'sample_product_id': str(sample_app.sample_product_id) if sample_app.sample_product_id else '',
-            'campaign_id': campaign_product.campaign_id,
-            'product_id': campaign_product.product_id,
-            'product_name': campaign_product.name,
-            'shop_name': campaign_product.shop_name,
-            'sample_commission_rate': sample_app.commission_rate,
-            'sample_commission_rate_percentage': commission_percentage,
-            'campaign_total_commission_rate': campaign_product.total_commission_rate,
-            'campaign_creator_commission_rate': campaign_product.creator_commission_rate,
-            'campaign_partner_commission_rate': campaign_product.partner_commission_rate,
-            'campaign_open_collaboration_commission_rate': campaign_product.open_collaboration_commission_rate,
-            'category_id': campaign_product.category_id,
-            'category_name': campaign_product.category_name,
-            'review_status': campaign_product.review_status,
-            'is_available': campaign_product.is_available,
-            'lowest_price_amount': campaign_product.lowest_price_amount,
-            'lowest_price_currency': campaign_product.lowest_price_currency,
-            'highest_price_amount': campaign_product.highest_price_amount,
-            'highest_price_currency': campaign_product.highest_price_currency,
-            'inventory': campaign_product.inventory,
-            'product_sales': campaign_product.product_sales,
-            'sample_quota': campaign_product.sample_quota,
-            'match_status': 'ACTIVE',
-            'last_synced_at': timezone.now(),
-            'sample_application_record': sample_app,
-            'campaign_product_record': campaign_product,
-        }
+
         
         # Use update_or_create to handle duplicates
         try:
+            # Validate all required fields before attempting database operation
+            validation_errors = []
+
+            if not sample_app.sample_application_id:
+                validation_errors.append("Sample application ID is required")
+            if not campaign_product.product_id:
+                validation_errors.append("Campaign product ID is required")
+            if not creator_value:
+                validation_errors.append("Creator value is required")
+            if not discord_id_value:
+                validation_errors.append("Discord ID value is required")
+            if not campaign_product.campaign_id:
+                validation_errors.append("Campaign ID is required")
+            if not campaign_product.name:
+                validation_errors.append("Product name is required")
+            if not campaign_product.shop_name:
+                validation_errors.append("Shop name is required")
+            if not campaign_product.review_status:
+                validation_errors.append("Review status is required")
+
+            if validation_errors:
+                error_msg = f"Validation failed: {'; '.join(validation_errors)}"
+                logger.error(f"❌ {error_msg}")
+                return {
+                    'created': False,
+                    'updated': False,
+                    'match': None,
+                    'error': error_msg
+                }
+
+            # Ensure all string fields are properly converted and not None
+            safe_match_data = {
+                'creator': str(creator_value)[:200],  # Truncate to max length
+                'discord_id': str(discord_id_value)[:100],
+                'sample_application_id': str(sample_app.sample_application_id)[:100],
+                'sample_product_id': str(sample_app.sample_product_id)[:100] if sample_app.sample_product_id else '',
+                'campaign_id': str(campaign_product.campaign_id)[:100],
+                'product_id': str(campaign_product.product_id)[:100],
+                'product_name': str(campaign_product.name)[:1000],
+                'shop_name': str(campaign_product.shop_name)[:200],
+                'review_status': str(campaign_product.review_status)[:50],
+                # Optional fields (can be None)
+                'sample_commission_rate': sample_app.commission_rate,
+                'sample_commission_rate_percentage': commission_percentage,
+                'campaign_total_commission_rate': campaign_product.total_commission_rate,
+                'campaign_creator_commission_rate': campaign_product.creator_commission_rate,
+                'campaign_partner_commission_rate': campaign_product.partner_commission_rate,
+                'campaign_open_collaboration_commission_rate': campaign_product.open_collaboration_commission_rate,
+                'category_id': str(campaign_product.category_id)[:100] if campaign_product.category_id else None,
+                'category_name': str(campaign_product.category_name)[:200] if campaign_product.category_name else None,
+                'is_available': bool(campaign_product.is_available) if campaign_product.is_available is not None else True,
+                'lowest_price_amount': str(campaign_product.lowest_price_amount)[:50] if campaign_product.lowest_price_amount else None,
+                'lowest_price_currency': str(campaign_product.lowest_price_currency)[:10] if campaign_product.lowest_price_currency else None,
+                'highest_price_amount': str(campaign_product.highest_price_amount)[:50] if campaign_product.highest_price_amount else None,
+                'highest_price_currency': str(campaign_product.highest_price_currency)[:10] if campaign_product.highest_price_currency else None,
+                'inventory': campaign_product.inventory,
+                'product_sales': campaign_product.product_sales,
+                'sample_quota': campaign_product.sample_quota,
+                'match_status': 'ACTIVE',
+                'last_synced_at': timezone.now(),
+                'sample_application_record': sample_app,
+                'campaign_product_record': campaign_product,
+            }
+
             match, created = SampleProductMatch.objects.update_or_create(
-                sample_application_id=str(sample_app.sample_application_id) if sample_app.sample_application_id else '',
-                product_id=str(campaign_product.product_id) if campaign_product.product_id else '',
-                defaults=match_data
+                sample_application_id=str(sample_app.sample_application_id),
+                product_id=str(campaign_product.product_id),
+                defaults=safe_match_data
             )
+
+            logger.debug(f"{'✅ Created' if created else '🔄 Updated'} match: {creator_value} - {campaign_product.name[:30]}")
+
         except Exception as create_error:
             logger.error(f"❌ Failed to create/update SampleProductMatch:")
             logger.error(f"   Sample App ID: {sample_app.sample_application_id}")
             logger.error(f"   Product ID: {campaign_product.product_id}")
             logger.error(f"   Creator value: '{creator_value}' (type: {type(creator_value)})")
             logger.error(f"   Discord ID value: '{discord_id_value}' (type: {type(discord_id_value)})")
+            logger.error(f"   Campaign ID: {campaign_product.campaign_id}")
+            logger.error(f"   Product name: {campaign_product.name}")
+            logger.error(f"   Shop name: {campaign_product.shop_name}")
+            logger.error(f"   Review status: {campaign_product.review_status}")
             logger.error(f"   Error: {str(create_error)}")
-            raise create_error
+
+            # Don't re-raise the error - log it and continue with other matches
+            return {
+                'created': False,
+                'updated': False,
+                'match': None,
+                'error': str(create_error)
+            }
         
         return {
             'created': created,
