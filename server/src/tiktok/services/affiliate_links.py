@@ -150,7 +150,10 @@ class AffiliateLinkService:
             highest_price_amount=match.highest_price_amount,
             highest_price_currency=match.highest_price_currency,
             sample_product_match=match,
-            raw_api_response=link_result.get("raw_response", {})
+            raw_api_response=link_result.get("raw_response", {}),
+            # Showcase tracking fields
+            used_in_showcase=False,  # Will be set to True when used in showcase replacement
+            showcase_updated_at=None  # Will be set when showcase is updated
         )
         
         return affiliate_link
@@ -265,8 +268,8 @@ class AffiliateLinkService:
             affiliate_links_query = AffiliateLink.objects.filter(
                 sample_product_match__isnull=False,
                 sample_product_match__sample_commission_rate__isnull=False,
-                used_commission_rate__gt=models.F('sample_product_match__sample_commission_rate')
-                # Note: Will add used_in_showcase=False filter when field is available
+                used_commission_rate__gt=models.F('sample_product_match__sample_commission_rate'),
+                used_in_showcase=False  # Only process links not yet used in showcase
             ).select_related('sample_product_match')
 
             if limit:
@@ -306,12 +309,11 @@ class AffiliateLinkService:
                     logger.info(f"✅ Add result: {add_result}")
 
                     # Update the affiliate link record to mark it as used in showcase
-                    # Note: Showcase tracking fields will be added in future migration
-                    # affiliate_link.used_in_showcase = True
-                    # affiliate_link.showcase_updated_at = timezone.now()
-                    # affiliate_link.save()
+                    affiliate_link.used_in_showcase = True
+                    affiliate_link.showcase_updated_at = timezone.now()
+                    affiliate_link.save()
 
-                    logger.info(f"📝 Note: Showcase tracking will be added in future update")
+                    logger.info(f"📝 Showcase updated with affiliate link: {affiliate_link.affiliate_link[:50]}...")
 
                     products_replaced += 1
                     logger.info(f"🎉 Successfully replaced product {product_id} with {affiliate_link.used_commission_rate/100:.2f}% commission")

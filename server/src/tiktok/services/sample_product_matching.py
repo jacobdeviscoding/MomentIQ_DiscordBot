@@ -405,12 +405,11 @@ class SampleProductMatchingService:
                 )
 
                 # Update the affiliate link record to mark it as used in showcase
-                # Note: Showcase tracking fields will be added in future migration
-                # affiliate_link.used_in_showcase = True
-                # affiliate_link.showcase_updated_at = timezone.now()
-                # affiliate_link.save()
+                affiliate_link.used_in_showcase = True
+                affiliate_link.showcase_updated_at = timezone.now()
+                affiliate_link.save()
 
-                logger.info(f"📝 Note: Showcase tracking will be added in future update")
+                logger.info(f"📝 Showcase updated with affiliate link: {affiliate_link.affiliate_link[:50]}...")
 
                 logger.info(f"🎉 Successfully replaced showcase product with {match.campaign_total_commission_rate/100:.2f}% commission")
 
