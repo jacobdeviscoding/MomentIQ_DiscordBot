@@ -1,5 +1,19 @@
 from django.contrib import admin
-from .models import TTCreator, SellerAuthInfo, PartnerAuthInfo, SampleApplication, NewSampleApplication, ShowcaseProduct, CategoryAsset, PartnerInfo, Campaign, CampaignProduct, SampleProductMatch, AffiliateLink, ShowcaseUpdate
+from .models import (
+    TTCreator,
+    SellerAuthInfo,
+    PartnerAuthInfo,
+    SampleApplication,
+    NewSampleApplication,
+    ShowcaseProduct,
+    CategoryAsset,
+    PartnerInfo,
+    Campaign,
+    CampaignProduct,
+    SampleProductMatch,
+    AffiliateLink,
+    ShowcaseUpdate
+)
 
 
 class TTCreatorAdmin(admin.ModelAdmin):
@@ -1086,4 +1100,4 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
     mark_as_completed.short_description = "Mark as completed"
 
 
-# admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)  # Temporarily disabled until table is created
+admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)
