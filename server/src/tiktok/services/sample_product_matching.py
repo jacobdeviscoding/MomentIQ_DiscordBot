@@ -384,7 +384,8 @@ class SampleProductMatchingService:
             logger.info(f"🔗 Link: {affiliate_link.affiliate_link[:50]}...")
 
             # Automatically replace showcase product with better commission version
-            self._replace_showcase_product_with_affiliate_link(match, affiliate_link)
+            # Temporarily using simple replacement until ShowcaseUpdate table is created
+            self._replace_showcase_product_simple(match, affiliate_link)
 
         except Exception as link_error:
             logger.error(f"❌ Failed to generate affiliate link for {match.creator} - {match.product_id}: {str(link_error)}")

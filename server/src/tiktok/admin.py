@@ -1086,4 +1086,4 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
     mark_as_completed.short_description = "Mark as completed"
 
 
-admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)
+# admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)  # Temporarily disabled until table is created
