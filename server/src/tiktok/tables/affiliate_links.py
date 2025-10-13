@@ -94,7 +94,9 @@ class AffiliateLink(CreatedAndUpdatedAtMixin):
     @property
     def used_commission_percentage(self):
         """Return used commission rate as percentage"""
-        return f"{self.used_commission_rate / 100:.2f}%"
+        if self.used_commission_rate:
+            return f"{self.used_commission_rate / 100:.2f}%"
+        return None
     
     @property
     def commission_improvement(self):
