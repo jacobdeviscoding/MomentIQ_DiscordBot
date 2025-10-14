@@ -2,11 +2,13 @@ from celery import shared_task
 from typing import Dict, Any, List
 from core.logger import logger
 from core.constants import CeleryQueue
-from tiktok.models import TTCreator
+from tiktok.models import TTCreator, Campaign, CampaignProduct
 from tiktok.services.sample_applications import SampleApplicationService
 from tiktok.services.sample_product_matching import SampleProductMatchingService
 from tiktok.services.affiliate_links import AffiliateLinkService
-from integration.tiktok import CreatorAPI
+from tiktok.services.campaigns import CampaignService
+from tiktok.services.campaign_products import CampaignProductService
+from integration.tiktok import CreatorAPI, PartnerAPI
 
 
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_sample_applications")
@@ -336,5 +338,140 @@ def match_sample_products():
             "matches_created": 0,
             "matches_updated": 0,
             "no_matches": 0,
+            "errors": [error_msg]
+        }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products")
+def sync_campaigns_and_products():
+    """
+    Daily task to refresh campaigns and campaign products.
+    This task removes old data and fetches fresh data using the existing API endpoints.
+    Runs automatically as part of the daily workflow.
+
+    Uses:
+    - POST /v1/tiktok/partner/campaigns/ with status="ONGOING" for campaigns
+    - POST /v1/tiktok/partner/campaigns/products/sync-all/ for campaign products
+    """
+    logger.info("🚀 Starting daily sync of campaigns and campaign products")
+    logger.info("🗑️ This will REPLACE all existing campaigns and products with fresh data from TikTok API")
+
+    try:
+        # Initialize services
+        partner_api = PartnerAPI()
+        campaign_service = CampaignService()
+        campaign_product_service = CampaignProductService()
+
+        # Step 1: Remove all existing campaigns and campaign products
+        logger.info("🗑️ Step 1: Removing all existing campaigns and campaign products...")
+
+        # Delete campaign products first (due to foreign key relationships)
+        campaign_products_count = CampaignProduct.objects.count()
+        CampaignProduct.objects.all().delete()
+        logger.info(f"✅ Deleted {campaign_products_count} campaign products")
+
+        # Delete campaigns
+        campaigns_count = Campaign.objects.count()
+        Campaign.objects.all().delete()
+        logger.info(f"✅ Deleted {campaigns_count} campaigns")
+
+        # Step 2: Fetch fresh ONGOING campaigns using the Partner API directly
+        logger.info("📥 Step 2: Fetching fresh ONGOING campaigns from TikTok API...")
+
+        try:
+            from integration.tiktok import CampaignStatus
+
+            # Use the Partner API directly to get ONGOING campaigns
+            campaigns_data = partner_api.get_campaigns(
+                campaign_type="MY_CAMPAIGNS",
+                query_type_filter="DEFAULT",
+                status=CampaignStatus.ONGOING  # Only get ONGOING campaigns as specified
+            )
+
+            if not campaigns_data:
+                logger.warning("⚠️ No ONGOING campaigns returned from TikTok API")
+                return {
+                    "status": "completed",
+                    "campaigns_deleted": campaigns_count,
+                    "campaign_products_deleted": campaign_products_count,
+                    "campaigns_fetched": 0,
+                    "campaigns_saved": 0,
+                    "campaign_products_saved": 0,
+                    "errors": ["No ONGOING campaigns returned from TikTok API"]
+                }
+
+            logger.info(f"📊 Fetched {len(campaigns_data)} ONGOING campaigns from TikTok API")
+
+            # Step 3: Save campaigns to database using the service
+            logger.info("💾 Step 3: Saving ONGOING campaigns to database...")
+
+            save_result = campaign_service.save_campaigns_from_api(
+                campaigns_data=campaigns_data,
+                campaign_type="MY_CAMPAIGNS"
+            )
+
+            logger.info(f"✅ Campaign save result: {save_result.get('saved_count', 0)} saved, {save_result.get('updated_count', 0)} updated")
+
+            # Step 4: Fetch and save campaign products using the service directly
+            logger.info("📥 Step 4: Fetching and saving campaign products...")
+
+            # Use the CampaignProductService directly to sync all campaign products
+            products_result = campaign_product_service.fetch_and_save_all_campaign_products()
+
+            logger.info(f"✅ Campaign products result: {products_result.get('total_products_saved', 0)} saved, {products_result.get('total_products_updated', 0)} updated")
+
+            # Prepare final result
+            result = {
+                "status": "completed",
+                "campaigns_deleted": campaigns_count,
+                "campaign_products_deleted": campaign_products_count,
+                "campaigns_fetched": len(campaigns_data),
+                "campaigns_saved": save_result.get('saved_count', 0),
+                "campaigns_updated": save_result.get('updated_count', 0),
+                "campaigns_skipped": save_result.get('skipped_count', 0),
+                "campaign_products_saved": products_result.get('total_products_saved', 0),
+                "campaign_products_updated": products_result.get('total_products_updated', 0),
+                "successful_campaigns": products_result.get('successful_campaigns', 0),
+                "failed_campaigns": products_result.get('failed_campaigns', 0),
+                "errors": save_result.get('errors', []) + products_result.get('errors', [])
+            }
+
+            logger.info(f"🎉 Daily campaigns and products sync completed successfully!")
+            logger.info(f"📊 Summary: Deleted {campaigns_count} campaigns + {campaign_products_count} products, "
+                       f"Saved {save_result.get('saved_count', 0)} campaigns + {products_result.get('total_products_saved', 0)} products")
+
+            return result
+
+        except Exception as api_error:
+            error_msg = f"Failed to fetch campaigns/products from TikTok API: {str(api_error)}"
+            logger.error(f"❌ {error_msg}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return {
+                "status": "error",
+                "campaigns_deleted": campaigns_count,
+                "campaign_products_deleted": campaign_products_count,
+                "campaigns_fetched": 0,
+                "campaigns_saved": 0,
+                "campaign_products_saved": 0,
+                "error": error_msg,
+                "errors": [error_msg]
+            }
+
+    except Exception as e:
+        error_msg = f"Failed to sync campaigns and products: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        return {
+            "status": "error",
+            "error": error_msg,
+            "campaigns_deleted": 0,
+            "campaign_products_deleted": 0,
+            "campaigns_fetched": 0,
+            "campaigns_saved": 0,
+            "campaign_products_saved": 0,
             "errors": [error_msg]
         }
