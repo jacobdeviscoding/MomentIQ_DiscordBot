@@ -437,9 +437,13 @@ class SampleProductMatchingService:
                 product_ids=[match.product_id]
             )
 
-            # Update showcase update record
-            showcase_update.remove_api_success = remove_result.get('success', False) if isinstance(remove_result, dict) else bool(remove_result)
-            showcase_update.remove_api_response = remove_result if isinstance(remove_result, dict) else {'result': str(remove_result)}
+            # Update showcase update record - TikTok API uses code=0 for success
+            if isinstance(remove_result, dict):
+                showcase_update.remove_api_success = remove_result.get('code') == 0
+                showcase_update.remove_api_response = remove_result
+            else:
+                showcase_update.remove_api_success = bool(remove_result)
+                showcase_update.remove_api_response = {'result': str(remove_result)}
             showcase_update.save()
 
             logger.info(f"🗑️ Remove result: {remove_result}")
@@ -451,9 +455,13 @@ class SampleProductMatchingService:
                 discord_id=match.discord_id
             )
 
-            # Update showcase update record
-            showcase_update.add_api_success = add_result.get('success', False) if isinstance(add_result, dict) else bool(add_result)
-            showcase_update.add_api_response = add_result if isinstance(add_result, dict) else {'result': str(add_result)}
+            # Update showcase update record - TikTok API uses code=0 for success
+            if isinstance(add_result, dict):
+                showcase_update.add_api_success = add_result.get('code') == 0
+                showcase_update.add_api_response = add_result
+            else:
+                showcase_update.add_api_success = bool(add_result)
+                showcase_update.add_api_response = {'result': str(add_result)}
             showcase_update.save()
 
             logger.info(f"➕ Add result: {add_result}")
