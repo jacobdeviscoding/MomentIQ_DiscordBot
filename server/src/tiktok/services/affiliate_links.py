@@ -3,7 +3,7 @@ from django.db import transaction, models
 from django.utils import timezone
 from core.logger import logger
 from tiktok.models import SampleProductMatch, AffiliateLink
-from integration.tiktok import TikTokCreatorAPI
+from integration.tiktok import CreatorAPI
 
 
 class AffiliateLinkService:
@@ -290,7 +290,10 @@ class AffiliateLinkService:
                     logger.info(f"💰 Commission upgrade: {match.sample_commission_rate/100:.2f}% → {affiliate_link.used_commission_rate/100:.2f}%")
 
                     # Initialize TikTok Creator API
-                    creator_api = TikTokCreatorAPI()
+                    creator_api = CreatorAPI()
+
+                    # Set the user for authentication
+                    creator_api._set_user_from_discord_id(discord_id)
 
                     # Step 1: Remove the old product from showcase
                     logger.info(f"🗑️ Removing product {product_id} from showcase")

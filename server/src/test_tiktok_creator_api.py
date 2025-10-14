@@ -24,7 +24,7 @@ def test_creator_api():
     print("=" * 50)
     
     try:
-        from integration.tiktok import TikTokCreatorAPI
+        from integration.tiktok import CreatorAPI
         from tiktok.models import ShowcaseUpdate, AffiliateLink
         
         # Get a recent failed showcase update to test with
@@ -45,8 +45,8 @@ def test_creator_api():
         # Test API initialization
         print(f"\n1️⃣ Testing API initialization...")
         try:
-            creator_api = TikTokCreatorAPI()
-            print("   ✅ TikTokCreatorAPI initialized successfully")
+            creator_api = CreatorAPI()
+            print("   ✅ CreatorAPI initialized successfully")
         except Exception as init_error:
             print(f"   ❌ API initialization failed: {str(init_error)}")
             return False

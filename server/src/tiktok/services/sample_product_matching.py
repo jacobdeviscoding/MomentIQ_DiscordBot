@@ -428,7 +428,11 @@ class SampleProductMatchingService:
         logger.info(f"🔄 Starting showcase replacement for {match.creator}: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
 
         try:
-            creator_api = TikTokCreatorAPI()
+            from integration.tiktok import CreatorAPI
+            creator_api = CreatorAPI()
+
+            # Set the user for authentication
+            creator_api._set_user_from_discord_id(match.discord_id)
 
             # Step 1: Remove the old product from showcase
             logger.info(f"🗑️ Removing product {match.product_id} from showcase for {match.creator} (Discord: {match.discord_id})")
@@ -569,7 +573,11 @@ class SampleProductMatchingService:
         logger.info(f"🔄 Starting simple showcase replacement for {match.creator}: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
 
         try:
-            creator_api = TikTokCreatorAPI()
+            from integration.tiktok import CreatorAPI
+            creator_api = CreatorAPI()
+
+            # Set the user for authentication
+            creator_api._set_user_from_discord_id(match.discord_id)
 
             # Step 1: Remove the old product from showcase
             logger.info(f"🗑️ Removing product {match.product_id} from showcase")
