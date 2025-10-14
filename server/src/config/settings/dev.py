@@ -56,7 +56,14 @@ CELERY_BEAT_SCHEDULE = {
         # For testing: uncomment next line to run every 5 minutes
         # "schedule": crontab(minute="*/5"),  # Every 5 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    }
+    },
+    # ALTERNATIVE: Comprehensive sync (replaces individual sync tasks above)
+    # Uncomment this and comment out the three tasks above to use comprehensive sync
+    # "sync_all_tiktok_data": {
+    #     "task": f"{CeleryQueue.DEFAULT}:sync_all_tiktok_data",
+    #     "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
+    #     "options": {"queue": str(CeleryQueue.DEFAULT)},
+    # }
 }
 
 # Debug: Print the schedule to confirm it's loaded

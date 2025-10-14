@@ -13,13 +13,14 @@ class ShowcaseProductService:
     def __init__(self):
         self.creator_api = CreatorAPI()
     
-    def sync_showcase_products_for_creator(self, discord_id: str) -> Dict[str, Any]:
+    def sync_showcase_products_for_creator(self, discord_id: str, skip_deletion: bool = False) -> Dict[str, Any]:
         """
         Sync showcase products for a specific creator from TikTok API.
-        
+
         Args:
             discord_id: Discord ID of the creator
-            
+            skip_deletion: If True, skips deleting existing products (useful when bulk deletion was already done)
+
         Returns:
             Dict containing sync results
         """
@@ -71,11 +72,17 @@ class ShowcaseProductService:
             # Generate sync run ID for this operation
             sync_run_id = str(uuid.uuid4())[:8]
 
-            # STEP 1: Clear existing showcase products for this creator
-            existing_count = ShowcaseProduct.objects.filter(creator=creator).count()
-            if existing_count > 0:
-                logger.info(f"🗑️ Removing {existing_count} existing showcase products for creator {creator.username}")
-                ShowcaseProduct.objects.filter(creator=creator).delete()
+            # STEP 1: Clear existing showcase products for this creator (unless already done in bulk)
+            existing_count = 0
+            if not skip_deletion:
+                existing_count = ShowcaseProduct.objects.filter(creator=creator).count()
+                if existing_count > 0:
+                    logger.info(f"🗑️ Removing {existing_count} existing showcase products for creator {creator.username}")
+                    ShowcaseProduct.objects.filter(creator=creator).delete()
+                else:
+                    logger.info(f"📝 No existing showcase products found for creator {creator.username}")
+            else:
+                logger.info(f"⏭️ Skipping deletion for creator {creator.username} (bulk deletion already performed)")
 
             saved_count = 0
             updated_count = 0  # This will always be 0 now since we delete old data

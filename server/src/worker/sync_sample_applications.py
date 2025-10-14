@@ -196,13 +196,27 @@ def sync_creator_sample_applications(discord_id: str):
 
 
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_showcase_products")
-def sync_all_showcase_products():
+def sync_all_showcase_products(clear_all_first=True):
     """
     Daily task to sync showcase products for all TikTok creators.
     This task gets product IDs and commission rates from TikTok showcase products API.
+
+    Args:
+        clear_all_first (bool): If True, clears all showcase products and resets sequence before syncing.
+                               If False, uses per-creator deletion (preserves IDs but may be slower).
     """
     logger.info("🚀 Starting daily sync of showcase products for all creators")
     logger.info("🗑️ This will REPLACE all existing showcase products with fresh data from TikTok API")
+
+    # Option 1: Clear all showcase products at once and reset sequence (faster, resets IDs)
+    if clear_all_first:
+        logger.info("🔄 Using bulk clear with sequence reset (IDs will start from 1)")
+        from utils.database_helpers import clear_and_reset_showcase_products
+        deletion_stats = clear_and_reset_showcase_products()
+        total_deleted = deletion_stats.get('tiktok_showcase_products', 0)
+        logger.info(f"✅ Cleared {total_deleted} showcase products with sequence reset")
+    else:
+        logger.info("🔄 Using per-creator deletion (preserves ID sequence)")
 
     # Get all TikTok creators with valid User records
     creators = TTCreator.objects.select_related('discord_id').filter(discord_id__isnull=False)
@@ -239,7 +253,11 @@ def sync_all_showcase_products():
             # Sync showcase products
             from tiktok.services.showcase_products import ShowcaseProductService
             showcase_service = ShowcaseProductService()
-            showcase_result = showcase_service.sync_showcase_products_for_creator(discord_id)
+            # Skip deletion if we already cleared all products in bulk
+            showcase_result = showcase_service.sync_showcase_products_for_creator(
+                discord_id,
+                skip_deletion=clear_all_first
+            )
 
             if showcase_result['success']:
                 processed_creators += 1
@@ -362,18 +380,17 @@ def sync_campaigns_and_products():
         campaign_service = CampaignService()
         campaign_product_service = CampaignProductService()
 
-        # Step 1: Remove all existing campaigns and campaign products
+        # Step 1: Remove all existing campaigns and campaign products with sequence reset
         logger.info("🗑️ Step 1: Removing all existing campaigns and campaign products...")
 
-        # Delete campaign products first (due to foreign key relationships)
-        campaign_products_count = CampaignProduct.objects.count()
-        CampaignProduct.objects.all().delete()
-        logger.info(f"✅ Deleted {campaign_products_count} campaign products")
+        # Option A: Use the database helper utility (recommended)
+        from utils.database_helpers import clear_and_reset_tables
+        deletion_stats = clear_and_reset_tables(CampaignProduct, Campaign)
+        campaign_products_count = deletion_stats.get('tiktok_campaign_products', 0)
+        campaigns_count = deletion_stats.get('tiktok_campaigns', 0)
 
-        # Delete campaigns
-        campaigns_count = Campaign.objects.count()
-        Campaign.objects.all().delete()
-        logger.info(f"✅ Deleted {campaigns_count} campaigns")
+        logger.info(f"✅ Cleared {campaign_products_count} campaign products and {campaigns_count} campaigns")
+        logger.info("✅ Auto-increment sequences reset - new records will start from ID 1")
 
         # Step 2: Fetch fresh ONGOING campaigns using the Partner API directly
         logger.info("📥 Step 2: Fetching fresh ONGOING campaigns from TikTok API...")
@@ -474,4 +491,81 @@ def sync_campaigns_and_products():
             "campaigns_saved": 0,
             "campaign_products_saved": 0,
             "errors": [error_msg]
+        }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_tiktok_data")
+def sync_all_tiktok_data():
+    """
+    Comprehensive daily task to sync ALL TikTok data with sequence reset.
+    This task syncs campaigns, campaign products, and showcase products.
+    All tables are cleared and sequences reset to start IDs from 1.
+
+    Order of operations:
+    1. Clear all TikTok tables and reset sequences
+    2. Sync ONGOING campaigns
+    3. Sync campaign products for all campaigns
+    4. Sync showcase products for all creators
+    """
+    logger.info("🚀 Starting comprehensive TikTok data sync with sequence reset")
+    logger.info("🗑️ This will REPLACE ALL TikTok data with fresh data from APIs")
+
+    try:
+        # Step 1: Clear all TikTok tables and reset sequences
+        logger.info("🗑️ Step 1: Clearing all TikTok tables and resetting sequences...")
+        from utils.database_helpers import clear_and_reset_all_tiktok_tables
+        deletion_stats = clear_and_reset_all_tiktok_tables()
+
+        total_deleted = sum(deletion_stats.values())
+        logger.info(f"✅ Cleared {total_deleted} total records from all TikTok tables")
+        logger.info(f"📊 Deletion breakdown: {deletion_stats}")
+
+        # Step 2: Sync campaigns and campaign products
+        logger.info("📥 Step 2: Syncing campaigns and campaign products...")
+        campaigns_result = sync_campaigns_and_products()
+
+        # Step 3: Sync showcase products (skip individual deletion since we cleared all)
+        logger.info("📦 Step 3: Syncing showcase products...")
+        showcase_result = sync_all_showcase_products(clear_all_first=True)
+
+        # Prepare comprehensive result
+        result = {
+            "status": "completed",
+            "total_records_deleted": total_deleted,
+            "deletion_stats": deletion_stats,
+            "campaigns_sync": campaigns_result,
+            "showcase_sync": showcase_result,
+            "summary": {
+                "campaigns_saved": campaigns_result.get("campaigns_saved", 0),
+                "campaign_products_saved": campaigns_result.get("campaign_products_saved", 0),
+                "showcase_products_saved": showcase_result.get("total_products", 0),
+                "creators_processed": showcase_result.get("creators_processed", 0),
+                "sequence_reset": True
+            }
+        }
+
+        logger.info("🎉 Comprehensive TikTok data sync completed successfully!")
+        logger.info(f"📊 Final Summary:")
+        logger.info(f"   - Total records deleted: {total_deleted}")
+        logger.info(f"   - Campaigns saved: {result['summary']['campaigns_saved']}")
+        logger.info(f"   - Campaign products saved: {result['summary']['campaign_products_saved']}")
+        logger.info(f"   - Showcase products saved: {result['summary']['showcase_products_saved']}")
+        logger.info(f"   - Creators processed: {result['summary']['creators_processed']}")
+        logger.info(f"   - All sequences reset: IDs start from 1")
+
+        return result
+
+    except Exception as e:
+        error_msg = f"Failed to sync all TikTok data: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        return {
+            "status": "error",
+            "error": error_msg,
+            "total_records_deleted": 0,
+            "campaigns_saved": 0,
+            "campaign_products_saved": 0,
+            "showcase_products_saved": 0
         }

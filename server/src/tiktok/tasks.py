@@ -2,7 +2,8 @@ from worker.sync_sample_applications import (
     sync_all_sample_applications,
     sync_creator_sample_applications,
     sync_all_showcase_products,
-    sync_campaigns_and_products
+    sync_campaigns_and_products,
+    sync_all_tiktok_data
 )
 
 
