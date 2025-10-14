@@ -431,40 +431,69 @@ class SampleProductMatchingService:
             creator_api = TikTokCreatorAPI()
 
             # Step 1: Remove the old product from showcase
-            logger.info(f"🗑️ Removing product {match.product_id} from showcase")
-            remove_result = creator_api.remove_the_showcase_product(
-                discord_id=match.discord_id,
-                product_ids=[match.product_id]
-            )
+            logger.info(f"🗑️ Removing product {match.product_id} from showcase for {match.creator} (Discord: {match.discord_id})")
 
-            # Update showcase update record - TikTok API uses code=0 for success
-            if isinstance(remove_result, dict):
-                showcase_update.remove_api_success = remove_result.get('code') == 0
-                showcase_update.remove_api_response = remove_result
-            else:
-                showcase_update.remove_api_success = bool(remove_result)
-                showcase_update.remove_api_response = {'result': str(remove_result)}
+            try:
+                remove_result = creator_api.remove_the_showcase_product(
+                    discord_id=match.discord_id,
+                    product_ids=[match.product_id]
+                )
+                logger.info(f"🗑️ Remove API call completed. Result type: {type(remove_result)}")
+                logger.info(f"🗑️ Remove result: {remove_result}")
+
+                # Update showcase update record - TikTok API uses code=0 for success
+                if isinstance(remove_result, dict):
+                    remove_code = remove_result.get('code')
+                    showcase_update.remove_api_success = remove_code == 0
+                    showcase_update.remove_api_response = remove_result
+                    logger.info(f"🗑️ Remove API code: {remove_code}, success: {remove_code == 0}")
+                else:
+                    showcase_update.remove_api_success = bool(remove_result)
+                    showcase_update.remove_api_response = {'result': str(remove_result), 'type': str(type(remove_result))}
+                    logger.warning(f"🗑️ Remove API returned non-dict: {remove_result}")
+
+            except Exception as remove_error:
+                logger.error(f"❌ Remove API call failed: {str(remove_error)}")
+                showcase_update.remove_api_success = False
+                showcase_update.remove_api_response = {
+                    'error': str(remove_error),
+                    'error_type': type(remove_error).__name__
+                }
+
             showcase_update.save()
-
-            logger.info(f"🗑️ Remove result: {remove_result}")
 
             # Step 2: Add the product back with new affiliate link
             logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
-            add_result = creator_api.add_product_to_showcase(
-                data=[affiliate_link.affiliate_link],
-                discord_id=match.discord_id
-            )
+            logger.info(f"➕ Affiliate link: {affiliate_link.affiliate_link[:100]}...")
 
-            # Update showcase update record - TikTok API uses code=0 for success
-            if isinstance(add_result, dict):
-                showcase_update.add_api_success = add_result.get('code') == 0
-                showcase_update.add_api_response = add_result
-            else:
-                showcase_update.add_api_success = bool(add_result)
-                showcase_update.add_api_response = {'result': str(add_result)}
+            try:
+                add_result = creator_api.add_product_to_showcase(
+                    data=[affiliate_link.affiliate_link],
+                    discord_id=match.discord_id
+                )
+                logger.info(f"➕ Add API call completed. Result type: {type(add_result)}")
+                logger.info(f"➕ Add result: {add_result}")
+
+                # Update showcase update record - TikTok API uses code=0 for success
+                if isinstance(add_result, dict):
+                    add_code = add_result.get('code')
+                    showcase_update.add_api_success = add_code == 0
+                    showcase_update.add_api_response = add_result
+                    logger.info(f"➕ Add API code: {add_code}, success: {add_code == 0}")
+                else:
+                    showcase_update.add_api_success = bool(add_result)
+                    showcase_update.add_api_response = {'result': str(add_result), 'type': str(type(add_result))}
+                    logger.warning(f"➕ Add API returned non-dict: {add_result}")
+
+            except Exception as add_error:
+                logger.error(f"❌ Add API call failed: {str(add_error)}")
+                showcase_update.add_api_success = False
+                showcase_update.add_api_response = {
+                    'error': str(add_error),
+                    'error_type': type(add_error).__name__
+                }
+
             showcase_update.save()
-
-            logger.info(f"➕ Add result: {add_result}")
 
             # Mark as completed if both operations succeeded
             if showcase_update.remove_api_success and showcase_update.add_api_success:
@@ -486,6 +515,44 @@ class SampleProductMatchingService:
             showcase_update.mark_as_failed(error_msg)
             logger.error(f"❌ {error_msg}")
             # Don't raise - affiliate link was still created successfully
+
+    def test_showcase_replacement_with_existing_data(self):
+        """
+        Test method to trigger showcase replacement with existing failed data.
+        This will use the enhanced logging to show what's happening.
+        """
+        from tiktok.models import ShowcaseUpdate, AffiliateLink
+
+        logger.info("🧪 Testing showcase replacement with existing data...")
+
+        # Get a failed showcase update to retry
+        failed_update = ShowcaseUpdate.objects.filter(
+            replacement_status='FAILED'
+        ).first()
+
+        if not failed_update:
+            logger.info("❌ No failed showcase updates found to test with")
+            return
+
+        if not failed_update.affiliate_link_record:
+            logger.info("❌ No affiliate link record found for failed update")
+            return
+
+        # Get the related match and affiliate link
+        affiliate_link = failed_update.affiliate_link_record
+        sample_match = failed_update.sample_product_match
+
+        if not sample_match:
+            logger.info("❌ No sample product match found for failed update")
+            return
+
+        logger.info(f"🔄 Retesting showcase replacement for:")
+        logger.info(f"   Creator: {failed_update.creator}")
+        logger.info(f"   Product: {failed_update.product_name[:50]}...")
+        logger.info(f"   Commission: {failed_update.old_commission_percentage} → {failed_update.new_commission_percentage}")
+
+        # Call the showcase replacement method with enhanced logging
+        self._replace_showcase_product_with_affiliate_link(sample_match, affiliate_link)
 
     def _replace_showcase_product_simple(self, match: 'SampleProductMatch', affiliate_link: 'AffiliateLink') -> None:
         """
