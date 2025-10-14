@@ -21,20 +21,38 @@ def test_showcase_update_creation():
     print("=" * 50)
     
     try:
-        # Step 1: Create AffiliateLink first (required for ShowcaseUpdate)
+        # Step 1: Create SampleProductMatch first (required for AffiliateLink)
+        print("📝 Creating test SampleProductMatch...")
+        from tiktok.models import SampleProductMatch
+
+        test_sample_match = SampleProductMatch.objects.create(
+            creator="test_creator",
+            discord_id="712070762927751178",
+            product_id="test_product_123",
+            product_name="Test Product Name",
+            shop_name="Test Shop",
+            campaign_id="test_campaign_123",
+            sample_commission_rate=1500,  # 15.00%
+            campaign_total_commission_rate=2500,  # 25.00%
+            match_status="ACTIVE"
+        )
+        print(f"✅ Created SampleProductMatch: ID {test_sample_match.id}")
+
+        # Step 2: Create AffiliateLink (required for ShowcaseUpdate)
         print("📝 Creating test AffiliateLink...")
         test_affiliate_link = AffiliateLink.objects.create(
             product_id="test_product_123",
-            campaign_id="test_campaign_123", 
+            campaign_id="test_campaign_123",
             affiliate_link="https://affiliate-us.tiktok.com/api/v1/share/test123",
             link_id="test_link_123",
             used_commission_rate=2500,  # 25.00%
             used_in_showcase=True,
-            showcase_updated_at=datetime.now(timezone.utc)
+            showcase_updated_at=datetime.now(timezone.utc),
+            sample_product_match=test_sample_match  # Link to SampleProductMatch
         )
         print(f"✅ Created AffiliateLink: ID {test_affiliate_link.id}")
-        
-        # Step 2: Create ShowcaseUpdate with proper foreign key
+
+        # Step 3: Create ShowcaseUpdate with proper foreign key
         print("📝 Creating test ShowcaseUpdate...")
         test_update = ShowcaseUpdate.objects.create(
             creator="test_creator",
@@ -53,16 +71,19 @@ def test_showcase_update_creation():
             add_api_success=True,
             replacement_started_at=datetime.now(timezone.utc),
             replacement_completed_at=datetime.now(timezone.utc),
-            affiliate_link_record=test_affiliate_link  # This was the missing piece!
+            affiliate_link_record=test_affiliate_link,  # Link to AffiliateLink
+            sample_product_match=test_sample_match  # Link to SampleProductMatch
         )
         print(f"✅ Created ShowcaseUpdate: ID {test_update.id}")
-        
-        # Step 3: Verify the relationship
-        print("🔗 Testing relationship...")
+
+        # Step 4: Verify the relationships
+        print("🔗 Testing relationships...")
         print(f"   ShowcaseUpdate.affiliate_link_record: {test_update.affiliate_link_record}")
+        print(f"   ShowcaseUpdate.sample_product_match: {test_update.sample_product_match}")
         print(f"   AffiliateLink.showcase_updates.count(): {test_affiliate_link.showcase_updates.count()}")
-        
-        # Step 4: Test Discord notification (if environment is set up)
+        print(f"   SampleProductMatch.showcase_updates.count(): {test_sample_match.showcase_updates.count()}")
+
+        # Step 5: Test Discord notification (if environment is set up)
         try:
             from services.discord_notifications import DiscordNotificationService
             discord_service = DiscordNotificationService()
@@ -76,10 +97,11 @@ def test_showcase_update_creation():
         except Exception as e:
             print(f"⚠️ Discord service issue: {e}")
         
-        # Step 5: Clean up
+        # Step 6: Clean up
         print("🧹 Cleaning up test data...")
         test_update.delete()
         test_affiliate_link.delete()
+        test_sample_match.delete()
         print("✅ Test data cleaned up")
         
         print()

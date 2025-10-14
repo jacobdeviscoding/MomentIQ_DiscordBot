@@ -142,9 +142,24 @@ class Command(BaseCommand):
         self.stdout.write('📝 Creating Test ShowcaseUpdate Record...')
 
         try:
-            from tiktok.models import AffiliateLink
+            from tiktok.models import AffiliateLink, SampleProductMatch
 
-            # First, create a test AffiliateLink record (required for ShowcaseUpdate)
+            # Step 1: Create a test SampleProductMatch record (required for AffiliateLink)
+            test_sample_match = SampleProductMatch.objects.create(
+                creator="test_creator",
+                discord_id=discord_id,
+                product_id="1729466614083719776",
+                product_name="Luna Lace Bralette - Premium Quality Test Product",
+                shop_name="JadyK Fashion Store",
+                campaign_id="test_campaign_123",
+                sample_commission_rate=1500,  # 15.00%
+                campaign_total_commission_rate=2500,  # 25.00%
+                match_status="ACTIVE"
+            )
+
+            self.stdout.write(f'✅ Created test SampleProductMatch: ID {test_sample_match.id}')
+
+            # Step 2: Create a test AffiliateLink record (required for ShowcaseUpdate)
             test_affiliate_link = AffiliateLink.objects.create(
                 product_id="1729466614083719776",
                 campaign_id="test_campaign_123",
@@ -152,11 +167,13 @@ class Command(BaseCommand):
                 link_id="test_link_123",
                 used_commission_rate=2500,  # 25.00%
                 used_in_showcase=True,
-                showcase_updated_at=timezone.now()
+                showcase_updated_at=timezone.now(),
+                sample_product_match=test_sample_match  # Link to SampleProductMatch
             )
 
             self.stdout.write(f'✅ Created test AffiliateLink: ID {test_affiliate_link.id}')
 
+            # Step 3: Create ShowcaseUpdate with proper foreign keys
             test_update = ShowcaseUpdate.objects.create(
                 creator="test_creator",
                 discord_id=discord_id,
@@ -174,7 +191,8 @@ class Command(BaseCommand):
                 add_api_success=True,
                 replacement_started_at=timezone.now(),
                 replacement_completed_at=timezone.now(),
-                affiliate_link_record=test_affiliate_link  # Link to the AffiliateLink record
+                affiliate_link_record=test_affiliate_link,  # Link to the AffiliateLink record
+                sample_product_match=test_sample_match  # Link to the SampleProductMatch record
             )
             
             self.stdout.write(
@@ -257,7 +275,7 @@ class Command(BaseCommand):
         self.stdout.write('🧹 Cleaning Up Test Data...')
 
         try:
-            from tiktok.models import AffiliateLink
+            from tiktok.models import AffiliateLink, SampleProductMatch
 
             # Delete test ShowcaseUpdate records (this will cascade to related records)
             showcase_deleted = ShowcaseUpdate.objects.filter(
@@ -271,11 +289,21 @@ class Command(BaseCommand):
                 campaign_id="test_campaign_123"
             ).delete()[0]
 
+            # Delete test SampleProductMatch records
+            sample_deleted = SampleProductMatch.objects.filter(
+                creator="test_creator",
+                discord_id=discord_id,
+                product_id="1729466614083719776"
+            ).delete()[0]
+
             self.stdout.write(
                 self.style.SUCCESS(f'✅ Cleaned up {showcase_deleted} test ShowcaseUpdate records')
             )
             self.stdout.write(
                 self.style.SUCCESS(f'✅ Cleaned up {affiliate_deleted} test AffiliateLink records')
+            )
+            self.stdout.write(
+                self.style.SUCCESS(f'✅ Cleaned up {sample_deleted} test SampleProductMatch records')
             )
 
         except Exception as e:
