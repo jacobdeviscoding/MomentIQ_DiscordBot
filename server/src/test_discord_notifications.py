@@ -69,14 +69,29 @@ def create_test_showcase_update():
     """Create a test ShowcaseUpdate record for notification testing."""
     print("📝 Creating Test ShowcaseUpdate Record")
     print("=" * 50)
-    
+
     try:
+        from tiktok.models import AffiliateLink, SampleProductMatch
+
+        # First, create a test AffiliateLink record (required for ShowcaseUpdate)
+        test_affiliate_link = AffiliateLink.objects.create(
+            product_id="1729466614083719776",
+            campaign_id="test_campaign_123",
+            affiliate_link="https://affiliate-us.tiktok.com/api/v1/share/test123456789",
+            link_id="test_link_123",
+            used_commission_rate=2500,  # 25.00%
+            used_in_showcase=True,
+            showcase_updated_at=datetime.now(timezone.utc)
+        )
+
+        print(f"✅ Created test AffiliateLink: ID {test_affiliate_link.id}")
+
         # Create a test ShowcaseUpdate record
         test_update = ShowcaseUpdate.objects.create(
             creator="test_creator",
             discord_id=os.getenv('TEST_DISCORD_ID', '712070762927751178'),  # Use env var or example
             product_id="1729466614083719776",
-            product_name="Luna Lace Bralette - Premium Quality",
+            product_name="Luna Lace Bralette - Premium Quality Test Product",
             shop_name="JadyK Fashion Store",
             old_commission_rate=1500,  # 15.00%
             new_commission_rate=2500,  # 25.00%
@@ -88,7 +103,8 @@ def create_test_showcase_update():
             remove_api_success=True,
             add_api_success=True,
             replacement_started_at=datetime.now(timezone.utc),
-            replacement_completed_at=datetime.now(timezone.utc)
+            replacement_completed_at=datetime.now(timezone.utc),
+            affiliate_link_record=test_affiliate_link  # Link to the AffiliateLink record
         )
         
         print(f"✅ Created test ShowcaseUpdate: ID {test_update.id}")
@@ -174,16 +190,25 @@ def cleanup_test_data():
     """Clean up test ShowcaseUpdate records."""
     print("🧹 Cleaning Up Test Data")
     print("=" * 50)
-    
+
     try:
-        # Delete test records
-        deleted_count = ShowcaseUpdate.objects.filter(
+        from tiktok.models import AffiliateLink
+
+        # Delete test ShowcaseUpdate records (this will cascade to related records)
+        showcase_deleted = ShowcaseUpdate.objects.filter(
             creator="test_creator",
             discord_id=os.getenv('TEST_DISCORD_ID', '712070762927751178')
         ).delete()[0]
-        
-        print(f"✅ Cleaned up {deleted_count} test ShowcaseUpdate records")
-        
+
+        # Delete test AffiliateLink records
+        affiliate_deleted = AffiliateLink.objects.filter(
+            product_id="1729466614083719776",
+            campaign_id="test_campaign_123"
+        ).delete()[0]
+
+        print(f"✅ Cleaned up {showcase_deleted} test ShowcaseUpdate records")
+        print(f"✅ Cleaned up {affiliate_deleted} test AffiliateLink records")
+
     except Exception as e:
         print(f"❌ Error cleaning up test data: {e}")
 

@@ -140,8 +140,23 @@ class Command(BaseCommand):
     def create_test_data(self, discord_id):
         """Create test ShowcaseUpdate record."""
         self.stdout.write('📝 Creating Test ShowcaseUpdate Record...')
-        
+
         try:
+            from tiktok.models import AffiliateLink
+
+            # First, create a test AffiliateLink record (required for ShowcaseUpdate)
+            test_affiliate_link = AffiliateLink.objects.create(
+                product_id="1729466614083719776",
+                campaign_id="test_campaign_123",
+                affiliate_link="https://affiliate-us.tiktok.com/api/v1/share/test123456789",
+                link_id="test_link_123",
+                used_commission_rate=2500,  # 25.00%
+                used_in_showcase=True,
+                showcase_updated_at=timezone.now()
+            )
+
+            self.stdout.write(f'✅ Created test AffiliateLink: ID {test_affiliate_link.id}')
+
             test_update = ShowcaseUpdate.objects.create(
                 creator="test_creator",
                 discord_id=discord_id,
@@ -158,7 +173,8 @@ class Command(BaseCommand):
                 remove_api_success=True,
                 add_api_success=True,
                 replacement_started_at=timezone.now(),
-                replacement_completed_at=timezone.now()
+                replacement_completed_at=timezone.now(),
+                affiliate_link_record=test_affiliate_link  # Link to the AffiliateLink record
             )
             
             self.stdout.write(
@@ -239,17 +255,29 @@ class Command(BaseCommand):
     def cleanup_test_data(self, discord_id):
         """Clean up test ShowcaseUpdate records."""
         self.stdout.write('🧹 Cleaning Up Test Data...')
-        
+
         try:
-            deleted_count = ShowcaseUpdate.objects.filter(
+            from tiktok.models import AffiliateLink
+
+            # Delete test ShowcaseUpdate records (this will cascade to related records)
+            showcase_deleted = ShowcaseUpdate.objects.filter(
                 creator="test_creator",
                 discord_id=discord_id
             ).delete()[0]
-            
+
+            # Delete test AffiliateLink records
+            affiliate_deleted = AffiliateLink.objects.filter(
+                product_id="1729466614083719776",
+                campaign_id="test_campaign_123"
+            ).delete()[0]
+
             self.stdout.write(
-                self.style.SUCCESS(f'✅ Cleaned up {deleted_count} test ShowcaseUpdate records')
+                self.style.SUCCESS(f'✅ Cleaned up {showcase_deleted} test ShowcaseUpdate records')
             )
-            
+            self.stdout.write(
+                self.style.SUCCESS(f'✅ Cleaned up {affiliate_deleted} test AffiliateLink records')
+            )
+
         except Exception as e:
             self.stdout.write(
                 self.style.ERROR(f'❌ Error cleaning up test data: {e}')
