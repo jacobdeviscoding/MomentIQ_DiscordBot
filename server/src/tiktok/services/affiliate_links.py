@@ -340,6 +340,34 @@ class AffiliateLinkService:
         logger.info(f"   ❌ Errors: {len(errors)}")
         logger.info(f"   ⏱️ Processing time: {processing_time:.2f}s")
 
+        # Send Discord summary notification if products were replaced
+        if products_replaced > 0:
+            try:
+                from services.discord_notifications import DiscordNotificationService
+                from tiktok.models import ShowcaseUpdate
+
+                # Get recent ShowcaseUpdate records for this batch
+                recent_updates = ShowcaseUpdate.objects.filter(
+                    replacement_completed_at__gte=start_time,
+                    replacement_status='COMPLETED'
+                ).order_by('-replacement_completed_at')
+
+                if recent_updates.exists():
+                    discord_service = DiscordNotificationService()
+                    notification_sent = discord_service.send_bulk_update_summary(
+                        list(recent_updates),
+                        total_processed
+                    )
+
+                    if notification_sent:
+                        logger.info(f"📢 Discord bulk summary sent for {products_replaced} replacements")
+                    else:
+                        logger.warning(f"⚠️ Failed to send Discord bulk summary")
+
+            except Exception as discord_error:
+                logger.error(f"❌ Error sending Discord bulk summary: {discord_error}")
+                # Don't fail the whole operation if Discord notification fails
+
         return {
             'total_processed': total_processed,
             'products_replaced': products_replaced,

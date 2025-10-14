@@ -511,6 +511,22 @@ class SampleProductMatchingService:
 
                 logger.info(f"🎉 Successfully replaced showcase product with {new_commission/100:.2f}% commission")
                 logger.info(f"📝 ShowcaseUpdate record created: ID {showcase_update.id}")
+
+                # Send Discord notification for successful replacement
+                try:
+                    from services.discord_notifications import DiscordNotificationService
+                    discord_service = DiscordNotificationService()
+                    notification_sent = discord_service.send_showcase_update_notification(showcase_update)
+
+                    if notification_sent:
+                        logger.info(f"📢 Discord notification sent for showcase update ID {showcase_update.id}")
+                    else:
+                        logger.warning(f"⚠️ Failed to send Discord notification for showcase update ID {showcase_update.id}")
+
+                except Exception as discord_error:
+                    logger.error(f"❌ Error sending Discord notification: {discord_error}")
+                    # Don't fail the whole operation if Discord notification fails
+
             else:
                 showcase_update.mark_as_failed("One or both API operations failed")
                 logger.error(f"❌ Showcase replacement failed - API operations unsuccessful")
