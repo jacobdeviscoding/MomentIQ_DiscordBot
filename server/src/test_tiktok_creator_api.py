@@ -128,8 +128,8 @@ def test_creator_api():
             
             try:
                 add_result = creator_api.add_product_to_showcase(
-                    data=[affiliate_link],
-                    discord_id=failed_update.discord_id
+                    affiliate_link,  # Pass as first positional parameter
+                    failed_update.discord_id  # Pass discord_id as second parameter
                 )
                 print(f"   ✅ Add API call completed")
                 print(f"   📊 Result type: {type(add_result)}")

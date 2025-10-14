@@ -471,9 +471,10 @@ class SampleProductMatchingService:
             logger.info(f"➕ Affiliate link: {affiliate_link.affiliate_link[:100]}...")
 
             try:
+                # Match the working handler pattern - pass affiliate link as first parameter
                 add_result = creator_api.add_product_to_showcase(
-                    data=[affiliate_link.affiliate_link],
-                    discord_id=match.discord_id
+                    affiliate_link.affiliate_link,  # Pass as first positional parameter (data)
+                    match.discord_id  # Pass discord_id as second parameter
                 )
                 logger.info(f"➕ Add API call completed. Result type: {type(add_result)}")
                 logger.info(f"➕ Add result: {add_result}")
@@ -590,8 +591,8 @@ class SampleProductMatchingService:
             # Step 2: Add the product back with new affiliate link
             logger.info(f"➕ Adding product {match.product_id} back to showcase with affiliate link")
             add_result = creator_api.add_product_to_showcase(
-                data=[affiliate_link.affiliate_link],
-                discord_id=match.discord_id
+                affiliate_link.affiliate_link,  # Pass as first positional parameter
+                match.discord_id  # Pass discord_id as second parameter
             )
             logger.info(f"➕ Add result: {add_result}")
 

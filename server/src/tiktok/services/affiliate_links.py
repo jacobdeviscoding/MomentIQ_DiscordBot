@@ -306,8 +306,8 @@ class AffiliateLinkService:
                     # Step 2: Add the product back with new affiliate link
                     logger.info(f"➕ Adding product {product_id} back to showcase with affiliate link")
                     add_result = creator_api.add_product_to_showcase(
-                        data=[affiliate_link.affiliate_link],
-                        discord_id=discord_id
+                        affiliate_link.affiliate_link,  # Pass as first positional parameter
+                        discord_id  # Pass discord_id as second parameter
                     )
                     logger.info(f"✅ Add result: {add_result}")
 
