@@ -7,10 +7,14 @@ from tiktok.services.sample_product_matching import SampleProductMatchingService
 class Command(BaseCommand):
     help = """
     Match sample applications with campaign products.
-    
+
     This command finds matches between sample product IDs from new sample applications
-    and product IDs from campaign products, then creates SampleProductMatch records.
-    
+    (from the last day only) and product IDs from campaign products, then creates
+    SampleProductMatch records.
+
+    Note: Only processes sample applications detected in the last 24 hours, not all
+    historical records in the NewSampleApplication table.
+
     Usage:
         python manage.py match_sample_products
         python manage.py match_sample_products --verbose

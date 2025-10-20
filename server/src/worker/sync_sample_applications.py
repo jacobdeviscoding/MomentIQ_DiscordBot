@@ -312,8 +312,11 @@ def match_sample_products():
     This task runs automatically 15 minutes after sample applications sync.
 
     Creates SampleProductMatch records for products that exist in both:
-    - Sample applications (from creators requesting samples)
+    - Sample applications (from creators requesting samples - LAST DAY ONLY)
     - Campaign products (from partner campaigns with commission rates)
+
+    Note: Only processes sample applications detected in the last 24 hours,
+    not all historical records in the NewSampleApplication table.
     """
     logger.info("🔍 Starting daily sample product matching process")
 

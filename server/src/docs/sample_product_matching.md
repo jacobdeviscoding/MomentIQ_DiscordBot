@@ -100,10 +100,11 @@ python manage.py match_sample_products --cleanup-old 30
 ### Key Methods
 
 #### `match_new_sample_applications(limit=None)`
-- Processes new sample applications
+- Processes new sample applications (from last 24 hours only)
 - Searches for matching campaign products
 - Creates/updates match records
 - Returns detailed statistics
+- Note: Only processes recently detected applications, not all historical records
 
 #### Query Methods
 - `get_matches_by_creator(creator)` - Matches for specific creator

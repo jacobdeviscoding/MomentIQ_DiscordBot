@@ -24,18 +24,31 @@ class SampleProductMatchingService:
             Dict with matching statistics
         """
         logger.info("🔍 Starting sample product matching process")
-        
-        # Get new sample applications (you may want to filter by date or status)
-        sample_apps_query = NewSampleApplication.objects.all()
-        
+
+        # Get new sample applications from the last day only (not all historical records)
+        from django.utils import timezone
+        from datetime import timedelta
+
+        # Filter for records detected in the last 24 hours
+        last_day = timezone.now() - timedelta(days=1)
+        sample_apps_query = NewSampleApplication.objects.filter(
+            detected_at__gte=last_day
+        ).order_by('-detected_at')
+
+        logger.info(f"📅 Filtering sample applications detected since: {last_day.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+
         if limit:
             sample_apps_query = sample_apps_query[:limit]
             logger.info(f"📊 Limited to {limit} sample applications for processing")
         
         sample_applications = list(sample_apps_query)
-        
+
+        # Log statistics about filtering
+        total_all_records = NewSampleApplication.objects.count()
+        logger.info(f"📊 Found {len(sample_applications)} sample applications from last day (out of {total_all_records} total records)")
+
         if not sample_applications:
-            logger.warning("⚠️ No sample applications found to process")
+            logger.warning("⚠️ No sample applications found from the last day to process")
             return {
                 "total_sample_apps": 0,
                 "matches_found": 0,

@@ -375,8 +375,11 @@ class MatchSampleProductsView(APIView):
         """
         🔍 Match Sample Applications with Campaign Products
 
-        Finds matches between sample product IDs and campaign product IDs,
-        creating SampleProductMatch records with creator and product details.
+        Finds matches between sample product IDs (from last 24 hours only) and
+        campaign product IDs, creating SampleProductMatch records with creator
+        and product details.
+
+        Note: Only processes sample applications detected in the last day.
         """
         return CampaignHandler().match_sample_products(request)
 
