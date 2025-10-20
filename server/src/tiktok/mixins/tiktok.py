@@ -199,8 +199,28 @@ class TikTokAuthMixin:
             time.sleep(1)
             raise
         except requests.exceptions.HTTPError as e:
+            # Get response status code if available
+            status_code = getattr(e.response, 'status_code', None) if hasattr(e, 'response') else None
+            response_text = getattr(e.response, 'text', '')[:200] if hasattr(e, 'response') else ''
+
             logger.error(f"📡 HTTP error: {str(e)}")
             logger.error(f"🔍 URL length: {len(url)}, Method: {method.upper()}")
+            if status_code:
+                logger.error(f"🔍 HTTP Status Code: {status_code}")
+                if response_text:
+                    logger.error(f"🔍 Response text (first 200 chars): {response_text}")
+
+                # Log specific guidance for common server errors
+                if status_code == 504:
+                    logger.error("⚠️ 504 Gateway Timeout - TikTok servers are overloaded or slow")
+                    logger.error("💡 This error will be retried automatically by the calling code")
+                elif status_code == 502:
+                    logger.error("⚠️ 502 Bad Gateway - TikTok server configuration issue")
+                elif status_code == 503:
+                    logger.error("⚠️ 503 Service Unavailable - TikTok service temporarily down")
+                elif status_code >= 500:
+                    logger.error(f"⚠️ {status_code} Server Error - TikTok internal server issue")
+
             time.sleep(1)
             raise
         except requests.exceptions.RequestException as e:

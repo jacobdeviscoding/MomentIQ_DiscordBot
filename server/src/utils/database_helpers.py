@@ -140,3 +140,133 @@ def clear_and_reset_showcase_products():
     stats = clear_and_reset_tables(ShowcaseProduct)
     logger.info(f"✅ Showcase products table cleared and sequence reset")
     return stats
+
+
+def backup_and_clear_campaigns_safely():
+    """
+    Create a backup of campaigns and campaign products, then clear them safely.
+    This is used for the daily sync workflow with API failure protection.
+
+    Returns:
+        dict: Backup data and deletion statistics
+    """
+    from tiktok.models import Campaign, CampaignProduct
+
+    logger.info("🛡️ Starting safe backup-and-clear operation for campaigns")
+
+    # Step 1: Create backup
+    campaigns = list(Campaign.objects.all())
+    campaign_products = list(CampaignProduct.objects.all())
+
+    backup_data = {
+        'campaigns': campaigns,
+        'campaign_products': campaign_products,
+        'campaigns_count': len(campaigns),
+        'campaign_products_count': len(campaign_products)
+    }
+
+    logger.info(f"💾 Backup created: {len(campaigns)} campaigns, {len(campaign_products)} products")
+
+    # Step 2: Clear tables with sequence reset
+    deletion_stats = clear_and_reset_tables(CampaignProduct, Campaign)
+
+    logger.info(f"✅ Safe backup-and-clear completed")
+
+    return {
+        'backup_data': backup_data,
+        'deletion_stats': deletion_stats
+    }
+
+
+def restore_campaigns_from_backup(backup_data):
+    """
+    Restore campaigns and campaign products from backup data.
+
+    Args:
+        backup_data: Dictionary containing campaigns and campaign_products lists
+
+    Returns:
+        dict: Restore result with success status and counts
+    """
+    from tiktok.models import Campaign, CampaignProduct
+
+    logger.info("🔄 Restoring campaigns and campaign products from backup...")
+
+    try:
+        campaigns_restored = 0
+        products_restored = 0
+
+        # Restore campaigns first (parent table)
+        for campaign in backup_data.get('campaigns', []):
+            try:
+                # Create new campaign with same data
+                Campaign.objects.create(
+                    campaign_id=campaign.campaign_id,
+                    name=campaign.name,
+                    description=campaign.description,
+                    campaign_type=campaign.campaign_type,
+                    status=campaign.status,
+                    campaign_start_time=campaign.campaign_start_time,
+                    campaign_end_time=campaign.campaign_end_time,
+                    created_at=campaign.created_at,
+                    updated_at=campaign.updated_at,
+                )
+                campaigns_restored += 1
+
+            except Exception as campaign_error:
+                logger.error(f"❌ Failed to restore campaign {campaign.campaign_id}: {str(campaign_error)}")
+
+        # Restore campaign products (child table)
+        for product in backup_data.get('campaign_products', []):
+            try:
+                # Create new product with same data
+                CampaignProduct.objects.create(
+                    product_id=product.product_id,
+                    campaign_id=product.campaign_id,
+                    name=product.name,
+                    description=product.description,
+                    category_id=product.category_id,
+                    category_name=product.category_name,
+                    shop_name=product.shop_name,
+                    review_status=product.review_status,
+                    is_available=product.is_available,
+                    lowest_price_amount=product.lowest_price_amount,
+                    lowest_price_currency=product.lowest_price_currency,
+                    highest_price_amount=product.highest_price_amount,
+                    highest_price_currency=product.highest_price_currency,
+                    inventory=product.inventory,
+                    product_sales=product.product_sales,
+                    sample_quota=product.sample_quota,
+                    total_commission_rate=product.total_commission_rate,
+                    creator_commission_rate=product.creator_commission_rate,
+                    partner_commission_rate=product.partner_commission_rate,
+                    open_collaboration_commission_rate=product.open_collaboration_commission_rate,
+                    created_at=product.created_at,
+                    updated_at=product.updated_at,
+                )
+                products_restored += 1
+
+            except Exception as product_error:
+                logger.error(f"❌ Failed to restore product {product.product_id}: {str(product_error)}")
+
+        logger.info(f"✅ Backup restore completed: {campaigns_restored} campaigns, {products_restored} products")
+
+        return {
+            'success': True,
+            'campaigns_restored': campaigns_restored,
+            'products_restored': products_restored,
+            'error': None
+        }
+
+    except Exception as e:
+        error_msg = f"Failed to restore backup: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        return {
+            'success': False,
+            'campaigns_restored': 0,
+            'products_restored': 0,
+            'error': error_msg
+        }

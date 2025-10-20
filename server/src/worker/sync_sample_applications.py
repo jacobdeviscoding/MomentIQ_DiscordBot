@@ -9,6 +9,9 @@ from tiktok.services.affiliate_links import AffiliateLinkService
 from tiktok.services.campaigns import CampaignService
 from tiktok.services.campaign_products import CampaignProductService
 from integration.tiktok import CreatorAPI, PartnerAPI
+from django.core import serializers
+import json
+from utils.api_retry import retry_tiktok_api_call, CircuitBreakerError, get_circuit_breaker_status
 
 
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_sample_applications")
@@ -367,15 +370,21 @@ def match_sample_products():
 def sync_campaigns_and_products():
     """
     Daily task to refresh campaigns and campaign products.
-    This task removes old data and fetches fresh data using the existing API endpoints.
+    This task uses a backup-and-restore approach to handle API failures gracefully.
     Runs automatically as part of the daily workflow.
 
     Uses:
     - POST /v1/tiktok/partner/campaigns/ with status="ONGOING" for campaigns
     - POST /v1/tiktok/partner/campaigns/products/sync-all/ for campaign products
+
+    Safety mechanism:
+    1. Create backup of existing data
+    2. Test API connectivity before deleting data
+    3. Only delete old data if API calls succeed
+    4. Restore backup if API calls fail after deletion
     """
     logger.info("🚀 Starting daily sync of campaigns and campaign products")
-    logger.info("🗑️ This will REPLACE all existing campaigns and products with fresh data from TikTok API")
+    logger.info("🛡️ Using backup-and-restore approach for API failure safety")
 
     try:
         # Initialize services
@@ -383,26 +392,28 @@ def sync_campaigns_and_products():
         campaign_service = CampaignService()
         campaign_product_service = CampaignProductService()
 
-        # Step 1: Remove all existing campaigns and campaign products with sequence reset
-        logger.info("🗑️ Step 1: Removing all existing campaigns and campaign products...")
+        # Step 1: Create backup of existing data before any changes
+        logger.info("💾 Step 1: Creating backup of existing campaigns and campaign products...")
+        backup_data = _create_campaigns_backup()
 
-        # Option A: Use the database helper utility (recommended)
-        from utils.database_helpers import clear_and_reset_tables
-        deletion_stats = clear_and_reset_tables(CampaignProduct, Campaign)
-        campaign_products_count = deletion_stats.get('tiktok_campaign_products', 0)
-        campaigns_count = deletion_stats.get('tiktok_campaigns', 0)
+        campaigns_count = backup_data['campaigns_count']
+        campaign_products_count = backup_data['campaign_products_count']
 
-        logger.info(f"✅ Cleared {campaign_products_count} campaign products and {campaigns_count} campaigns")
-        logger.info("✅ Auto-increment sequences reset - new records will start from ID 1")
+        logger.info(f"✅ Backup created: {campaigns_count} campaigns, {campaign_products_count} campaign products")
 
-        # Step 2: Fetch fresh ONGOING campaigns using the Partner API directly
-        logger.info("📥 Step 2: Fetching fresh ONGOING campaigns from TikTok API...")
+        # Step 2: Test API connectivity BEFORE deleting any data
+        logger.info("🔍 Step 2: Testing TikTok API connectivity with enhanced retry mechanism...")
 
         try:
             from integration.tiktok import CampaignStatus
 
-            # Use the Partner API directly to get ONGOING campaigns
-            campaigns_data = partner_api.get_campaigns(
+            # Log circuit breaker status
+            cb_status = get_circuit_breaker_status()
+            logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+            # Test API call with enhanced retry - fetch campaigns without saving yet
+            campaigns_data = retry_tiktok_api_call(
+                partner_api.get_campaigns,
                 campaign_type="MY_CAMPAIGNS",
                 query_type_filter="DEFAULT",
                 status=CampaignStatus.ONGOING  # Only get ONGOING campaigns as specified
@@ -410,20 +421,33 @@ def sync_campaigns_and_products():
 
             if not campaigns_data:
                 logger.warning("⚠️ No ONGOING campaigns returned from TikTok API")
+                # Don't delete existing data if API returns no data
                 return {
                     "status": "completed",
-                    "campaigns_deleted": campaigns_count,
-                    "campaign_products_deleted": campaign_products_count,
+                    "campaigns_deleted": 0,
+                    "campaign_products_deleted": 0,
                     "campaigns_fetched": 0,
                     "campaigns_saved": 0,
                     "campaign_products_saved": 0,
-                    "errors": ["No ONGOING campaigns returned from TikTok API"]
+                    "backup_used": False,
+                    "errors": ["No ONGOING campaigns returned from TikTok API - kept existing data"]
                 }
 
-            logger.info(f"📊 Fetched {len(campaigns_data)} ONGOING campaigns from TikTok API")
+            logger.info(f"✅ API connectivity test successful: {len(campaigns_data)} ONGOING campaigns available")
 
-            # Step 3: Save campaigns to database using the service
-            logger.info("💾 Step 3: Saving ONGOING campaigns to database...")
+            # Step 3: API is working, now safe to remove existing data
+            logger.info("🗑️ Step 3: API confirmed working - removing existing campaigns and campaign products...")
+
+            from utils.database_helpers import clear_and_reset_tables
+            deletion_stats = clear_and_reset_tables(CampaignProduct, Campaign)
+            actual_campaigns_deleted = deletion_stats.get('tiktok_campaigns', 0)
+            actual_products_deleted = deletion_stats.get('tiktok_campaign_products', 0)
+
+            logger.info(f"✅ Cleared {actual_products_deleted} campaign products and {actual_campaigns_deleted} campaigns")
+            logger.info("✅ Auto-increment sequences reset - new records will start from ID 1")
+
+            # Step 4: Save campaigns to database using the service
+            logger.info("💾 Step 4: Saving ONGOING campaigns to database...")
 
             save_result = campaign_service.save_campaigns_from_api(
                 campaigns_data=campaigns_data,
@@ -432,8 +456,8 @@ def sync_campaigns_and_products():
 
             logger.info(f"✅ Campaign save result: {save_result.get('saved_count', 0)} saved, {save_result.get('updated_count', 0)} updated")
 
-            # Step 4: Fetch and save campaign products using the service directly
-            logger.info("📥 Step 4: Fetching and saving campaign products...")
+            # Step 5: Fetch and save campaign products using the service directly
+            logger.info("📥 Step 5: Fetching and saving campaign products...")
 
             # Use the CampaignProductService directly to sync all campaign products
             products_result = campaign_product_service.fetch_and_save_all_campaign_products()
@@ -443,8 +467,8 @@ def sync_campaigns_and_products():
             # Prepare final result
             result = {
                 "status": "completed",
-                "campaigns_deleted": campaigns_count,
-                "campaign_products_deleted": campaign_products_count,
+                "campaigns_deleted": actual_campaigns_deleted,
+                "campaign_products_deleted": actual_products_deleted,
                 "campaigns_fetched": len(campaigns_data),
                 "campaigns_saved": save_result.get('saved_count', 0),
                 "campaigns_updated": save_result.get('updated_count', 0),
@@ -453,14 +477,33 @@ def sync_campaigns_and_products():
                 "campaign_products_updated": products_result.get('total_products_updated', 0),
                 "successful_campaigns": products_result.get('successful_campaigns', 0),
                 "failed_campaigns": products_result.get('failed_campaigns', 0),
+                "backup_used": False,
                 "errors": save_result.get('errors', []) + products_result.get('errors', [])
             }
 
             logger.info(f"🎉 Daily campaigns and products sync completed successfully!")
-            logger.info(f"📊 Summary: Deleted {campaigns_count} campaigns + {campaign_products_count} products, "
+            logger.info(f"📊 Summary: Deleted {actual_campaigns_deleted} campaigns + {actual_products_deleted} products, "
                        f"Saved {save_result.get('saved_count', 0)} campaigns + {products_result.get('total_products_saved', 0)} products")
 
             return result
+
+        except CircuitBreakerError as cb_error:
+            error_msg = f"Circuit breaker is open - TikTok API is temporarily unavailable: {str(cb_error)}"
+            logger.error(f"🚨 {error_msg}")
+
+            # Circuit breaker is open - don't delete data, keep existing data
+            return {
+                "status": "error",
+                "campaigns_deleted": 0,
+                "campaign_products_deleted": 0,
+                "campaigns_fetched": 0,
+                "campaigns_saved": 0,
+                "campaign_products_saved": 0,
+                "backup_used": False,
+                "circuit_breaker_open": True,
+                "error": error_msg,
+                "errors": [error_msg, "Existing data preserved due to circuit breaker protection"]
+            }
 
         except Exception as api_error:
             error_msg = f"Failed to fetch campaigns/products from TikTok API: {str(api_error)}"
@@ -468,16 +511,59 @@ def sync_campaigns_and_products():
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
 
-            return {
-                "status": "error",
-                "campaigns_deleted": campaigns_count,
-                "campaign_products_deleted": campaign_products_count,
-                "campaigns_fetched": 0,
-                "campaigns_saved": 0,
-                "campaign_products_saved": 0,
-                "error": error_msg,
-                "errors": [error_msg]
-            }
+            # Log final circuit breaker status
+            cb_status = get_circuit_breaker_status()
+            logger.info(f"🔧 Final circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+            # Check if we already deleted data and need to restore backup
+            current_campaigns_count = Campaign.objects.count()
+            current_products_count = CampaignProduct.objects.count()
+
+            if current_campaigns_count == 0 and current_products_count == 0 and (campaigns_count > 0 or campaign_products_count > 0):
+                logger.warning("🚨 Data was deleted but API failed - attempting to restore from backup...")
+                restore_result = _restore_campaigns_backup(backup_data)
+
+                if restore_result['success']:
+                    logger.info(f"✅ Successfully restored {restore_result['campaigns_restored']} campaigns and {restore_result['products_restored']} products from backup")
+                    return {
+                        "status": "error_with_backup_restored",
+                        "campaigns_deleted": campaigns_count,
+                        "campaign_products_deleted": campaign_products_count,
+                        "campaigns_fetched": 0,
+                        "campaigns_saved": 0,
+                        "campaign_products_saved": 0,
+                        "backup_used": True,
+                        "campaigns_restored": restore_result['campaigns_restored'],
+                        "products_restored": restore_result['products_restored'],
+                        "error": error_msg,
+                        "errors": [error_msg, "Data restored from backup due to API failure"]
+                    }
+                else:
+                    logger.error(f"❌ Failed to restore backup: {restore_result['error']}")
+                    return {
+                        "status": "error_backup_restore_failed",
+                        "campaigns_deleted": campaigns_count,
+                        "campaign_products_deleted": campaign_products_count,
+                        "campaigns_fetched": 0,
+                        "campaigns_saved": 0,
+                        "campaign_products_saved": 0,
+                        "backup_used": False,
+                        "error": error_msg,
+                        "errors": [error_msg, f"Backup restore also failed: {restore_result['error']}"]
+                    }
+            else:
+                # Data wasn't deleted yet, so no restore needed
+                return {
+                    "status": "error",
+                    "campaigns_deleted": 0,
+                    "campaign_products_deleted": 0,
+                    "campaigns_fetched": 0,
+                    "campaigns_saved": 0,
+                    "campaign_products_saved": 0,
+                    "backup_used": False,
+                    "error": error_msg,
+                    "errors": [error_msg]
+                }
 
     except Exception as e:
         error_msg = f"Failed to sync campaigns and products: {str(e)}"
@@ -571,4 +657,191 @@ def sync_all_tiktok_data():
             "campaigns_saved": 0,
             "campaign_products_saved": 0,
             "showcase_products_saved": 0
+        }
+
+
+def _create_campaigns_backup():
+    """
+    Create an in-memory backup of existing campaigns and campaign products.
+
+    Returns:
+        dict: Backup data containing serialized campaigns and products
+    """
+    logger.info("💾 Creating backup of campaigns and campaign products...")
+
+    try:
+        # Get all existing campaigns and products
+        campaigns = list(Campaign.objects.all())
+        campaign_products = list(CampaignProduct.objects.all())
+
+        # Serialize the data to JSON format for backup
+        campaigns_data = []
+        for campaign in campaigns:
+            campaigns_data.append({
+                'campaign_id': campaign.campaign_id,
+                'name': campaign.name,
+                'description': campaign.description,
+                'campaign_type': campaign.campaign_type,
+                'status': campaign.status,
+                'campaign_start_time': campaign.campaign_start_time,
+                'campaign_end_time': campaign.campaign_end_time,
+                'created_at': campaign.created_at.isoformat() if campaign.created_at else None,
+                'updated_at': campaign.updated_at.isoformat() if campaign.updated_at else None,
+            })
+
+        products_data = []
+        for product in campaign_products:
+            products_data.append({
+                'product_id': product.product_id,
+                'campaign_id': product.campaign_id,
+                'name': product.name,
+                'description': product.description,
+                'category_id': product.category_id,
+                'category_name': product.category_name,
+                'shop_name': product.shop_name,
+                'review_status': product.review_status,
+                'is_available': product.is_available,
+                'lowest_price_amount': product.lowest_price_amount,
+                'lowest_price_currency': product.lowest_price_currency,
+                'highest_price_amount': product.highest_price_amount,
+                'highest_price_currency': product.highest_price_currency,
+                'inventory': product.inventory,
+                'product_sales': product.product_sales,
+                'sample_quota': product.sample_quota,
+                'total_commission_rate': product.total_commission_rate,
+                'creator_commission_rate': product.creator_commission_rate,
+                'partner_commission_rate': product.partner_commission_rate,
+                'open_collaboration_commission_rate': product.open_collaboration_commission_rate,
+                'created_at': product.created_at.isoformat() if product.created_at else None,
+                'updated_at': product.updated_at.isoformat() if product.updated_at else None,
+            })
+
+        backup_data = {
+            'campaigns': campaigns_data,
+            'campaign_products': products_data,
+            'campaigns_count': len(campaigns_data),
+            'campaign_products_count': len(products_data),
+        }
+
+        logger.info(f"✅ Backup created: {len(campaigns_data)} campaigns, {len(products_data)} products")
+        return backup_data
+
+    except Exception as e:
+        logger.error(f"❌ Failed to create backup: {str(e)}")
+        return {
+            'campaigns': [],
+            'campaign_products': [],
+            'campaigns_count': 0,
+            'campaign_products_count': 0,
+            'backup_error': str(e)
+        }
+
+
+def _restore_campaigns_backup(backup_data):
+    """
+    Restore campaigns and campaign products from backup data.
+
+    Args:
+        backup_data: Backup data created by _create_campaigns_backup()
+
+    Returns:
+        dict: Restore result with success status and counts
+    """
+    logger.info("🔄 Restoring campaigns and campaign products from backup...")
+
+    try:
+        from datetime import datetime
+
+        campaigns_restored = 0
+        products_restored = 0
+
+        # Restore campaigns first
+        for campaign_data in backup_data.get('campaigns', []):
+            try:
+                # Convert timestamp strings back to datetime objects
+                created_at = None
+                updated_at = None
+
+                if campaign_data.get('created_at'):
+                    created_at = datetime.fromisoformat(campaign_data['created_at'].replace('Z', '+00:00'))
+                if campaign_data.get('updated_at'):
+                    updated_at = datetime.fromisoformat(campaign_data['updated_at'].replace('Z', '+00:00'))
+
+                Campaign.objects.create(
+                    campaign_id=campaign_data['campaign_id'],
+                    name=campaign_data['name'],
+                    description=campaign_data.get('description'),
+                    campaign_type=campaign_data.get('campaign_type'),
+                    status=campaign_data.get('status'),
+                    campaign_start_time=campaign_data.get('campaign_start_time'),
+                    campaign_end_time=campaign_data.get('campaign_end_time'),
+                    created_at=created_at,
+                    updated_at=updated_at,
+                )
+                campaigns_restored += 1
+
+            except Exception as campaign_error:
+                logger.error(f"❌ Failed to restore campaign {campaign_data.get('campaign_id', 'UNKNOWN')}: {str(campaign_error)}")
+
+        # Restore campaign products
+        for product_data in backup_data.get('campaign_products', []):
+            try:
+                # Convert timestamp strings back to datetime objects
+                created_at = None
+                updated_at = None
+
+                if product_data.get('created_at'):
+                    created_at = datetime.fromisoformat(product_data['created_at'].replace('Z', '+00:00'))
+                if product_data.get('updated_at'):
+                    updated_at = datetime.fromisoformat(product_data['updated_at'].replace('Z', '+00:00'))
+
+                CampaignProduct.objects.create(
+                    product_id=product_data['product_id'],
+                    campaign_id=product_data['campaign_id'],
+                    name=product_data['name'],
+                    description=product_data.get('description'),
+                    category_id=product_data.get('category_id'),
+                    category_name=product_data.get('category_name'),
+                    shop_name=product_data.get('shop_name'),
+                    review_status=product_data.get('review_status'),
+                    is_available=product_data.get('is_available'),
+                    lowest_price_amount=product_data.get('lowest_price_amount'),
+                    lowest_price_currency=product_data.get('lowest_price_currency'),
+                    highest_price_amount=product_data.get('highest_price_amount'),
+                    highest_price_currency=product_data.get('highest_price_currency'),
+                    inventory=product_data.get('inventory'),
+                    product_sales=product_data.get('product_sales'),
+                    sample_quota=product_data.get('sample_quota'),
+                    total_commission_rate=product_data.get('total_commission_rate'),
+                    creator_commission_rate=product_data.get('creator_commission_rate'),
+                    partner_commission_rate=product_data.get('partner_commission_rate'),
+                    open_collaboration_commission_rate=product_data.get('open_collaboration_commission_rate'),
+                    created_at=created_at,
+                    updated_at=updated_at,
+                )
+                products_restored += 1
+
+            except Exception as product_error:
+                logger.error(f"❌ Failed to restore product {product_data.get('product_id', 'UNKNOWN')}: {str(product_error)}")
+
+        logger.info(f"✅ Backup restore completed: {campaigns_restored} campaigns, {products_restored} products")
+
+        return {
+            'success': True,
+            'campaigns_restored': campaigns_restored,
+            'products_restored': products_restored,
+            'error': None
+        }
+
+    except Exception as e:
+        error_msg = f"Failed to restore backup: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        return {
+            'success': False,
+            'campaigns_restored': 0,
+            'products_restored': 0,
+            'error': error_msg
         }

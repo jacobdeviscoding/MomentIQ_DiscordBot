@@ -52,7 +52,29 @@ class GetCampaignsView(APIView):
                 response=CampaignResponseSerializer
             ),
             400: OpenApiResponse(description="Invalid data"),
-            500: OpenApiResponse(description="Internal server error"),
+            500: OpenApiResponse(
+                description="Internal server error",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "error": "TikTok API server error after 5 attempts: 504 Server Error: Gateway Time-out"
+                        },
+                        "message": "Enhanced retry mechanism automatically retried 504/502/503 errors with exponential backoff"
+                    }
+                }
+            ),
+            503: OpenApiResponse(
+                description="Circuit breaker protection active - TikTok API temporarily unavailable",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "circuit_breaker_open": True,
+                        "errors": ["Circuit breaker is OPEN. Try again in 300 seconds"],
+                        "message": "API protection activated due to repeated failures. Existing data preserved."
+                    }
+                }
+            ),
         },
     )
     def post(self, request):
@@ -116,7 +138,29 @@ class GetCampaignProductsView(APIView):
                 description="Campaign products retrieved successfully"
             ),
             400: OpenApiResponse(description="Invalid data"),
-            500: OpenApiResponse(description="Internal server error"),
+            500: OpenApiResponse(
+                description="Internal server error with enhanced retry mechanism",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "error": "TikTok API server error after 5 attempts: 504 Server Error: Gateway Time-out"
+                        },
+                        "message": "504/502/503 errors are automatically retried with exponential backoff (2s→4s→8s→16s)"
+                    }
+                }
+            ),
+            503: OpenApiResponse(
+                description="Circuit breaker protection - API temporarily unavailable",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "circuit_breaker_open": True,
+                        "errors": ["Circuit breaker is OPEN. API protection active."],
+                        "message": "TikTok API is experiencing issues. Circuit breaker activated to prevent cascading failures."
+                    }
+                }
+            ),
         },
     )
     def get(self, request):
@@ -136,16 +180,22 @@ class SyncAllCampaignProductsView(APIView):
         operation_id="tt_partner_sync_all_campaign_products",
         summary="🔄 Sync All Campaign Products",
         description="""
-        **Automatically fetch and store products for ALL campaigns in the database.**
+        **Automatically fetch and store products for ALL campaigns in the database with enhanced error handling.**
 
         ## What this API does:
         1. 📋 Gets all campaign IDs from the Campaign table in database
-        2. 🔄 Calls TikTok Partner API for each campaign to get its products
+        2. 🔄 Calls TikTok Partner API for each campaign to get its products (with enhanced retry mechanism)
         3. 💾 Saves/updates all products in the CampaignProduct table
         4. 📊 Returns comprehensive statistics about the sync process
 
+        ## 🛡️ Enhanced Error Handling (NEW):
+        - **504 Gateway Timeout**: Automatically retried up to 5 times with exponential backoff
+        - **502/503 Server Errors**: Smart retry with increasing delays (2s→4s→8s→16s)
+        - **Circuit Breaker**: Protects against API overload, preserves existing data during outages
+        - **Data Protection**: Backup-and-restore mechanism prevents data loss during API failures
+
         ## Use Cases:
-        - **Daily Sync**: Run this daily to keep product data up-to-date
+        - **Daily Sync**: Run this daily to keep product data up-to-date (now more reliable!)
         - **Initial Setup**: First-time sync to populate product database
         - **Manual Refresh**: Trigger when you need fresh product data
 
@@ -224,13 +274,32 @@ class SyncAllCampaignProductsView(APIView):
                 }
             ),
             500: OpenApiResponse(
-                description="❌ Internal server error",
+                description="❌ Internal server error with enhanced retry and data protection",
                 examples={
                     "application/json": {
                         "success": False,
                         "errors": {
-                            "error": "Partner authentication error: access token is missing"
-                        }
+                            "error": "TikTok API server error after 5 attempts: 504 Server Error: Gateway Time-out"
+                        },
+                        "message": "Enhanced retry mechanism: 504/502/503 errors automatically retried with exponential backoff. Data preserved during failures.",
+                        "backup_used": True,
+                        "campaigns_restored": 25,
+                        "products_restored": 1250
+                    }
+                }
+            ),
+            503: OpenApiResponse(
+                description="🚨 Circuit breaker protection active - TikTok API temporarily unavailable",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "status": "error",
+                        "circuit_breaker_open": True,
+                        "errors": ["Circuit breaker is OPEN. Try again in 600 seconds"],
+                        "message": "TikTok API protection activated. Existing campaign and product data preserved to prevent data loss.",
+                        "campaigns_deleted": 0,
+                        "campaign_products_deleted": 0,
+                        "backup_used": False
                     }
                 }
             ),
@@ -359,13 +428,15 @@ class MatchSampleProductsView(APIView):
                 }
             ),
             500: OpenApiResponse(
-                description="❌ Internal server error",
+                description="❌ Internal server error - Enhanced error handling active",
                 examples={
                     "application/json": {
                         "success": False,
                         "errors": {
-                            "error": "Database connection error"
-                        }
+                            "error": "Sample product matching failed: No campaign products available (API sync may have failed)"
+                        },
+                        "message": "If this error occurs, check if sync_all_campaign_products completed successfully. Enhanced retry mechanism protects against data loss during API failures.",
+                        "suggestion": "Run sync_all_campaign_products API first to ensure campaign product data is available"
                     }
                 }
             ),
