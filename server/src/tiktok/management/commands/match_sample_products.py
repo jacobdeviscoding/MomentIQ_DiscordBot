@@ -8,18 +8,18 @@ class Command(BaseCommand):
     help = """
     Match sample applications with campaign products.
 
-    This command finds matches between sample product IDs from new sample applications
-    (from the last day only) and product IDs from campaign products, then creates
-    SampleProductMatch records.
+    This command finds matches between sample product IDs from sample applications
+    and product IDs from campaign products, then creates SampleProductMatch records.
 
-    Note: Only processes sample applications detected in the last 24 hours, not all
-    historical records in the NewSampleApplication table.
+    By default, only processes sample applications detected in the last 24 hours.
+    Use --all-historical to process ALL historical sample applications.
 
     Usage:
-        python manage.py match_sample_products
-        python manage.py match_sample_products --verbose
-        python manage.py match_sample_products --dry-run
-        python manage.py match_sample_products --limit 10
+        python manage.py match_sample_products                    # Last 24 hours only
+        python manage.py match_sample_products --all-historical   # ALL historical data
+        python manage.py match_sample_products --days-back 7      # Last 7 days
+        python manage.py match_sample_products --verbose --limit 100
+        python manage.py match_sample_products --dry-run --all-historical
     """
 
     def add_arguments(self, parser):
@@ -39,6 +39,16 @@ class Command(BaseCommand):
             help='Limit the number of sample applications to process',
         )
         parser.add_argument(
+            '--all-historical',
+            action='store_true',
+            help='Process ALL historical sample applications (not just last 24 hours)',
+        )
+        parser.add_argument(
+            '--days-back',
+            type=int,
+            help='Process sample applications from the last N days (e.g., --days-back 7)',
+        )
+        parser.add_argument(
             '--cleanup-old',
             type=int,
             help='Clean up matches older than specified days (e.g., --cleanup-old 30)',
@@ -46,23 +56,39 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         start_time = timezone.now()
-        
+
+        # Determine processing scope
+        if options['all_historical']:
+            scope_description = "ALL HISTORICAL sample applications"
+        elif options['days_back']:
+            scope_description = f"sample applications from last {options['days_back']} days"
+        else:
+            scope_description = "sample applications from last 24 hours (default)"
+
         self.stdout.write(
             self.style.SUCCESS(
                 f"🔍 Starting sample product matching at {start_time.strftime('%Y-%m-%d %H:%M:%S')}"
             )
         )
-        
+        self.stdout.write(f"📅 Scope: {scope_description}")
+
         if options['dry_run']:
             self.stdout.write(
                 self.style.WARNING("🔍 DRY RUN MODE - No matches will be created")
             )
-        
+
         if options['verbose']:
             self.stdout.write("📋 Verbose mode enabled")
-        
+
         if options['limit']:
             self.stdout.write(f"📊 Limited to {options['limit']} sample applications")
+
+        # Validate conflicting options
+        if options['all_historical'] and options['days_back']:
+            self.stdout.write(
+                self.style.ERROR("❌ Cannot use both --all-historical and --days-back options together")
+            )
+            return
         
         try:
             # Initialize the service
@@ -79,11 +105,26 @@ class Command(BaseCommand):
             if options['dry_run']:
                 # For dry run, show what would be processed
                 from tiktok.models import NewSampleApplication, CampaignProduct
-                
-                sample_apps_query = NewSampleApplication.objects.all()
+                from datetime import timedelta
+
+                # Apply the same filtering logic as the actual processing
+                if options['all_historical']:
+                    sample_apps_query = NewSampleApplication.objects.all().order_by('-detected_at')
+                elif options['days_back']:
+                    cutoff_date = timezone.now() - timedelta(days=options['days_back'])
+                    sample_apps_query = NewSampleApplication.objects.filter(
+                        detected_at__gte=cutoff_date
+                    ).order_by('-detected_at')
+                else:
+                    # Default: last 24 hours
+                    last_day = timezone.now() - timedelta(days=1)
+                    sample_apps_query = NewSampleApplication.objects.filter(
+                        detected_at__gte=last_day
+                    ).order_by('-detected_at')
+
                 if options['limit']:
                     sample_apps_query = sample_apps_query[:options['limit']]
-                
+
                 sample_apps = list(sample_apps_query)
                 
                 self.stdout.write(
@@ -120,8 +161,18 @@ class Command(BaseCommand):
             # Perform the actual matching
             if options['verbose']:
                 self.stdout.write("🔍 Starting sample product matching...")
-            
-            result = service.match_new_sample_applications(limit=options['limit'])
+
+            # Choose the appropriate matching method based on options
+            if options['all_historical']:
+                result = service.match_all_sample_applications(limit=options['limit'])
+            elif options['days_back']:
+                result = service.match_all_sample_applications(
+                    limit=options['limit'],
+                    days_back=options['days_back']
+                )
+            else:
+                # Default: last 24 hours only
+                result = service.match_new_sample_applications(limit=options['limit'])
             
             # Display results
             end_time = timezone.now()
@@ -135,6 +186,7 @@ class Command(BaseCommand):
             
             # Summary statistics
             self.stdout.write(f"⏱️  Duration: {duration}")
+            self.stdout.write(f"📅 Processing scope: {result.get('scope', 'unknown')}")
             self.stdout.write(f"📊 Sample applications processed: {result['total_sample_apps']}")
             self.stdout.write(f"🔍 Matches found: {result['matches_found']}")
             self.stdout.write(f"✅ New matches created: {result['matches_created']}")

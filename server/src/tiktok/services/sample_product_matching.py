@@ -16,10 +16,10 @@ class SampleProductMatchingService:
     def match_new_sample_applications(self, limit: Optional[int] = None) -> Dict[str, Any]:
         """
         Find and create matches for new sample applications.
-        
+
         Args:
             limit: Optional limit on number of sample applications to process
-            
+
         Returns:
             Dict with matching statistics
         """
@@ -40,26 +40,77 @@ class SampleProductMatchingService:
         if limit:
             sample_apps_query = sample_apps_query[:limit]
             logger.info(f"📊 Limited to {limit} sample applications for processing")
-        
+
         sample_applications = list(sample_apps_query)
+
+        return self._process_sample_applications(sample_applications, "new (last 24 hours)")
+
+    def match_all_sample_applications(self, limit: Optional[int] = None, days_back: Optional[int] = None) -> Dict[str, Any]:
+        """
+        Find and create matches for ALL sample applications (historical data).
+
+        Args:
+            limit: Optional limit on number of sample applications to process
+            days_back: Optional number of days to look back (if None, processes all historical data)
+
+        Returns:
+            Dict with matching statistics
+        """
+        logger.info("🔍 Starting FULL HISTORICAL sample product matching process")
+
+        from django.utils import timezone
+        from datetime import timedelta
+
+        # Get ALL sample applications or filter by days_back
+        if days_back:
+            cutoff_date = timezone.now() - timedelta(days=days_back)
+            sample_apps_query = NewSampleApplication.objects.filter(
+                detected_at__gte=cutoff_date
+            ).order_by('-detected_at')
+            logger.info(f"📅 Processing sample applications from last {days_back} days (since: {cutoff_date.strftime('%Y-%m-%d %H:%M:%S UTC')})")
+        else:
+            sample_apps_query = NewSampleApplication.objects.all().order_by('-detected_at')
+            logger.info("📅 Processing ALL historical sample applications (no date filter)")
+
+        if limit:
+            sample_apps_query = sample_apps_query[:limit]
+            logger.info(f"📊 Limited to {limit} sample applications for processing")
+
+        sample_applications = list(sample_apps_query)
+
+        scope_description = f"all historical ({days_back} days back)" if days_back else "all historical (no limit)"
+        return self._process_sample_applications(sample_applications, scope_description)
+
+    def _process_sample_applications(self, sample_applications: List['NewSampleApplication'], scope_description: str) -> Dict[str, Any]:
+        """
+        Common method to process a list of sample applications for matching.
+
+        Args:
+            sample_applications: List of sample applications to process
+            scope_description: Description of the scope for logging
+
+        Returns:
+            Dict with matching statistics
+        """
 
         # Log statistics about filtering
         total_all_records = NewSampleApplication.objects.count()
-        logger.info(f"📊 Found {len(sample_applications)} sample applications from last day (out of {total_all_records} total records)")
+        logger.info(f"📊 Found {len(sample_applications)} sample applications ({scope_description}) out of {total_all_records} total records")
 
         if not sample_applications:
-            logger.warning("⚠️ No sample applications found from the last day to process")
+            logger.warning(f"⚠️ No sample applications found for scope: {scope_description}")
             return {
                 "total_sample_apps": 0,
                 "matches_found": 0,
                 "matches_created": 0,
                 "matches_updated": 0,
                 "no_matches": 0,
-                "errors": []
+                "errors": [],
+                "scope": scope_description
             }
-        
-        logger.info(f"📋 Processing {len(sample_applications)} sample applications")
-        
+
+        logger.info(f"📋 Processing {len(sample_applications)} sample applications ({scope_description})")
+
         matches_found = 0
         matches_created = 0
         matches_updated = 0
@@ -128,10 +179,11 @@ class SampleProductMatchingService:
             "matches_created": matches_created,
             "matches_updated": matches_updated,
             "no_matches": no_matches,
-            "errors": errors
+            "errors": errors,
+            "scope": scope_description
         }
-        
-        logger.info(f"🎉 Sample product matching completed: {result}")
+
+        logger.info(f"🎉 Sample product matching completed ({scope_description}): {result}")
         return result
     
     def _create_or_update_match(self, sample_app: NewSampleApplication, campaign_product: CampaignProduct) -> Dict[str, bool]:
