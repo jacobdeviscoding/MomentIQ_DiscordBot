@@ -254,6 +254,40 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to get creator profile: {str(e)}")
 
+    def get_creator_profile_with_token(self, access_token: str) -> object:
+        """
+        Get creator profile using access token directly (for use during authorization callback).
+        This method doesn't require the user to exist in the database yet.
+        """
+        try:
+            get_profile_url = f"{self.BASE_URL}affiliate_creator/202405/profiles"
+
+            # Create headers with the provided access token
+            headers = {
+                "x-tts-access-token": access_token,
+                "Content-Type": "application/json",
+            }
+
+            # Create base params for signing
+            params = {
+                "app_key": settings.APP_KEY,
+                "timestamp": self._generate_timestamp(),
+            }
+
+            # Sign the URL with params
+            signed_url = self._sign_url(get_profile_url, params)
+
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=headers,
+                timeout=30,
+            )
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            raise RequestException(f"Failed to get creator profile with token: {str(e)}")
+
     def search_sample_applications(
         self,
         discord_id: str,

@@ -77,8 +77,8 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
         refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
 
-        # Get creator profile first to extract username and creator_user_id
-        creator_profile = CreatorAPI().get_creator_profile(state)
+        # Get creator profile using the access token directly (not from database)
+        creator_profile = CreatorAPI().get_creator_profile_with_token(access_token)
         creator_user_id = creator_profile.get("data").get("creator_user_id")
         creator_user_name = creator_profile.get("data").get("username")
 
