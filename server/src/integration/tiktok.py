@@ -275,7 +275,7 @@ class CreatorAPI(TikTokAuthMixin):
             }
 
             # Sign the URL with params
-            signed_url = self._sign_url(get_profile_url, params)
+            signed_url = self.get_signed_url(get_profile_url, params)
 
             response = self._make_request(
                 method="get",
