@@ -274,8 +274,26 @@ class CreatorAPI(TikTokAuthMixin):
                 "timestamp": self._generate_timestamp(),
             }
 
-            # Sign the URL with params
-            signed_url = self.get_signed_url(get_profile_url, params)
+            # Sign the URL manually without requiring self.user
+            import hashlib
+            import hmac
+            from urllib.parse import urlencode
+
+            # Sort parameters and create query string
+            sorted_params = sorted(params.items())
+            query_string = urlencode(sorted_params)
+
+            # Create signature
+            string_to_sign = f"{get_profile_url}?{query_string}"
+            signature = hmac.new(
+                settings.APP_SECRET.encode('utf-8'),
+                string_to_sign.encode('utf-8'),
+                hashlib.sha256
+            ).hexdigest()
+
+            # Add signature to params
+            params['sign'] = signature
+            signed_url = f"{get_profile_url}?{urlencode(params)}"
 
             response = self._make_request(
                 method="get",
