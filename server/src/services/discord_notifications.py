@@ -83,35 +83,20 @@ class DiscordNotificationService:
             new_commission_pct = showcase_update.new_commission_rate / 100
             improvement_pct = showcase_update.commission_improvement / 100
             
-            # Create embed message
+            # Create compact embed message
             embed = {
                 "title": "🎉 Showcase Product Updated!",
-                "description": f"Successfully replaced showcase product with higher commission rate!",
+                "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%** (+{improvement_pct:.2f}%)",
                 "color": 0x00ff00,  # Green color
                 "fields": [
                     {
-                        "name": "👤 Creator",
-                        "value": f"{discord_username} (`{showcase_update.creator}`)",
+                        "name": "� Creator",
+                        "value": f"{discord_username}",
                         "inline": True
-                    },
-                    {
-                        "name": "🛍️ Product",
-                        "value": f"**{showcase_update.product_name}**\nShop: {showcase_update.shop_name}",
-                        "inline": True
-                    },
-                    {
-                        "name": "📊 Commission Update",
-                        "value": f"**{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%**\n🚀 **+{improvement_pct:.2f}%** improvement!",
-                        "inline": False
                     },
                     {
                         "name": "🔗 Product ID",
                         "value": f"`{showcase_update.product_id}`",
-                        "inline": True
-                    },
-                    {
-                        "name": "⚡ Method",
-                        "value": showcase_update.replacement_method.title(),
                         "inline": True
                     },
                     {
@@ -121,19 +106,10 @@ class DiscordNotificationService:
                     }
                 ],
                 "footer": {
-                    "text": f"Showcase Update ID: {showcase_update.id}"
+                    "text": f"ID: {showcase_update.id}"
                 },
                 "timestamp": showcase_update.replacement_completed_at.isoformat()
             }
-            
-            # Add affiliate link if available (truncated for security)
-            if showcase_update.affiliate_link:
-                link_preview = showcase_update.affiliate_link[:50] + "..." if len(showcase_update.affiliate_link) > 50 else showcase_update.affiliate_link
-                embed["fields"].append({
-                    "name": "🔗 Affiliate Link",
-                    "value": f"`{link_preview}`",
-                    "inline": False
-                })
             
             # Send message to Discord channel
             return self._send_embed_to_channel(embed)
