@@ -83,22 +83,12 @@ class DiscordNotificationService:
             new_commission_pct = showcase_update.new_commission_rate / 100
             improvement_pct = showcase_update.commission_improvement / 100
             
-            # Create compact embed message
+            # Create compact embed message with thumbnail
             embed = {
-                "title": "🎉 Showcase Product Updated!",
+                "title": f"🎉 Showcase Updated • {discord_username}",
                 "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%** (+{improvement_pct:.2f}%)",
                 "color": 0x00ff00,  # Green color
                 "fields": [
-                    {
-                        "name": "� Creator",
-                        "value": f"{discord_username}",
-                        "inline": True
-                    },
-                    {
-                        "name": "🔗 Product ID",
-                        "value": f"`{showcase_update.product_id}`",
-                        "inline": True
-                    },
                     {
                         "name": "🕐 Updated",
                         "value": f"<t:{int(showcase_update.replacement_completed_at.timestamp())}:R>",
@@ -110,6 +100,21 @@ class DiscordNotificationService:
                 },
                 "timestamp": showcase_update.replacement_completed_at.isoformat()
             }
+
+            # Add main image as thumbnail if available
+            if showcase_update.main_image:
+                embed["thumbnail"] = {
+                    "url": showcase_update.main_image
+                }
+
+            # Add affiliate link as a field (truncated for security)
+            if showcase_update.affiliate_link:
+                link_preview = showcase_update.affiliate_link[:50] + "..." if len(showcase_update.affiliate_link) > 50 else showcase_update.affiliate_link
+                embed["fields"].append({
+                    "name": "🔗 Affiliate Link",
+                    "value": f"`{link_preview}`",
+                    "inline": False
+                })
             
             # Send message to Discord channel
             return self._send_embed_to_channel(embed)

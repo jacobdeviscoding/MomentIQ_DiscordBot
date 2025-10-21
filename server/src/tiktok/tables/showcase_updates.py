@@ -27,6 +27,9 @@ class ShowcaseUpdate(CreatedAndUpdatedAtMixin):
     # Affiliate link information
     affiliate_link = models.TextField(help_text="The affiliate link used for replacement")
     link_id = models.CharField(max_length=200, null=True, blank=True, help_text="Link ID from TikTok API")
+
+    # Product image
+    main_image = models.URLField(max_length=500, blank=True, help_text="Main product image URL (fetched from ShowcaseProduct)")
     
     # Replacement process details
     replacement_status = models.CharField(
@@ -153,3 +156,37 @@ class ShowcaseUpdate(CreatedAndUpdatedAtMixin):
         """Increment the retry count"""
         self.retry_count += 1
         self.save()
+
+    def fetch_and_update_main_image(self):
+        """
+        Fetch main image from ShowcaseProduct model and update this record.
+
+        Returns:
+            bool: True if image was found and updated, False otherwise
+        """
+        try:
+            from .showcase_products import ShowcaseProduct
+
+            # Find the showcase product by discord_id and product_id
+            showcase_product = ShowcaseProduct.objects.filter(
+                discord_id=self.discord_id,
+                product_id=self.product_id
+            ).first()
+
+            if showcase_product and showcase_product.main_image:
+                self.main_image = showcase_product.main_image
+                self.save(update_fields=['main_image'])
+                return True
+
+            return False
+
+        except Exception as e:
+            # Log error but don't raise - this is not critical
+            from core.logger import logger
+            logger.warning(f"Failed to fetch main image for ShowcaseUpdate {self.id}: {e}")
+            return False
+
+    @property
+    def has_main_image(self):
+        """Check if this showcase update has a main image"""
+        return bool(self.main_image)

@@ -40,6 +40,12 @@ class ShowcaseProduct(CreatedAndUpdatedAtMixin):
         blank=True,
         help_text="TikTok collaboration ID if this product is part of a collaboration"
     )
+
+    main_image = models.URLField(
+        max_length=500,
+        blank=True,
+        help_text="URL of the main product image (first image from main_images array)"
+    )
     
     # Sync metadata
     last_synced_at = models.DateTimeField(
@@ -64,7 +70,7 @@ class ShowcaseProduct(CreatedAndUpdatedAtMixin):
         ]
     
     def __str__(self):
-        return f"ShowcaseProduct(creator={self.creator.username}, product_id={self.product_id}, commission_rate={self.commission_rate})"
+        return f"ShowcaseProduct(creator={self.creator.username}, product_id={self.product_id}, commission_rate={self.commission_rate}, collaboration_id={self.collaboration_id})"
     
     @property
     def commission_rate_percentage(self):

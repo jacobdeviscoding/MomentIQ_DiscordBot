@@ -99,14 +99,24 @@ class ShowcaseProductService:
                     # Extract commission rate from nested structure
                     commission_info = product_data.get('commission', {})
                     commission_rate = commission_info.get('rate')
-                    
-                    # Extract collaboration_id if available
-                    collaboration_id = product_data.get('collaboration_id', '')
+
+                    # Extract collaboration_id from nested structure
+                    collaboration_info = product_data.get('collaboration', {})
+                    collaboration_id = collaboration_info.get('id', '')
+
+                    # Extract main image (first image from main_images array)
+                    main_images = product_data.get('main_images', [])
+                    main_image = ''
+                    if main_images and len(main_images) > 0:
+                        main_image = main_images[0].get('url', '')
                     
                     # Create new showcase product record (old ones were deleted)
                     try:
                         # Safely truncate collaboration_id if needed
                         collaboration_id_truncated = (collaboration_id or '')[:100]
+
+                        # Safely truncate main_image if needed
+                        main_image_truncated = (main_image or '')[:500]
 
                         showcase_product = ShowcaseProduct.objects.create(
                             creator=creator,
@@ -114,15 +124,18 @@ class ShowcaseProductService:
                             discord_id=discord_id,
                             commission_rate=commission_rate,
                             collaboration_id=collaboration_id_truncated,
+                            main_image=main_image_truncated,
                             sync_run_id=sync_run_id,
                         )
 
                         saved_count += 1
-                        logger.debug(f"💾 Created new showcase product: {product_id} (commission: {commission_rate})")
+                        logger.debug(f"💾 Created new showcase product: {product_id} (commission: {commission_rate}, collaboration: {collaboration_id}, has_image: {bool(main_image)})")
 
-                        # Log if collaboration_id was truncated
+                        # Log if fields were truncated
                         if collaboration_id and len(collaboration_id) > 100:
                             logger.warning(f"⚠️ Collaboration ID truncated for product {product_id}: {len(collaboration_id)} -> 100 chars")
+                        if main_image and len(main_image) > 500:
+                            logger.warning(f"⚠️ Main image URL truncated for product {product_id}: {len(main_image)} -> 500 chars")
 
                     except Exception as db_error:
                         logger.error(f"❌ Database error saving product {product_id}: {db_error}")
@@ -130,6 +143,7 @@ class ShowcaseProductService:
                         logger.error(f"   Discord ID: '{discord_id}'")
                         logger.error(f"   Commission rate: {commission_rate}")
                         logger.error(f"   Collaboration ID: '{collaboration_id}' (length: {len(collaboration_id) if collaboration_id else 0})")
+                        logger.error(f"   Main image: '{main_image[:100]}...' (length: {len(main_image) if main_image else 0})")
                         continue  # Skip this product and continue with others
                         
                 except Exception as e:

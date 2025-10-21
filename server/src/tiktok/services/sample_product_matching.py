@@ -472,6 +472,20 @@ class SampleProductMatchingService:
         new_commission = affiliate_link.used_commission_rate
         commission_improvement = new_commission - old_commission
 
+        # Get main image from ShowcaseProduct if available
+        main_image = ''
+        try:
+            from tiktok.models import ShowcaseProduct
+            showcase_product = ShowcaseProduct.objects.filter(
+                discord_id=match.discord_id,
+                product_id=match.product_id
+            ).first()
+            if showcase_product and showcase_product.main_image:
+                main_image = showcase_product.main_image
+                logger.debug(f"🖼️ Found main image for product {match.product_id}: {main_image[:50]}...")
+        except Exception as img_error:
+            logger.warning(f"⚠️ Could not fetch main image for product {match.product_id}: {img_error}")
+
         # Create ShowcaseUpdate record
         showcase_update = ShowcaseUpdate.objects.create(
             creator=match.creator,
@@ -484,6 +498,7 @@ class SampleProductMatchingService:
             commission_improvement=commission_improvement,
             affiliate_link=affiliate_link.affiliate_link,
             link_id=affiliate_link.link_id,
+            main_image=main_image,
             replacement_status='IN_PROGRESS',
             replacement_method='AUTOMATIC',
             affiliate_link_record=affiliate_link,
