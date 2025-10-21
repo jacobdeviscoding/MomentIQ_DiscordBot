@@ -274,26 +274,42 @@ class CreatorAPI(TikTokAuthMixin):
                 "timestamp": self._generate_timestamp(),
             }
 
-            # Sign the URL manually without requiring self.user
+            # Use TikTok's signature algorithm (same as _generate_signature method)
             import hashlib
             import hmac
-            from urllib.parse import urlencode
+            from urllib.parse import urlencode, urlparse, parse_qs
 
-            # Sort parameters and create query string
-            sorted_params = sorted(params.items())
-            query_string = urlencode(sorted_params)
+            # Build query string
+            query_string = urlencode(params)
+            unsigned_url = f"{get_profile_url}?{query_string}"
 
-            # Create signature
-            string_to_sign = f"{get_profile_url}?{query_string}"
+            # Generate signature using TikTok's algorithm
+            parsed_url = urlparse(unsigned_url)
+            query_params = parse_qs(parsed_url.query)
+
+            # Convert query params to single values (parse_qs returns lists)
+            query_params = {
+                key: value[0]
+                for key, value in query_params.items()
+                if key not in ["sign", "access_token"]
+            }
+
+            # Sort keys and build parameter string
+            sorted_keys = sorted(query_params.keys())
+            parameter_str = parsed_url.path
+            for key in sorted_keys:
+                parameter_str += key + query_params[key]
+
+            # Create signature string: app_secret + parameter_str + app_secret
+            signature_string = f"{settings.APP_SECRET}{parameter_str}{settings.APP_SECRET}"
             signature = hmac.new(
-                settings.APP_SECRET.encode('utf-8'),
-                string_to_sign.encode('utf-8'),
+                settings.APP_SECRET.encode("utf-8"),
+                signature_string.encode("utf-8"),
                 hashlib.sha256
             ).hexdigest()
 
-            # Add signature to params
-            params['sign'] = signature
-            signed_url = f"{get_profile_url}?{urlencode(params)}"
+            # Build final signed URL
+            signed_url = f"{unsigned_url}&sign={signature}"
 
             response = self._make_request(
                 method="get",
