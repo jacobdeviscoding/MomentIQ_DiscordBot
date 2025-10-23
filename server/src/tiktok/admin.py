@@ -974,6 +974,7 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
         "creator",
         "discord_id",
         "product_name_truncated",
+        "has_main_image_display",
         "old_commission_percentage",
         "new_commission_percentage",
         "commission_improvement_percentage",
@@ -1008,6 +1009,7 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
         "is_successful",
         "remove_api_response",
         "add_api_response",
+        "main_image_link",
     )
     ordering = ["-replacement_started_at"]
 
@@ -1052,7 +1054,7 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
             "fields": ("creator", "discord_id")
         }),
         ("Product Information", {
-            "fields": ("product_id", "product_name", "shop_name")
+            "fields": ("product_id", "product_name", "shop_name", "main_image", "main_image_link")
         }),
         ("Commission Information", {
             "fields": ("old_commission_rate", "new_commission_rate", "commission_improvement")
@@ -1098,6 +1100,22 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
         updated = queryset.update(replacement_status='COMPLETED')
         self.message_user(request, f'{updated} updates marked as completed.')
     mark_as_completed.short_description = "Mark as completed"
+
+    def has_main_image_display(self, obj):
+        """Display whether the showcase update has a main image"""
+        if obj.main_image:
+            return "✅ Yes"
+        return "❌ No"
+    has_main_image_display.short_description = "Has Image"
+    has_main_image_display.admin_order_field = "main_image"
+
+    def main_image_link(self, obj):
+        """Display main image as a clickable link"""
+        if obj.main_image:
+            from django.utils.safestring import mark_safe
+            return mark_safe(f'<a href="{obj.main_image}" target="_blank">View Image</a>')
+        return "No image"
+    main_image_link.short_description = "Image Link"
 
 
 admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)
