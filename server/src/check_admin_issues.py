@@ -4,11 +4,23 @@ Simple script to check admin configuration issues.
 """
 
 import os
+import sys
 import django
 
+# Add the current directory to Python path
+current_dir = os.path.dirname(os.path.abspath(__file__))
+if current_dir not in sys.path:
+    sys.path.insert(0, current_dir)
+
 # Setup Django
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
-django.setup()
+try:
+    os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
+    django.setup()
+except Exception as e:
+    print(f"❌ Django setup failed: {e}")
+    print("💡 Make sure you're running this from the server/src directory")
+    print("💡 Or try: python manage.py shell -c \"exec(open('check_admin_issues.py').read())\"")
+    sys.exit(1)
 
 from django.contrib.admin.sites import site
 from tiktok.models import AffiliateLink, ShowcaseUpdate
