@@ -84,8 +84,11 @@ class DiscordNotificationService:
             improvement_pct = showcase_update.commission_improvement / 100
             
             # Create compact embed message with thumbnail
+            # Use Discord mention format to make username clickable
+            user_mention = f"<@{showcase_update.discord_id}>" if showcase_update.discord_id else discord_username
+
             embed = {
-                "title": f"🎉 Showcase Updated • {discord_username}",
+                "title": f"🎉 Showcase Updated • {user_mention}",
                 "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%** (+{improvement_pct:.2f}%)",
                 "color": 0x00ff00,  # Green color
                 "fields": [
@@ -97,8 +100,8 @@ class DiscordNotificationService:
                 ],
                 "footer": {
                     "text": f"ID: {showcase_update.id}"
-                },
-                "timestamp": showcase_update.replacement_completed_at.isoformat()
+                }
+                # "timestamp": showcase_update.replacement_completed_at.isoformat()
             }
 
             # Add main image as thumbnail if available
@@ -108,13 +111,13 @@ class DiscordNotificationService:
                 }
 
             # Add affiliate link as a field (truncated for security)
-            if showcase_update.affiliate_link:
-                link_preview = showcase_update.affiliate_link[:50] + "..." if len(showcase_update.affiliate_link) > 50 else showcase_update.affiliate_link
-                embed["fields"].append({
-                    "name": "🔗 Affiliate Link",
-                    "value": f"`{link_preview}`",
-                    "inline": False
-                })
+            # if showcase_update.affiliate_link:
+            #     link_preview = showcase_update.affiliate_link[:50] + "..." if len(showcase_update.affiliate_link) > 50 else showcase_update.affiliate_link
+            #     embed["fields"].append({
+            #         "name": "🔗 Affiliate Link",
+            #         "value": f"`{link_preview}`",
+            #         "inline": False
+            #     })
             
             # Send message to Discord channel
             return self._send_embed_to_channel(embed)
@@ -172,12 +175,14 @@ class DiscordNotificationService:
                 update_details = []
                 for update in successful_updates[:10]:
                     discord_username = self.get_discord_username(update.discord_id)
+                    # Use Discord mention format to make username clickable
+                    user_mention = f"<@{update.discord_id}>" if update.discord_id else discord_username
                     old_pct = update.old_commission_rate / 100
                     new_pct = update.new_commission_rate / 100
                     improvement_pct = update.commission_improvement / 100
-                    
+
                     update_details.append(
-                        f"• {discord_username}: {old_pct:.2f}% → {new_pct:.2f}% (+{improvement_pct:.2f}%)"
+                        f"• {user_mention}: {old_pct:.2f}% → {new_pct:.2f}% (+{improvement_pct:.2f}%)"
                     )
                 
                 if len(successful_updates) > 10:
