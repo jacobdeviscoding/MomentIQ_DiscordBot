@@ -186,7 +186,6 @@ class SampleApplicationMatchingService:
                         campaign_id=campaign_product.campaign_id,
                         product_name=campaign_product.name,
                         shop_name=campaign_product.shop_name,
-                        main_image=campaign_product.main_image,
                         sample_commission_rate=sample_app.commission_rate or 0,
                         campaign_total_commission_rate=campaign_product.total_commission_rate,
                         campaign_creator_commission_rate=campaign_product.creator_commission_rate,
@@ -241,8 +240,7 @@ class SampleApplicationMatchingService:
                 "shop_name": campaign_product.shop_name,
                 "old_commission": sample_commission / 100,
                 "new_commission": campaign_commission / 100,
-                "improvement": improvement / 100,
-                "main_image": campaign_product.main_image
+                "improvement": improvement / 100
             }
             
             logger.info(f"📢 Notification prepared for {discord_id}:")
