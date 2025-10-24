@@ -105,11 +105,7 @@ class DiscordNotificationService:
                         "value": f"<t:{int(showcase_update.replacement_completed_at.timestamp())}:R>",
                         "inline": True
                     }
-                ],
-                "footer": {
-                    "text": f"ID: {showcase_update.id}"
-                }
-                # "timestamp": showcase_update.replacement_completed_at.isoformat()
+                ]
             }
 
             # Add main image as thumbnail if available
