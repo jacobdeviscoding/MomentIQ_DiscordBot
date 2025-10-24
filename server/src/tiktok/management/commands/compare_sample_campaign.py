@@ -2,12 +2,12 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as django_timezone
 from tiktok.models import TTCreator, CampaignProduct, SampleProductMatch
-from tiktok.tables.sample_applications import SampleApplication
+from tiktok.tables.sample_applications import NewSampleApplication
 from core.logger import logger
 
 
 class Command(BaseCommand):
-    help = 'Compare product IDs between SampleApplication and CampaignProduct tables'
+    help = 'Compare product IDs between NewSampleApplication and CampaignProduct tables'
 
     def add_arguments(self, parser):
         parser.add_argument(
