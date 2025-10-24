@@ -32,7 +32,7 @@ def compare_sample_campaign_products():
         return
     
     # Get sample applications
-    sample_apps = SampleApplication.objects.select_related('creator').all()[:20]  # Limit to 20 for testing
+    sample_apps = SampleApplication.objects.select_related('creator').all()  # Process all records
     
     matches_found = 0
     matches_created = 0

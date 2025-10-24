@@ -270,8 +270,8 @@ def main():
         # Initialize the service
         service = SampleApplicationMatchingService()
         
-        # Run the comparison (limit to 50 for testing)
-        results = service.compare_and_match_products(limit=50)
+        # Run the comparison (no limit - process all records)
+        results = service.compare_and_match_products()
         
         # Display results
         print(f"\n📊 Results Summary:")
