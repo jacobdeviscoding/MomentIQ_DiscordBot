@@ -75,20 +75,28 @@ class DiscordNotificationService:
             bool: True if notification sent successfully, False otherwise
         """
         try:
-            # Get Discord username
-            discord_username = self.get_discord_username(showcase_update.discord_id)
-            
+            # Get creator username from showcase update
+            creator_username = None
+            if hasattr(showcase_update, 'creator') and showcase_update.creator:
+                creator_username = showcase_update.creator.username
+            elif hasattr(showcase_update, 'creator_username') and showcase_update.creator_username:
+                creator_username = showcase_update.creator_username
+
+            # Fallback to Discord username if creator username not available
+            if not creator_username:
+                creator_username = self.get_discord_username(showcase_update.discord_id)
+
             # Calculate commission rates as percentages
             old_commission_pct = showcase_update.old_commission_rate / 100
             new_commission_pct = showcase_update.new_commission_rate / 100
             improvement_pct = showcase_update.commission_improvement / 100
-            
+
             # Create compact embed message with thumbnail
-            # Use Discord mention format to make username clickable
-            user_mention = f"<@{showcase_update.discord_id}>" if showcase_update.discord_id else discord_username
+            # Show creator username instead of Discord ID
+            user_display = creator_username if creator_username else showcase_update.discord_id
 
             embed = {
-                "title": f"🎉 Showcase Updated • {user_mention}",
+                "title": f"🎉 Showcase Updated • {user_display}",
                 "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%** (+{improvement_pct:.2f}%)",
                 "color": 0x00ff00,  # Green color
                 "fields": [
