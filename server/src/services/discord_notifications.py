@@ -75,12 +75,8 @@ class DiscordNotificationService:
             bool: True if notification sent successfully, False otherwise
         """
         try:
-            # Get creator username from showcase update
-            creator_username = None
-            if hasattr(showcase_update, 'creator') and showcase_update.creator:
-                creator_username = showcase_update.creator.username
-            elif hasattr(showcase_update, 'creator_username') and showcase_update.creator_username:
-                creator_username = showcase_update.creator_username
+            # showcase_update.creator is already a string (the creator username)
+            creator_username = showcase_update.creator if showcase_update.creator else None
 
             # Fallback to Discord username if creator username not available
             if not creator_username:
