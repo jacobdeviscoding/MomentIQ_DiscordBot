@@ -5,7 +5,7 @@ Daily Metrics model for tracking historical system metrics.
 from django.db import models
 from django.utils import timezone
 from decimal import Decimal
-from .mixins import CreatedAndUpdatedAtMixin
+from core.mixins import CreatedAndUpdatedAtMixin
 
 
 class DailyMetric(CreatedAndUpdatedAtMixin):
