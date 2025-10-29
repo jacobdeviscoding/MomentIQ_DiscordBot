@@ -9,7 +9,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from drf_spectacular.openapi import OpenApiResponse
-from drf_spectacular import openapi
+from drf_spectacular.types import OpenApiTypes
 from django.utils import timezone
 
 from tiktok.models import DailyMetric
@@ -107,23 +107,21 @@ class GetHistoricalMetricsView(APIView):
                 name='start_date',
                 location=OpenApiParameter.QUERY,
                 description="Start date (YYYY-MM-DD). Defaults to 30 days ago.",
-                type=openapi.TYPE_STRING,
-                format=openapi.FORMAT_DATE,
+                type=OpenApiTypes.DATE,
                 required=False
             ),
             OpenApiParameter(
                 name='end_date',
                 location=OpenApiParameter.QUERY,
                 description="End date (YYYY-MM-DD). Defaults to today.",
-                type=openapi.TYPE_STRING,
-                format=openapi.FORMAT_DATE,
+                type=OpenApiTypes.DATE,
                 required=False
             ),
             OpenApiParameter(
                 name='days',
                 location=OpenApiParameter.QUERY,
                 description="Number of days to look back from today (alternative to start_date/end_date)",
-                type=openapi.TYPE_INTEGER,
+                type=OpenApiTypes.INT,
                 required=False
             )
         ],
@@ -258,16 +256,18 @@ class CollectMetricsView(APIView):
         operation_id="tt_collect_metrics",
         summary="Manually Collect Daily Metrics",
         description="Trigger manual collection of daily metrics for today or a specific date",
-        request=openapi.Schema(
-            type=openapi.TYPE_OBJECT,
-            properties={
-                'target_date': openapi.Schema(
-                    type=openapi.TYPE_STRING,
-                    format=openapi.FORMAT_DATE,
-                    description="Date to collect metrics for (YYYY-MM-DD). Defaults to today."
-                )
+        request={
+            'application/json': {
+                'type': 'object',
+                'properties': {
+                    'target_date': {
+                        'type': 'string',
+                        'format': 'date',
+                        'description': 'Date to collect metrics for (YYYY-MM-DD). Defaults to today.'
+                    }
+                }
             }
-        ),
+        },
         responses={
             200: OpenApiResponse(
                 description="Metrics collection completed successfully",
