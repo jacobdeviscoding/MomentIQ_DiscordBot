@@ -44,6 +44,7 @@ class SampleProductMatch(CreatedAndUpdatedAtMixin):
     # Pricing information
     lowest_price_amount = models.CharField(max_length=50, null=True, blank=True)
     lowest_price_currency = models.CharField(max_length=10, null=True, blank=True)
+    lowest_price_formatted = models.CharField(max_length=100, null=True, blank=True)  # Formatted price from campaign product
     highest_price_amount = models.CharField(max_length=50, null=True, blank=True)
     highest_price_currency = models.CharField(max_length=10, null=True, blank=True)
     
@@ -90,8 +91,12 @@ class SampleProductMatch(CreatedAndUpdatedAtMixin):
         return f"Match: {self.creator} - {self.product_name[:50]} ({self.sample_product_id})"
     
     @property
-    def lowest_price_formatted(self):
-        """Return formatted lowest price"""
+    def lowest_price_formatted_display(self):
+        """Return formatted lowest price (use stored field if available, otherwise compute)"""
+        # Use stored formatted price if available
+        if hasattr(self, 'lowest_price_formatted') and self.lowest_price_formatted:
+            return self.lowest_price_formatted
+        # Fall back to computing from amount and currency
         if self.lowest_price_amount and self.lowest_price_currency:
             return f"{self.lowest_price_currency} {self.lowest_price_amount}"
         return None

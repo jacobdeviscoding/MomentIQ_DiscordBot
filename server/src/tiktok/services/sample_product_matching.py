@@ -132,41 +132,49 @@ class SampleProductMatchingService:
                     no_matches += 1
                     continue
 
-                # Process each matching product (there might be multiple campaigns with same product)
-                for campaign_product in matching_products:
-                    try:
-                        # Use individual transaction for each match creation
-                        with transaction.atomic():
-                            match_result = self._create_or_update_match(sample_app, campaign_product)
+                # If there are multiple products with same product_id, choose the one with highest commission rate
+                if matching_products.count() > 1:
+                    logger.info(f"🔍 Found {matching_products.count()} duplicate products for ID {sample_app.sample_product_id}, selecting best commission rate")
+                    # Order by total_commission_rate descending and take the first (highest)
+                    campaign_product = matching_products.order_by('-total_commission_rate').first()
+                    logger.info(f"✅ Selected product with {campaign_product.total_commission_rate/100:.2f}% commission from campaign {campaign_product.campaign_id}")
+                else:
+                    campaign_product = matching_products.first()
 
-                            # Check if the match creation was successful
-                            if match_result.get('error'):
-                                error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {match_result['error']}"
-                                logger.error(f"❌ {error_msg}")
-                                errors.append(error_msg)
-                                continue
+                # Process only the selected product (no loop needed now)
+                try:
+                    # Use individual transaction for each match creation
+                    with transaction.atomic():
+                        match_result = self._create_or_update_match(sample_app, campaign_product)
 
-                            if match_result['created']:
-                                matches_created += 1
-                                logger.info(f"✅ Created new match: {sample_app.creator} - {campaign_product.name[:50]}")
-                            elif match_result['updated']:
-                                matches_updated += 1
-                                logger.info(f"🔄 Updated existing match: {sample_app.creator} - {campaign_product.name[:50]}")
+                        # Check if the match creation was successful
+                        if match_result.get('error'):
+                            error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {match_result['error']}"
+                            logger.error(f"❌ {error_msg}")
+                            errors.append(error_msg)
+                            continue
 
-                            matches_found += 1
+                        if match_result['created']:
+                            matches_created += 1
+                            logger.info(f"✅ Created new match: {sample_app.creator} - {campaign_product.name[:50]}")
+                        elif match_result['updated']:
+                            matches_updated += 1
+                            logger.info(f"🔄 Updated existing match: {sample_app.creator} - {campaign_product.name[:50]}")
 
-                        # Check if we should generate an affiliate link (outside the transaction)
-                        if match_result.get('match'):
-                            try:
-                                self._check_and_generate_affiliate_link(match_result['match'])
-                            except Exception as affiliate_error:
-                                logger.error(f"❌ Failed to generate affiliate link for match {match_result['match'].id}: {str(affiliate_error)}")
-                                # Don't add to errors - the match was still created successfully
+                        matches_found += 1
 
-                    except Exception as match_error:
-                        error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
-                        logger.error(f"❌ {error_msg}")
-                        errors.append(error_msg)
+                    # Check if we should generate an affiliate link (outside the transaction)
+                    if match_result.get('match'):
+                        try:
+                            self._check_and_generate_affiliate_link(match_result['match'])
+                        except Exception as affiliate_error:
+                            logger.error(f"❌ Failed to generate affiliate link for match {match_result['match'].id}: {str(affiliate_error)}")
+                            # Don't add to errors - the match was still created successfully
+
+                except Exception as match_error:
+                    error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
+                    logger.error(f"❌ {error_msg}")
+                    errors.append(error_msg)
 
             except Exception as app_error:
                 error_msg = f"Failed to process sample application {sample_app.sample_application_id}: {str(app_error)}"
@@ -184,6 +192,83 @@ class SampleProductMatchingService:
         }
 
         logger.info(f"🎉 Sample product matching completed ({scope_description}): {result}")
+        return result
+
+    def cleanup_duplicate_matches(self) -> Dict[str, Any]:
+        """
+        Clean up duplicate SampleProductMatch records, keeping only the one with highest commission rate.
+
+        Returns:
+            Dict with cleanup statistics
+        """
+        logger.info("🧹 Starting cleanup of duplicate sample product matches")
+
+        from django.db.models import Count
+
+        # Find products that have multiple matches for the same creator
+        duplicates_query = SampleProductMatch.objects.values(
+            'creator', 'product_id'
+        ).annotate(
+            count=Count('id')
+        ).filter(count__gt=1)
+
+        duplicates = list(duplicates_query)
+
+        if not duplicates:
+            logger.info("✅ No duplicate matches found")
+            return {
+                "duplicate_groups": 0,
+                "records_removed": 0,
+                "records_kept": 0,
+                "errors": []
+            }
+
+        logger.info(f"🔍 Found {len(duplicates)} groups of duplicate matches")
+
+        records_removed = 0
+        records_kept = 0
+        errors = []
+
+        with transaction.atomic():
+            for duplicate_group in duplicates:
+                try:
+                    creator = duplicate_group['creator']
+                    product_id = duplicate_group['product_id']
+                    count = duplicate_group['count']
+
+                    logger.info(f"🔄 Processing {count} duplicates for {creator} - product {product_id}")
+
+                    # Get all matches for this creator/product combination
+                    matches = SampleProductMatch.objects.filter(
+                        creator=creator,
+                        product_id=product_id
+                    ).order_by('-campaign_total_commission_rate', '-created_at')
+
+                    # Keep the first one (highest commission rate, most recent)
+                    best_match = matches.first()
+                    records_kept += 1
+
+                    # Remove the rest
+                    duplicates_to_remove = matches.exclude(id=best_match.id)
+                    removed_count = duplicates_to_remove.count()
+                    duplicates_to_remove.delete()
+
+                    records_removed += removed_count
+                    logger.info(f"✅ Kept match with {best_match.campaign_total_commission_rate/100:.2f}% commission, removed {removed_count} duplicates")
+
+                except Exception as e:
+                    error_msg = f"Failed to cleanup duplicates for {duplicate_group}: {str(e)}"
+                    logger.error(f"❌ {error_msg}")
+                    errors.append(error_msg)
+
+        result = {
+            "duplicate_groups": len(duplicates),
+            "records_removed": records_removed,
+            "records_kept": records_kept,
+            "errors": errors
+        }
+
+        logger.info(f"🎉 Duplicate cleanup completed: {result}")
         return result
     
     def _create_or_update_match(self, sample_app: NewSampleApplication, campaign_product: CampaignProduct) -> Dict[str, bool]:
@@ -287,6 +372,7 @@ class SampleProductMatchingService:
                 'is_available': bool(campaign_product.is_available) if campaign_product.is_available is not None else True,
                 'lowest_price_amount': str(campaign_product.lowest_price_amount)[:50] if campaign_product.lowest_price_amount else None,
                 'lowest_price_currency': str(campaign_product.lowest_price_currency)[:10] if campaign_product.lowest_price_currency else None,
+                'lowest_price_formatted': campaign_product.lowest_price_formatted,  # Copy formatted price from campaign product
                 'highest_price_amount': str(campaign_product.highest_price_amount)[:50] if campaign_product.highest_price_amount else None,
                 'highest_price_currency': str(campaign_product.highest_price_currency)[:10] if campaign_product.highest_price_currency else None,
                 'inventory': campaign_product.inventory,
