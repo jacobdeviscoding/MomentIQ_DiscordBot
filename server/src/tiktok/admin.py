@@ -576,6 +576,7 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
         "sample_product_id",
         "product_name_truncated",
         "shop_name",
+        "lowest_price_formatted",
         "match_status",
         "review_status",
         "is_available",

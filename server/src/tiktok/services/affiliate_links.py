@@ -374,3 +374,81 @@ class AffiliateLinkService:
             'errors': errors,
             'processing_time': f"{processing_time:.2f}s"
         }
+
+    def cleanup_duplicate_affiliate_links(self) -> Dict[str, Any]:
+        """
+        Clean up duplicate AffiliateLink records, keeping only the one with highest commission rate.
+
+        Returns:
+            Dict with cleanup statistics
+        """
+        logger.info("🧹 Starting cleanup of duplicate affiliate links")
+
+        from django.db.models import Count
+
+        # Find products that have multiple affiliate links for the same creator
+        duplicates_query = AffiliateLink.objects.values(
+            'creator', 'product_id'
+        ).annotate(
+            count=Count('id')
+        ).filter(count__gt=1, link_status='ACTIVE')
+
+        duplicates = list(duplicates_query)
+
+        if not duplicates:
+            logger.info("✅ No duplicate affiliate links found")
+            return {
+                "duplicate_groups": 0,
+                "records_removed": 0,
+                "records_kept": 0,
+                "errors": []
+            }
+
+        logger.info(f"🔍 Found {len(duplicates)} groups of duplicate affiliate links")
+
+        records_removed = 0
+        records_kept = 0
+        errors = []
+
+        with transaction.atomic():
+            for duplicate_group in duplicates:
+                try:
+                    creator = duplicate_group['creator']
+                    product_id = duplicate_group['product_id']
+                    count = duplicate_group['count']
+
+                    logger.info(f"🔄 Processing {count} duplicate affiliate links for {creator} - product {product_id}")
+
+                    # Get all affiliate links for this creator/product combination
+                    links = AffiliateLink.objects.filter(
+                        creator=creator,
+                        product_id=product_id,
+                        link_status='ACTIVE'
+                    ).order_by('-used_commission_rate', '-generated_at')
+
+                    # Keep the first one (highest commission rate, most recent)
+                    best_link = links.first()
+                    records_kept += 1
+
+                    # Remove the rest
+                    duplicates_to_remove = links.exclude(id=best_link.id)
+                    removed_count = duplicates_to_remove.count()
+                    duplicates_to_remove.delete()
+
+                    records_removed += removed_count
+                    logger.info(f"✅ Kept link with {best_link.used_commission_rate/100:.2f}% commission, removed {removed_count} duplicates")
+
+                except Exception as e:
+                    error_msg = f"Failed to cleanup duplicate affiliate links for {duplicate_group}: {str(e)}"
+                    logger.error(f"❌ {error_msg}")
+                    errors.append(error_msg)
+
+        result = {
+            "duplicate_groups": len(duplicates),
+            "records_removed": records_removed,
+            "records_kept": records_kept,
+            "errors": errors
+        }
+
+        logger.info(f"🎉 Duplicate affiliate links cleanup completed: {result}")
+        return result
