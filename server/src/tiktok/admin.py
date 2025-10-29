@@ -12,7 +12,8 @@ from .models import (
     CampaignProduct,
     SampleProductMatch,
     AffiliateLink,
-    ShowcaseUpdate
+    ShowcaseUpdate,
+    DailyMetric
 )
 
 
@@ -1120,3 +1121,94 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
 
 
 admin.site.register(ShowcaseUpdate, ShowcaseUpdateAdmin)
+
+
+class DailyMetricAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "metric_date",
+        "total_creators",
+        "total_products_substituted",
+        "total_products_in_system",
+        "avg_products_per_creator",
+        "gmv_formatted",
+        "creators_growth",
+        "products_substituted_growth",
+        "gmv_growth",
+        "collection_status",
+        "created_at",
+    )
+    list_filter = (
+        "collection_status",
+        "metric_date",
+        "gmv_currency",
+        "created_at",
+    )
+    search_fields = (
+        "metric_date",
+        "collection_notes",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "gmv_formatted",
+        "creators_growth_percentage",
+        "gmv_growth_percentage",
+        "is_latest",
+    )
+    list_per_page = 50
+    date_hierarchy = "metric_date"
+    ordering = ["-metric_date"]
+
+    fieldsets = (
+        ("Basic Information", {
+            "fields": (
+                "metric_date",
+                "collection_status",
+                "collection_notes",
+            )
+        }),
+        ("Core Metrics", {
+            "fields": (
+                "total_creators",
+                "total_products_substituted",
+                "total_products_in_system",
+                "avg_products_per_creator",
+            )
+        }),
+        ("GMV Information", {
+            "fields": (
+                "gmv_generated",
+                "gmv_currency",
+                "gmv_formatted",
+            )
+        }),
+        ("Growth Metrics", {
+            "fields": (
+                "creators_growth",
+                "products_substituted_growth",
+                "products_in_system_growth",
+                "gmv_growth",
+                "creators_growth_percentage",
+                "gmv_growth_percentage",
+            )
+        }),
+        ("Metadata", {
+            "fields": (
+                "is_latest",
+                "created_at",
+                "updated_at",
+            )
+        }),
+    )
+
+    def has_add_permission(self, request):
+        """Disable manual addition - metrics should be collected via service."""
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        """Allow deletion for cleanup purposes."""
+        return request.user.is_superuser
+
+
+admin.site.register(DailyMetric, DailyMetricAdmin)

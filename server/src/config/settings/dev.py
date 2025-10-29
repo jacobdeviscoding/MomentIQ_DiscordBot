@@ -43,6 +43,13 @@ CELERY_BEAT_SCHEDULE = {
         # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
+    "collect_daily_metrics": {
+        "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
+        "schedule": crontab(minute="30", hour="0"),  # Daily at GMT+0 00:30 AM (after all sync tasks complete)
+        # For testing: uncomment next line to run every 6 minutes
+        # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
+        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
+    },
     "sync_all_showcase_products": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
         "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM

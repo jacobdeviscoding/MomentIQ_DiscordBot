@@ -845,3 +845,56 @@ def _restore_campaigns_backup(backup_data):
             'products_restored': 0,
             'error': error_msg
         }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:collect_daily_metrics")
+def collect_daily_metrics():
+    """
+    Daily task to collect and store system metrics for historical tracking.
+    This task runs automatically after all other daily sync tasks complete.
+
+    Collects:
+    - Total Creators (TTCreator count)
+    - Total Products Substituted (ShowcaseUpdate count)
+    - Total Products in System (CampaignProduct count)
+    - Average Products Per Creator
+    - GMV Generated (sum of SampleProductMatch prices)
+    """
+    logger.info("📊 Starting daily metrics collection")
+
+    from tiktok.services.daily_metrics import DailyMetricsService
+
+    try:
+        service = DailyMetricsService()
+        result = service.collect_daily_metrics()
+
+        if result['success']:
+            logger.info(f"✅ Daily metrics collection completed successfully for {result['date']}")
+            logger.info(f"📈 Metrics: {result['metrics']}")
+            if result.get('growth'):
+                logger.info(f"📊 Growth: {result['growth']}")
+
+            return {
+                "status": "completed",
+                "date": str(result['date']),
+                "metric_id": result['metric_id'],
+                "metrics": result['metrics'],
+                "growth": result.get('growth', {}),
+                "message": "Daily metrics collected successfully"
+            }
+        else:
+            logger.error(f"❌ Daily metrics collection failed: {result.get('error', 'Unknown error')}")
+            return {
+                "status": "error",
+                "date": str(result['date']),
+                "error": result.get('error', 'Unknown error'),
+                "message": "Daily metrics collection failed"
+            }
+
+    except Exception as e:
+        logger.error(f"❌ Unexpected error during daily metrics collection: {str(e)}")
+        return {
+            "status": "error",
+            "error": str(e),
+            "message": "Unexpected error during daily metrics collection"
+        }

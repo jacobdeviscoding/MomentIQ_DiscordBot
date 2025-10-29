@@ -7,6 +7,7 @@ from .tables.campaign_products import CampaignProduct
 from .tables.sample_product_matches import SampleProductMatch
 from .tables.affiliate_links import AffiliateLink
 from .tables.showcase_updates import ShowcaseUpdate
+from .tables.daily_metrics import DailyMetric
 
 __all__ = [
     "TTCreator",
@@ -22,4 +23,5 @@ __all__ = [
     "SampleProductMatch",
     "AffiliateLink",
     "ShowcaseUpdate",
+    "DailyMetric",
 ]
