@@ -7,7 +7,8 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, OpenApiParameter
+from drf_spectacular.openapi import OpenApiResponse
 from drf_spectacular import openapi
 from django.utils import timezone
 
@@ -25,7 +26,7 @@ class GetLatestMetricsView(APIView):
         summary="Get Latest Daily Metrics",
         description="Retrieve the most recent daily metrics including creators, products, and GMV data",
         responses={
-            200: openapi.Response(
+            200: OpenApiResponse(
                 description="Latest daily metrics",
                 examples={
                     "application/json": {
@@ -52,7 +53,7 @@ class GetLatestMetricsView(APIView):
                     }
                 }
             ),
-            404: openapi.Response(description="No metrics found")
+            404: OpenApiResponse(description="No metrics found")
         }
     )
     def get(self, request):
@@ -102,32 +103,32 @@ class GetHistoricalMetricsView(APIView):
         summary="Get Historical Daily Metrics",
         description="Retrieve historical metrics for a date range with growth analysis",
         parameters=[
-            openapi.Parameter(
-                'start_date',
-                openapi.IN_QUERY,
+            OpenApiParameter(
+                name='start_date',
+                location=OpenApiParameter.QUERY,
                 description="Start date (YYYY-MM-DD). Defaults to 30 days ago.",
                 type=openapi.TYPE_STRING,
                 format=openapi.FORMAT_DATE,
                 required=False
             ),
-            openapi.Parameter(
-                'end_date',
-                openapi.IN_QUERY,
+            OpenApiParameter(
+                name='end_date',
+                location=OpenApiParameter.QUERY,
                 description="End date (YYYY-MM-DD). Defaults to today.",
                 type=openapi.TYPE_STRING,
                 format=openapi.FORMAT_DATE,
                 required=False
             ),
-            openapi.Parameter(
-                'days',
-                openapi.IN_QUERY,
+            OpenApiParameter(
+                name='days',
+                location=OpenApiParameter.QUERY,
                 description="Number of days to look back from today (alternative to start_date/end_date)",
                 type=openapi.TYPE_INTEGER,
                 required=False
             )
         ],
         responses={
-            200: openapi.Response(
+            200: OpenApiResponse(
                 description="Historical metrics data",
                 examples={
                     "application/json": {
@@ -162,7 +163,7 @@ class GetHistoricalMetricsView(APIView):
                     }
                 }
             ),
-            400: openapi.Response(description="Invalid date parameters")
+            400: OpenApiResponse(description="Invalid date parameters")
         }
     )
     def get(self, request):
@@ -268,7 +269,7 @@ class CollectMetricsView(APIView):
             }
         ),
         responses={
-            200: openapi.Response(
+            200: OpenApiResponse(
                 description="Metrics collection completed successfully",
                 examples={
                     "application/json": {
@@ -288,8 +289,8 @@ class CollectMetricsView(APIView):
                     }
                 }
             ),
-            400: openapi.Response(description="Invalid request parameters"),
-            500: openapi.Response(description="Metrics collection failed")
+            400: OpenApiResponse(description="Invalid request parameters"),
+            500: OpenApiResponse(description="Metrics collection failed")
         }
     )
     def post(self, request):
