@@ -108,30 +108,37 @@ class DailyMetricsService:
     def _calculate_metrics(self, target_date: date) -> Dict[str, Any]:
         """Calculate the core metrics for the given date."""
         logger.info(f"🔢 Calculating core metrics for {target_date}")
-        
+
         # 1. Total Creators
         total_creators = TTCreator.objects.count()
         logger.info(f"👥 Total Creators: {total_creators}")
-        
-        # 2. Total Products Substituted (cumulative ShowcaseUpdate count up to target_date)
+
+        # 2. Total Products Substituted (CUMULATIVE - all ShowcaseUpdate records up to target_date)
         total_products_substituted = ShowcaseUpdate.objects.filter(
             created_at__date__lte=target_date
         ).count()
-        logger.info(f"🔄 Total Products Substituted: {total_products_substituted}")
-        
+
+        # For debugging: also calculate daily count
+        daily_products_substituted = ShowcaseUpdate.objects.filter(
+            created_at__date=target_date
+        ).count()
+
+        logger.info(f"🔄 Total Products Substituted (Cumulative up to {target_date}): {total_products_substituted}")
+        logger.info(f"🔄 Products Substituted Today Only ({target_date}): {daily_products_substituted}")
+
         # 3. Total Products in System
         total_products_in_system = CampaignProduct.objects.count()
         logger.info(f"📦 Total Products in System: {total_products_in_system}")
-        
+
         # 4. Average Products Per Creator
         avg_products_per_creator = Decimal('0.00')
         if total_creators > 0:
             avg_products_per_creator = Decimal(total_products_substituted) / Decimal(total_creators)
         logger.info(f"📊 Avg Products Per Creator: {avg_products_per_creator}")
-        
-        # 5. GMV Generated (sum of all lowest_price_formatted values)
+
+        # 5. GMV Generated (CUMULATIVE - sum of all lowest_price_formatted values up to target_date)
         gmv_data = self._calculate_gmv(target_date)
-        
+
         return {
             'total_creators': total_creators,
             'total_products_substituted': total_products_substituted,
@@ -143,13 +150,22 @@ class DailyMetricsService:
     
     def _calculate_gmv(self, target_date: date) -> Dict[str, Any]:
         """Calculate GMV from SampleProductMatch lowest_price_formatted fields."""
-        logger.info(f"💰 Calculating GMV for {target_date}")
-        
-        # Get all matches created up to the target date with formatted prices
+        logger.info(f"💰 Calculating CUMULATIVE GMV up to {target_date}")
+
+        # Get all matches created up to the target date with formatted prices (CUMULATIVE)
         matches = SampleProductMatch.objects.filter(
             created_at__date__lte=target_date,
             lowest_price_formatted__isnull=False
         ).exclude(lowest_price_formatted='')
+
+        # For debugging: also get daily count
+        daily_matches = SampleProductMatch.objects.filter(
+            created_at__date=target_date,
+            lowest_price_formatted__isnull=False
+        ).exclude(lowest_price_formatted='')
+
+        logger.info(f"💰 SampleProductMatch records with prices (cumulative up to {target_date}): {matches.count()}")
+        logger.info(f"💰 SampleProductMatch records with prices (daily for {target_date}): {daily_matches.count()}")
         
         total_gmv = Decimal('0.00')
         currency = 'USD'  # Default currency
@@ -212,12 +228,14 @@ class DailyMetricsService:
                 'gmv_growth': None
             }
         
-        # Calculate growth values
+        # Calculate growth values (difference between cumulative totals)
         creators_growth = current_metrics['total_creators'] - previous_metric.total_creators
         products_substituted_growth = current_metrics['total_products_substituted'] - previous_metric.total_products_substituted
         products_in_system_growth = current_metrics['total_products_in_system'] - previous_metric.total_products_in_system
         gmv_growth = current_metrics['gmv_generated'] - previous_metric.gmv_generated
-        
+
+        logger.info(f"📈 Previous day ({previous_date}): Products={previous_metric.total_products_substituted}, GMV={previous_metric.gmv_generated}")
+        logger.info(f"📈 Current day ({target_date}): Products={current_metrics['total_products_substituted']}, GMV={current_metrics['gmv_generated']}")
         logger.info(f"📈 Growth: Creators +{creators_growth}, Products Substituted +{products_substituted_growth}, Products in System +{products_in_system_growth}, GMV +{gmv_growth}")
         
         return {
