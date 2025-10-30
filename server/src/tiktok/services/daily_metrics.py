@@ -109,22 +109,30 @@ class DailyMetricsService:
         """Calculate the core metrics for the given date."""
         logger.info(f"🔢 Calculating core metrics for {target_date}")
 
+        # Check if there's a previous day's record
+        previous_date = target_date - timedelta(days=1)
+        previous_metric = DailyMetric.objects.filter(metric_date=previous_date).first()
+
         # 1. Total Creators
         total_creators = TTCreator.objects.count()
         logger.info(f"👥 Total Creators: {total_creators}")
 
-        # 2. Total Products Substituted (CUMULATIVE - all ShowcaseUpdate records up to target_date)
-        total_products_substituted = ShowcaseUpdate.objects.filter(
-            created_at__date__lte=target_date
-        ).count()
-
-        # For debugging: also calculate daily count
+        # 2. Products Substituted - Calculate DAILY GROWTH first, then CUMULATIVE TOTAL
         daily_products_substituted = ShowcaseUpdate.objects.filter(
             created_at__date=target_date
         ).count()
-
-        logger.info(f"🔄 Total Products Substituted (Cumulative up to {target_date}): {total_products_substituted}")
         logger.info(f"🔄 Products Substituted Today Only ({target_date}): {daily_products_substituted}")
+
+        if previous_metric:
+            # Calculate cumulative as: previous total + today's growth
+            total_products_substituted = previous_metric.total_products_substituted + daily_products_substituted
+            logger.info(f"🔄 Total Products Substituted: {previous_metric.total_products_substituted} (previous) + {daily_products_substituted} (today) = {total_products_substituted}")
+        else:
+            # First day - use cumulative count from database
+            total_products_substituted = ShowcaseUpdate.objects.filter(
+                created_at__date__lte=target_date
+            ).count()
+            logger.info(f"🔄 Total Products Substituted (First day - cumulative): {total_products_substituted}")
 
         # 3. Total Products in System
         total_products_in_system = CampaignProduct.objects.count()
@@ -136,20 +144,88 @@ class DailyMetricsService:
             avg_products_per_creator = Decimal(total_products_substituted) / Decimal(total_creators)
         logger.info(f"📊 Avg Products Per Creator: {avg_products_per_creator}")
 
-        # 5. GMV Generated (CUMULATIVE - sum of all lowest_price_formatted values up to target_date)
-        gmv_data = self._calculate_gmv(target_date)
+        # 5. GMV - Calculate DAILY GROWTH first, then CUMULATIVE TOTAL
+        daily_gmv_data = self._calculate_daily_gmv(target_date)
+
+        if previous_metric:
+            # Calculate cumulative as: previous total + today's growth
+            total_gmv = previous_metric.gmv_generated + daily_gmv_data['daily_gmv']
+            logger.info(f"💰 Total GMV: {previous_metric.gmv_generated} (previous) + {daily_gmv_data['daily_gmv']} (today) = {total_gmv}")
+        else:
+            # First day - use cumulative GMV from database
+            cumulative_gmv_data = self._calculate_cumulative_gmv(target_date)
+            total_gmv = cumulative_gmv_data['total_gmv']
+            logger.info(f"💰 Total GMV (First day - cumulative): {total_gmv}")
 
         return {
             'total_creators': total_creators,
             'total_products_substituted': total_products_substituted,
             'total_products_in_system': total_products_in_system,
             'avg_products_per_creator': avg_products_per_creator,
-            'gmv_generated': gmv_data['total_gmv'],
-            'gmv_currency': gmv_data['currency']
+            'gmv_generated': total_gmv,
+            'gmv_currency': daily_gmv_data['currency'],
+            'daily_products_substituted': daily_products_substituted,
+            'daily_gmv': daily_gmv_data['daily_gmv']
         }
     
-    def _calculate_gmv(self, target_date: date) -> Dict[str, Any]:
-        """Calculate GMV from SampleProductMatch lowest_price_formatted fields."""
+    def _calculate_daily_gmv(self, target_date: date) -> Dict[str, Any]:
+        """Calculate DAILY GMV from SampleProductMatch records created on target_date only."""
+        logger.info(f"💰 Calculating DAILY GMV for {target_date}")
+
+        # Get matches created ONLY on the target date (DAILY)
+        daily_matches = SampleProductMatch.objects.filter(
+            created_at__date=target_date,
+            lowest_price_formatted__isnull=False
+        ).exclude(lowest_price_formatted='')
+
+        logger.info(f"💰 SampleProductMatch records with prices (daily for {target_date}): {daily_matches.count()}")
+
+        daily_gmv = Decimal('0.00')
+        currency = 'USD'  # Default currency
+        processed_count = 0
+        error_count = 0
+
+        for match in daily_matches:
+            try:
+                # Parse the formatted price (e.g., "USD 25.99")
+                price_str = match.lowest_price_formatted.strip()
+
+                # Extract currency and amount using regex
+                price_match = re.match(r'^([A-Z]{3})\s+([\d,]+\.?\d*)$', price_str)
+                if price_match:
+                    match_currency = price_match.group(1)
+                    amount_str = price_match.group(2).replace(',', '')  # Remove commas
+                    amount = Decimal(amount_str)
+
+                    # Use the first currency we encounter as the base currency
+                    if processed_count == 0:
+                        currency = match_currency
+
+                    # Only add if same currency (for simplicity)
+                    if match_currency == currency:
+                        daily_gmv += amount
+                        processed_count += 1
+                    else:
+                        logger.warning(f"⚠️ Mixed currency detected: {match_currency} vs {currency}")
+                else:
+                    logger.warning(f"⚠️ Could not parse price format: {price_str}")
+                    error_count += 1
+
+            except Exception as e:
+                logger.warning(f"⚠️ Error processing price {match.lowest_price_formatted}: {str(e)}")
+                error_count += 1
+
+        logger.info(f"💰 Daily GMV: {currency} {daily_gmv:,.2f} (processed: {processed_count}, errors: {error_count})")
+
+        return {
+            'daily_gmv': daily_gmv,
+            'currency': currency,
+            'processed_count': processed_count,
+            'error_count': error_count
+        }
+
+    def _calculate_cumulative_gmv(self, target_date: date) -> Dict[str, Any]:
+        """Calculate CUMULATIVE GMV from all SampleProductMatch records up to target_date."""
         logger.info(f"💰 Calculating CUMULATIVE GMV up to {target_date}")
 
         # Get all matches created up to the target date with formatted prices (CUMULATIVE)
@@ -158,36 +234,29 @@ class DailyMetricsService:
             lowest_price_formatted__isnull=False
         ).exclude(lowest_price_formatted='')
 
-        # For debugging: also get daily count
-        daily_matches = SampleProductMatch.objects.filter(
-            created_at__date=target_date,
-            lowest_price_formatted__isnull=False
-        ).exclude(lowest_price_formatted='')
-
         logger.info(f"💰 SampleProductMatch records with prices (cumulative up to {target_date}): {matches.count()}")
-        logger.info(f"💰 SampleProductMatch records with prices (daily for {target_date}): {daily_matches.count()}")
-        
+
         total_gmv = Decimal('0.00')
         currency = 'USD'  # Default currency
         processed_count = 0
         error_count = 0
-        
+
         for match in matches:
             try:
                 # Parse the formatted price (e.g., "USD 25.99")
                 price_str = match.lowest_price_formatted.strip()
-                
+
                 # Extract currency and amount using regex
                 price_match = re.match(r'^([A-Z]{3})\s+([\d,]+\.?\d*)$', price_str)
                 if price_match:
                     match_currency = price_match.group(1)
                     amount_str = price_match.group(2).replace(',', '')  # Remove commas
                     amount = Decimal(amount_str)
-                    
+
                     # Use the first currency we encounter as the base currency
                     if processed_count == 0:
                         currency = match_currency
-                    
+
                     # Only add if same currency (for simplicity)
                     if match_currency == currency:
                         total_gmv += amount
@@ -197,13 +266,13 @@ class DailyMetricsService:
                 else:
                     logger.warning(f"⚠️ Could not parse price format: {price_str}")
                     error_count += 1
-                    
+
             except Exception as e:
                 logger.warning(f"⚠️ Error processing price {match.lowest_price_formatted}: {str(e)}")
                 error_count += 1
-        
-        logger.info(f"💰 GMV Calculation: {currency} {total_gmv:,.2f} (processed: {processed_count}, errors: {error_count})")
-        
+
+        logger.info(f"💰 Cumulative GMV: {currency} {total_gmv:,.2f} (processed: {processed_count}, errors: {error_count})")
+
         return {
             'total_gmv': total_gmv,
             'currency': currency,
@@ -212,13 +281,13 @@ class DailyMetricsService:
         }
     
     def _calculate_growth_metrics(self, target_date: date, current_metrics: Dict[str, Any]) -> Dict[str, Any]:
-        """Calculate growth metrics compared to previous day."""
+        """Calculate growth metrics - now using daily values directly."""
         logger.info(f"📈 Calculating growth metrics for {target_date}")
-        
+
         # Get previous day's metrics
         previous_date = target_date - timedelta(days=1)
         previous_metric = DailyMetric.objects.filter(metric_date=previous_date).first()
-        
+
         if not previous_metric:
             logger.info(f"📋 No previous metrics found for {previous_date}, setting growth to None")
             return {
@@ -227,17 +296,17 @@ class DailyMetricsService:
                 'products_in_system_growth': None,
                 'gmv_growth': None
             }
-        
-        # Calculate growth values (difference between cumulative totals)
+
+        # Growth values are now the DAILY values (today's new additions)
         creators_growth = current_metrics['total_creators'] - previous_metric.total_creators
-        products_substituted_growth = current_metrics['total_products_substituted'] - previous_metric.total_products_substituted
+        products_substituted_growth = current_metrics['daily_products_substituted']  # Daily count
         products_in_system_growth = current_metrics['total_products_in_system'] - previous_metric.total_products_in_system
-        gmv_growth = current_metrics['gmv_generated'] - previous_metric.gmv_generated
+        gmv_growth = current_metrics['daily_gmv']  # Daily GMV
 
         logger.info(f"📈 Previous day ({previous_date}): Products={previous_metric.total_products_substituted}, GMV={previous_metric.gmv_generated}")
         logger.info(f"📈 Current day ({target_date}): Products={current_metrics['total_products_substituted']}, GMV={current_metrics['gmv_generated']}")
-        logger.info(f"📈 Growth: Creators +{creators_growth}, Products Substituted +{products_substituted_growth}, Products in System +{products_in_system_growth}, GMV +{gmv_growth}")
-        
+        logger.info(f"📈 Growth: Creators +{creators_growth}, Products Substituted +{products_substituted_growth} (daily), Products in System +{products_in_system_growth}, GMV +{gmv_growth} (daily)")
+
         return {
             'creators_growth': creators_growth,
             'products_substituted_growth': products_substituted_growth,
