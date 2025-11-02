@@ -4,6 +4,7 @@ from django.utils import timezone
 from core.logger import logger
 from tiktok.models import CampaignProduct, Campaign
 from integration.tiktok import PartnerAPI
+from utils.api_retry import retry_tiktok_campaign_products_call, CircuitBreakerError, get_circuit_breaker_status
 
 
 class CampaignProductService:
@@ -155,9 +156,16 @@ class CampaignProductService:
         for i, campaign_id in enumerate(campaign_ids, 1):
             try:
                 logger.info(f"📦 Processing campaign {i}/{len(campaign_ids)}: {campaign_id}")
-                
-                # Fetch products for this campaign
-                products_data = self.partner_api.get_campaign_products(campaign_id=campaign_id)
+
+                # Log circuit breaker status before API call
+                cb_status = get_circuit_breaker_status()
+                logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+                # Fetch products for this campaign using specialized retry mechanism
+                products_data = retry_tiktok_campaign_products_call(
+                    self.partner_api.get_campaign_products,
+                    campaign_id=campaign_id
+                )
                 
                 if products_data:
                     # Save products to database
@@ -174,7 +182,15 @@ class CampaignProductService:
                 else:
                     logger.warning(f"⚠️ No products found for campaign {campaign_id}")
                     successful_campaigns += 1  # Still count as successful
-                    
+
+            except CircuitBreakerError as cb_error:
+                error_msg = f"Circuit breaker protection activated for campaign {campaign_id}: {str(cb_error)}"
+                logger.error(f"🚨 {error_msg}")
+                errors.append(error_msg)
+                failed_campaigns += 1
+                # Circuit breaker is open, might want to stop processing more campaigns
+                logger.warning("⚠️ Circuit breaker is open - consider stopping batch processing")
+
             except Exception as e:
                 error_msg = f"Failed to process campaign {campaign_id}: {str(e)}"
                 logger.error(f"❌ {error_msg}")

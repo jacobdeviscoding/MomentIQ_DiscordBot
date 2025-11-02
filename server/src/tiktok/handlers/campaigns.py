@@ -8,6 +8,7 @@ from tiktok.serializers.campaigns import CampaignSearchSerializer
 from tiktok.services.user import UserService
 from tiktok.services.partner import PartnerService
 from tiktok.commons import prepare_creator_auth_link
+from utils.api_retry import retry_tiktok_api_call, retry_tiktok_campaign_products_call, CircuitBreakerError, get_circuit_breaker_status
 
 
 class CampaignHandler(ResponseMixin):
@@ -206,15 +207,29 @@ class CampaignHandler(ResponseMixin):
                     errors={"review_status": f"Invalid review status. Must be one of: {', '.join(valid_review_statuses)}"},
                 )
 
-            # Call the TikTok API
+            # Log circuit breaker status before API call
+            cb_status = get_circuit_breaker_status()
+            logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+            # Call the TikTok API with specialized retry mechanism for campaign products
             try:
-                result = self.partner_api.get_campaign_products(
+                result = retry_tiktok_campaign_products_call(
+                    self.partner_api.get_campaign_products,
                     campaign_id=campaign_id,
                     product_name=product_name,
                     product_id=product_id,
                     shop_name=shop_name,
                     review_status=review_status,
                     category_id=category_id
+                )
+
+            except CircuitBreakerError as cb_error:
+                logger.error(f"🚨 Circuit breaker protection activated: {str(cb_error)}")
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    message="TikTok API is temporarily unavailable due to circuit breaker protection",
+                    errors={"circuit_breaker": str(cb_error)}
                 )
 
             except Exception as api_error:

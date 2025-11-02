@@ -199,15 +199,40 @@ TIKTOK_API_RETRY_CONFIG = APIRetryConfig(
 
 TIKTOK_RETRY_HANDLER = APIRetryHandler(TIKTOK_API_RETRY_CONFIG)
 
+# Specialized configuration for campaign products API (more conservative)
+TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG = APIRetryConfig(
+    max_retries=3,  # 4 total attempts (less aggressive)
+    base_delay=3.0,  # Start with 3s delay
+    max_delay=60.0,  # Cap at 60s
+    exponential_base=2.0,
+    jitter=True,
+    retryable_status_codes=[500, 502, 503, 504],
+    circuit_breaker_threshold=5,  # More sensitive for products API
+    circuit_breaker_timeout=300   # 5 minutes (shorter recovery time)
+)
+
+TIKTOK_CAMPAIGN_PRODUCTS_RETRY_HANDLER = APIRetryHandler(TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG)
+
 
 def retry_tiktok_api_call(func: Callable, *args, **kwargs) -> Any:
     """
     Convenience function for retrying TikTok API calls.
-    
+
     Usage:
         result = retry_tiktok_api_call(partner_api.get_campaigns, campaign_type="MY_CAMPAIGNS")
     """
     return TIKTOK_RETRY_HANDLER.retry_api_call(func, *args, **kwargs)
+
+
+def retry_tiktok_campaign_products_call(func: Callable, *args, **kwargs) -> Any:
+    """
+    Specialized retry function for TikTok campaign products API calls.
+    Uses more conservative retry settings due to longer response times.
+
+    Usage:
+        result = retry_tiktok_campaign_products_call(partner_api.get_campaign_products, campaign_id="123")
+    """
+    return TIKTOK_CAMPAIGN_PRODUCTS_RETRY_HANDLER.retry_api_call(func, *args, **kwargs)
 
 
 def get_circuit_breaker_status() -> dict:
