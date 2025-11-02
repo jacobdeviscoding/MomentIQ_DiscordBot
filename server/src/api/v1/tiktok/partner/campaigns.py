@@ -44,7 +44,19 @@ class GetCampaignsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_campaigns",
         summary="Get Campaigns",
-        description="Retrieve campaigns for TikTok affiliate partner with campaign IDs",
+        description="""Retrieve campaigns for TikTok affiliate partner with campaign IDs.
+
+        **Validation Rules:**
+        - For `campaign_type="EXCLUSIVE_TIKTOK_SHOP"`:
+          - `query_type_filter` must be "AVAILABLE" or "JOINED"
+          - `status` must be "UNSPECIFIED"
+        - For `campaign_type="SELLER_CAMPAIGNS"`:
+          - `query_type_filter` must be "MARKETPLACE" or "JOINED"
+          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+        - For other campaign types:
+          - `query_type_filter` can be "DEFAULT"
+          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+        """,
         request=CampaignSearchSerializer,
         responses={
             200: OpenApiResponse(

@@ -9,16 +9,21 @@ class CampaignSearchSerializer(serializers.Serializer):
         default="MY_CAMPAIGNS",
         help_text="Type of campaigns (default: 'MY_CAMPAIGNS')"
     )
-    query_type_filter = serializers.CharField(
-        max_length=50,
+    query_type_filter = serializers.ChoiceField(
+        choices=[
+            ("DEFAULT", "DEFAULT"),
+            ("AVAILABLE", "AVAILABLE"),
+            ("JOINED", "JOINED"),
+            ("MARKETPLACE", "MARKETPLACE")
+        ],
         required=False,
         default="DEFAULT",
-        help_text="Query type filter (default: 'DEFAULT')"
+        help_text="Query type filter. EXCLUSIVE_TIKTOK_SHOP: AVAILABLE/JOINED. SELLER_CAMPAIGNS: MARKETPLACE/JOINED. Others: DEFAULT"
     )
     status = serializers.ChoiceField(
-        choices=[(status.value, status.value) for status in CampaignStatus],
+        choices=[(status.value, status.value) for status in CampaignStatus] + [("UNSPECIFIED", "UNSPECIFIED")],
         required=False,
-        help_text="Campaign status filter. Valid values: READY, UPCOMING, ONGOING, CLOSED"
+        help_text="Campaign status filter. Valid values: READY, UPCOMING, ONGOING, CLOSED, UNSPECIFIED (for EXCLUSIVE_TIKTOK_SHOP)"
     )
 
 

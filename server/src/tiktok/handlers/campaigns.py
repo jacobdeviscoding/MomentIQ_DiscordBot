@@ -46,19 +46,54 @@ class CampaignHandler(ResponseMixin):
 
             logger.info(f"📋 Extracted parameters: campaign_type={campaign_type}, query_type_filter={query_type_filter}, status_filter={status_filter}, page_size={page_size}, page_token={page_token}")
 
-            # Convert status string to CampaignStatus enum if provided
-            campaign_status = None
-            if status_filter:
-                try:
-                    campaign_status = CampaignStatus(status_filter)
-                    logger.info(f"✅ Status filter converted to enum: {campaign_status}")
-                except ValueError as status_error:
-                    logger.error(f"❌ Invalid status value '{status_filter}': {status_error}")
+            # Validate query_type_filter based on campaign_type
+            if campaign_type == "EXCLUSIVE_TIKTOK_SHOP":
+                valid_query_filters = ["AVAILABLE", "JOINED"]
+                if query_type_filter not in valid_query_filters:
+                    logger.error(f"❌ Invalid query_type_filter '{query_type_filter}' for EXCLUSIVE_TIKTOK_SHOP")
                     return Response(
                         success=False,
                         status_code=status.HTTP_400_BAD_REQUEST,
-                        message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
+                        message=f"Invalid query_type_filter for EXCLUSIVE_TIKTOK_SHOP. Must be one of: {', '.join(valid_query_filters)}"
                     )
+            elif campaign_type == "SELLER_CAMPAIGNS":
+                valid_query_filters = ["MARKETPLACE", "JOINED"]
+                if query_type_filter not in valid_query_filters:
+                    logger.error(f"❌ Invalid query_type_filter '{query_type_filter}' for SELLER_CAMPAIGNS")
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        message=f"Invalid query_type_filter for SELLER_CAMPAIGNS. Must be one of: {', '.join(valid_query_filters)}"
+                    )
+
+            # Handle status validation based on campaign_type
+            campaign_status = None
+            if status_filter:
+                # Special case for EXCLUSIVE_TIKTOK_SHOP campaigns
+                if campaign_type == "EXCLUSIVE_TIKTOK_SHOP":
+                    # For EXCLUSIVE_TIKTOK_SHOP, status can be "UNSPECIFIED"
+                    if status_filter == "UNSPECIFIED":
+                        campaign_status = status_filter  # Pass as string, not enum
+                        logger.info(f"✅ Status filter for EXCLUSIVE_TIKTOK_SHOP: {campaign_status}")
+                    else:
+                        logger.error(f"❌ Invalid status value '{status_filter}' for EXCLUSIVE_TIKTOK_SHOP. Must be 'UNSPECIFIED'")
+                        return Response(
+                            success=False,
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            message=f"Invalid status value for EXCLUSIVE_TIKTOK_SHOP. Must be 'UNSPECIFIED'"
+                        )
+                else:
+                    # For other campaign types, use the standard enum validation
+                    try:
+                        campaign_status = CampaignStatus(status_filter)
+                        logger.info(f"✅ Status filter converted to enum: {campaign_status}")
+                    except ValueError as status_error:
+                        logger.error(f"❌ Invalid status value '{status_filter}': {status_error}")
+                        return Response(
+                            success=False,
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            message=f"Invalid status value. Must be one of: {', '.join([s.value for s in CampaignStatus])}"
+                        )
 
             # Call the TikTok API (category_asset_cipher will be handled automatically from DB)
             try:
