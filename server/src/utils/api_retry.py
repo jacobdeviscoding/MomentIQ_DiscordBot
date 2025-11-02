@@ -199,16 +199,16 @@ TIKTOK_API_RETRY_CONFIG = APIRetryConfig(
 
 TIKTOK_RETRY_HANDLER = APIRetryHandler(TIKTOK_API_RETRY_CONFIG)
 
-# Specialized configuration for campaign products API (more conservative)
+# Specialized configuration for campaign products API (optimized for 504 timeouts)
 TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG = APIRetryConfig(
-    max_retries=3,  # 4 total attempts (less aggressive)
-    base_delay=3.0,  # Start with 3s delay
-    max_delay=60.0,  # Cap at 60s
+    max_retries=4,  # 5 total attempts (more aggressive for 504s)
+    base_delay=5.0,  # Start with 5s delay (longer for server recovery)
+    max_delay=120.0,  # Cap at 2 minutes (allow more time for server recovery)
     exponential_base=2.0,
     jitter=True,
     retryable_status_codes=[500, 502, 503, 504],
-    circuit_breaker_threshold=5,  # More sensitive for products API
-    circuit_breaker_timeout=300   # 5 minutes (shorter recovery time)
+    circuit_breaker_threshold=8,  # Less sensitive - allow more 504s before opening
+    circuit_breaker_timeout=600   # 10 minutes (longer recovery for server issues)
 )
 
 TIKTOK_CAMPAIGN_PRODUCTS_RETRY_HANDLER = APIRetryHandler(TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG)

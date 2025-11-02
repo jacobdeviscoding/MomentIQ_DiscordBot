@@ -1,6 +1,7 @@
 from typing import List, Dict, Any, Optional
 import json
 import re
+import time
 from django.db import transaction
 from django.utils import timezone
 from core.logger import logger
@@ -187,6 +188,20 @@ class CampaignProductService:
                 cb_status = get_circuit_breaker_status()
                 logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
 
+                # If circuit breaker is open, skip remaining campaigns to avoid wasted attempts
+                if cb_status['state'] == 'OPEN':
+                    logger.warning(f"🚨 Circuit breaker is OPEN - skipping remaining {len(campaign_ids) - i + 1} campaigns")
+                    remaining_campaigns = len(campaign_ids) - i + 1
+                    failed_campaigns += remaining_campaigns
+                    errors.append(f"Skipped {remaining_campaigns} campaigns due to circuit breaker protection")
+                    break
+
+                # Add progressive delay between campaigns to reduce API load
+                if i > 1:  # Skip delay for first campaign
+                    delay = min(2 + (failed_campaigns * 0.5), 10)  # 2s base + 0.5s per failure, max 10s
+                    logger.info(f"⏱️ Waiting {delay:.1f}s before next campaign (API load management)")
+                    time.sleep(delay)
+
                 # Fetch products for this campaign using specialized retry mechanism
                 products_data = retry_tiktok_campaign_products_call(
                     self.partner_api.get_campaign_products,
@@ -218,8 +233,19 @@ class CampaignProductService:
                 logger.warning("⚠️ Circuit breaker is open - consider stopping batch processing")
 
             except Exception as e:
-                error_msg = f"Failed to process campaign {campaign_id}: {str(e)}"
-                logger.error(f"❌ {error_msg}")
+                # Provide more specific error information for 504 timeouts
+                error_str = str(e)
+                if "504" in error_str and "Gateway Time-out" in error_str:
+                    error_msg = f"TikTok API timeout for campaign {campaign_id}: Server overloaded (504 Gateway Timeout after all retry attempts)"
+                    logger.error(f"⏱️ {error_msg}")
+                    logger.info(f"💡 Campaign {campaign_id} may have too many products or TikTok API is overloaded")
+                elif "HTTP error" in error_str:
+                    error_msg = f"TikTok API error for campaign {campaign_id}: {error_str}"
+                    logger.error(f"🌐 {error_msg}")
+                else:
+                    error_msg = f"Failed to process campaign {campaign_id}: {error_str}"
+                    logger.error(f"❌ {error_msg}")
+
                 errors.append(error_msg)
                 failed_campaigns += 1
         
