@@ -470,6 +470,158 @@ class MatchSampleProductsView(APIView):
         return CampaignHandler().match_sample_products(request)
 
 
+class SyncAllCampaignProductsAsyncView(APIView):
+    """
+    Trigger asynchronous sync of all campaign products.
+
+    This endpoint starts a background task and returns immediately with a task ID
+    to avoid nginx timeout issues.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_all_campaign_products_async",
+        summary="🚀 Sync All Campaign Products (Async)",
+        description="""
+        **Start asynchronous sync of campaign products to avoid timeout issues.**
+
+        ## What this API does:
+        1. 🚀 Starts a background Celery task to sync all campaign products
+        2. ⚡ Returns immediately with a task ID (no waiting for completion)
+        3. 📋 Use the task ID to check status and get results later
+
+        ## Why use this instead of the regular sync?
+        - **No timeout issues**: Nginx 10-minute timeout won't affect this
+        - **Background processing**: Task runs in Celery worker, not web server
+        - **Better monitoring**: Can check progress and get detailed results
+        - **Scalable**: Multiple sync tasks can run simultaneously
+
+        ## How to use:
+        1. **Start sync**: Call this endpoint to get a task ID
+        2. **Check status**: Use the task ID with the status endpoint
+        3. **Get results**: Task result includes all sync statistics
+
+        ## Response includes:
+        - Task ID for status checking
+        - Confirmation that task started
+        - Instructions for checking status
+
+        ## Next steps:
+        Use the task ID with `GET /v1/tiktok/partner/campaigns/task-status/?task_id=<task_id>`
+        to check progress and get final results.
+        """,
+        responses={
+            200: OpenApiResponse(
+                description="✅ Async sync task started successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "task_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                            "status": "started",
+                            "message": "Campaign products sync started in background"
+                        },
+                        "message": "Async sync task started with ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890. Use this ID to check status."
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def post(self, request):
+        return CampaignHandler().sync_all_campaign_products_async(request)
+
+
+class GetAsyncTaskStatusView(APIView):
+    """
+    Check the status of an asynchronous task.
+
+    This endpoint allows monitoring background tasks and retrieving their results.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_get_async_task_status",
+        summary="📊 Get Async Task Status",
+        description="""
+        **Check the status and results of a background task.**
+
+        ## What this API does:
+        1. 📋 Takes a task ID from the async sync endpoint
+        2. 🔍 Checks the current status of the background task
+        3. 📊 Returns results when task is complete
+
+        ## Task Status Values:
+        - **PENDING**: Task is waiting to start
+        - **STARTED**: Task is currently running
+        - **SUCCESS**: Task completed successfully
+        - **FAILURE**: Task failed with an error
+        - **RETRY**: Task is being retried
+
+        ## Response includes:
+        - Current task status
+        - Whether task is ready (completed)
+        - Full results when task is successful
+        - Error details if task failed
+
+        ## Usage:
+        Poll this endpoint every 30-60 seconds until `ready: true`
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="task_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description="Task ID returned from the async sync endpoint"
+            )
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Task status retrieved successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "task_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                            "status": "SUCCESS",
+                            "ready": True,
+                            "successful": True,
+                            "result": {
+                                "status": "completed",
+                                "total_campaigns": 153,
+                                "successful_campaigns": 95,
+                                "failed_campaigns": 58,
+                                "total_products_saved": 1247,
+                                "total_products_updated": 3891,
+                                "completed_at": "2024-11-02T14:30:45.123Z"
+                            },
+                            "traceback": None
+                        },
+                        "message": "Task a1b2c3d4-e5f6-7890-abcd-ef1234567890 status: SUCCESS"
+                    }
+                }
+            ),
+            400: OpenApiResponse(description="Missing or invalid task_id parameter"),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def get(self, request):
+        return CampaignHandler().get_async_task_status(request)
+
+
 class GetBlacklistedCampaignsView(APIView):
     """
     Get blacklisted campaigns that consistently fail on first page.

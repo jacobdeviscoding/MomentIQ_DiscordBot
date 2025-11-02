@@ -953,6 +953,65 @@ def _restore_campaigns_backup(backup_data):
         }
 
 
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_campaign_products_async")
+def sync_campaign_products_async():
+    """
+    Asynchronous task to sync campaign products for all campaigns.
+    This task can be triggered via API and runs in the background to avoid timeout issues.
+
+    Returns task result that can be retrieved later.
+    """
+    logger.info("🚀 Starting asynchronous campaign products sync")
+
+    try:
+        # Initialize the campaign product service
+        campaign_service = CampaignProductService()
+
+        # Get all campaign IDs from database
+        campaigns = Campaign.objects.all()
+        campaign_ids = [str(campaign.campaign_id) for campaign in campaigns]
+
+        logger.info(f"📋 Found {len(campaign_ids)} campaigns to sync")
+
+        if not campaign_ids:
+            logger.info("No campaigns found in database")
+            return {
+                "status": "completed",
+                "total_campaigns": 0,
+                "successful_campaigns": 0,
+                "failed_campaigns": 0,
+                "total_products_saved": 0,
+                "total_products_updated": 0,
+                "message": "No campaigns found in database"
+            }
+
+        # Perform the sync
+        result = campaign_service.fetch_and_save_campaign_products(campaign_ids)
+
+        # Add status and timestamp
+        result["status"] = "completed"
+        from django.utils import timezone
+        result["completed_at"] = timezone.now().isoformat()
+
+        logger.info(f"✅ Asynchronous campaign products sync completed: {result}")
+
+        return result
+
+    except Exception as e:
+        logger.error(f"❌ Error during asynchronous campaign products sync: {str(e)}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+        return {
+            "status": "error",
+            "error": str(e),
+            "total_campaigns": 0,
+            "successful_campaigns": 0,
+            "failed_campaigns": 0,
+            "total_products_saved": 0,
+            "total_products_updated": 0
+        }
+
+
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:collect_daily_metrics")
 def collect_daily_metrics():
     """

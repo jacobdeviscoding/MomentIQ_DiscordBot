@@ -441,3 +441,90 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
             )
+
+    def sync_all_campaign_products_async(self, request):
+        """
+        Trigger asynchronous sync of all campaign products.
+
+        This endpoint starts a background task and returns immediately with a task ID
+        that can be used to check the status later.
+        """
+        try:
+            logger.info("🚀 Starting asynchronous campaign products sync...")
+
+            # Import the Celery task
+            from tiktok.tasks import sync_campaign_products_async
+
+            # Start the async task
+            task = sync_campaign_products_async.delay()
+
+            logger.info(f"✅ Async task started with ID: {task.id}")
+
+            return self.success_response(
+                data={
+                    "task_id": task.id,
+                    "status": "started",
+                    "message": "Campaign products sync started in background"
+                },
+                message=f"Async sync task started with ID: {task.id}. Use this ID to check status."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error starting async sync: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def get_async_task_status(self, request):
+        """
+        Get the status of an asynchronous task.
+
+        This endpoint allows checking the status and result of a background task.
+        """
+        try:
+            task_id = request.GET.get('task_id')
+
+            if not task_id:
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"task_id": "Task ID is required"},
+                )
+
+            logger.info(f"📋 Checking status for task: {task_id}")
+
+            # Import Celery app to check task status
+            from config.celery import app as celery_app
+
+            # Get task result
+            task_result = celery_app.AsyncResult(task_id)
+
+            response_data = {
+                "task_id": task_id,
+                "status": task_result.status,
+                "ready": task_result.ready(),
+                "successful": task_result.successful() if task_result.ready() else None,
+                "result": task_result.result if task_result.ready() else None,
+                "traceback": task_result.traceback if task_result.failed() else None
+            }
+
+            logger.info(f"📊 Task {task_id} status: {task_result.status}")
+
+            return self.success_response(
+                data=response_data,
+                message=f"Task {task_id} status: {task_result.status}"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error checking task status: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )

@@ -37,10 +37,10 @@ server {
         proxy_pass http://django_wsgi_app;
         client_max_body_size 20M;     
         
-        # Increase timeout values
-        proxy_connect_timeout 600s;
-        proxy_send_timeout 600s;
-        proxy_read_timeout 600s;
-        send_timeout 600s;   
+        # Increase timeout values for long-running operations
+        proxy_connect_timeout 1800s;  # 30 minutes
+        proxy_send_timeout 1800s;     # 30 minutes
+        proxy_read_timeout 1800s;     # 30 minutes
+        send_timeout 1800s;           # 30 minutes
     }
 }
