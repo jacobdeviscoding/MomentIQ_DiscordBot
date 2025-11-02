@@ -470,6 +470,59 @@ class MatchSampleProductsView(APIView):
         return CampaignHandler().match_sample_products(request)
 
 
+class GetBlacklistedCampaignsView(APIView):
+    """
+    Get blacklisted campaigns that consistently fail on first page.
+
+    This endpoint returns campaigns that have been blacklisted due to
+    consistent first-page 504 timeout failures.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_get_blacklisted_campaigns",
+        summary="Get Blacklisted Campaigns",
+        description="""Get campaigns that have been blacklisted due to consistent first-page failures.
+
+        This endpoint returns:
+        - List of blacklisted campaigns with failure counts
+        - Total number of blacklisted campaigns
+        - Number of campaigns that will be skipped (failure count >= 3)
+
+        Campaigns are automatically blacklisted after 3 consecutive first-page 504 timeout failures
+        to improve overall sync performance by avoiding campaigns that consistently fail.
+        """,
+        responses={
+            200: OpenApiResponse(
+                description="Blacklisted campaigns retrieved successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "blacklisted_campaigns": {
+                                "7510121357611697962": 3,
+                                "7566311581215180599": 2
+                            },
+                            "total_blacklisted": 2,
+                            "campaigns_to_skip": 1
+                        },
+                        "message": "Retrieved 2 blacklisted campaigns (1 will be skipped)."
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def get(self, request):
+        return CampaignHandler().get_blacklisted_campaigns(request)
+
+
 class GenerateAffiliateLinkView(APIView):
     """
     Generate TikTok affiliate partner campaign product promotion link.

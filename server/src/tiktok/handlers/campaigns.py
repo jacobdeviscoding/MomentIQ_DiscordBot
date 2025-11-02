@@ -7,6 +7,7 @@ from integration.tiktok import PartnerAPI, CampaignStatus
 from tiktok.serializers.campaigns import CampaignSearchSerializer
 from tiktok.services.user import UserService
 from tiktok.services.partner import PartnerService
+from tiktok.services.campaign_products import CampaignProductService
 from tiktok.commons import prepare_creator_auth_link
 from utils.api_retry import retry_tiktok_api_call, retry_tiktok_campaign_products_call, CircuitBreakerError, get_circuit_breaker_status
 
@@ -393,6 +394,46 @@ class CampaignHandler(ResponseMixin):
 
         except Exception as e:
             logger.error(f"❌ Unexpected error in match_sample_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def get_blacklisted_campaigns(self, request):
+        """
+        Get the list of blacklisted campaigns and their failure counts.
+
+        This endpoint returns campaigns that have been blacklisted due to
+        consistent first-page failures.
+        """
+        try:
+            logger.info("📋 Retrieving blacklisted campaigns...")
+
+            # Initialize the campaign product service to access blacklist
+            campaign_service = CampaignProductService()
+
+            # Get blacklist data
+            blacklist = campaign_service.PROBLEMATIC_CAMPAIGNS
+
+            # Prepare response data
+            response_data = {
+                "blacklisted_campaigns": dict(blacklist),
+                "total_blacklisted": len(blacklist),
+                "campaigns_to_skip": len([cid for cid, count in blacklist.items() if count >= 3])
+            }
+
+            logger.info(f"📋 Retrieved {len(blacklist)} blacklisted campaigns")
+
+            return self.success_response(
+                data=response_data,
+                message=f"Retrieved {len(blacklist)} blacklisted campaigns ({response_data['campaigns_to_skip']} will be skipped)."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in get_blacklisted_campaigns handler: {type(e).__name__}: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(
