@@ -1080,6 +1080,9 @@ class PartnerAPI(TikTokAuthMixin):
             products = []
             next_page_token = None
             page_count = 0
+            max_pages = 20  # Limit pages to prevent excessive timeouts
+            consecutive_failures = 0
+            max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
             products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
 
             # Validate partner auth info
@@ -1131,6 +1134,11 @@ class PartnerAPI(TikTokAuthMixin):
             while True:
                 page_count += 1
 
+                # Safety check to prevent excessive pagination
+                if page_count > max_pages:
+                    logger.warning(f"⚠️ Reached maximum page limit ({max_pages}) for campaign {campaign_id}. Retrieved {len(products)} products so far.")
+                    break
+
                 # Build additional parameters for URL
                 additional_params = {
                     "page_size": 50
@@ -1180,23 +1188,40 @@ class PartnerAPI(TikTokAuthMixin):
                         timeout=120,  # 2 minutes timeout per attempt
                     )
                     response.raise_for_status()
+                    consecutive_failures = 0  # Reset failure counter on success
 
                 except requests.exceptions.HTTPError as http_error:
-                    logger.error(f"❌ HTTP error: {http_error}")
+                    consecutive_failures += 1
+                    logger.error(f"❌ HTTP error on page {page_count}: {http_error}")
                     logger.error(f"🔍 Response status: {response.status_code}")
                     logger.error(f"🔍 Response text: {response.text[:500]}...")
-                    raise RequestException(f"HTTP error: {str(http_error)}")
+
+                    # For 504 errors on later pages, try to continue with partial results
+                    if response.status_code == 504 and page_count > 1 and consecutive_failures <= max_consecutive_failures:
+                        logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing with {len(products)} products from previous pages")
+                        logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
+                        break  # Exit pagination loop with partial results
+                    else:
+                        raise RequestException(f"HTTP error: {str(http_error)}")
 
                 except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
-                    logger.error(f"❌ Request timeout/connection error: {timeout_error}")
-                    raise RequestException(f"TikTok API timeout/connection error: {str(timeout_error)}")
+                    consecutive_failures += 1
+                    logger.error(f"❌ Request timeout/connection error on page {page_count}: {timeout_error}")
+
+                    # For timeout errors on later pages, try to continue with partial results
+                    if page_count > 1 and consecutive_failures <= max_consecutive_failures:
+                        logger.warning(f"⚠️ Page {page_count} timed out, but continuing with {len(products)} products from previous pages")
+                        logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
+                        break  # Exit pagination loop with partial results
+                    else:
+                        raise RequestException(f"TikTok API timeout/connection error: {str(timeout_error)}")
 
                 except RequestException:
                     # Re-raise RequestException as-is (already handled above)
                     raise
 
                 except Exception as other_error:
-                    logger.error(f"❌ Unexpected error: {other_error}")
+                    logger.error(f"❌ Unexpected error on page {page_count}: {other_error}")
                     raise RequestException(f"Unexpected error: {str(other_error)}")
 
                 # Parse JSON response
@@ -1235,7 +1260,10 @@ class PartnerAPI(TikTokAuthMixin):
                     break
 
             # Log final results
-            logger.info(f"✅ Successfully fetched {len(products)} products for campaign {campaign_id} across {page_count} pages")
+            if consecutive_failures > 0:
+                logger.info(f"⚠️ Partially fetched {len(products)} products for campaign {campaign_id} across {page_count} pages (some pages failed)")
+            else:
+                logger.info(f"✅ Successfully fetched {len(products)} products for campaign {campaign_id} across {page_count} pages")
 
             return products
 
