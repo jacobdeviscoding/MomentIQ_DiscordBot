@@ -53,6 +53,9 @@ class GetCampaignsView(APIView):
         - For `campaign_type="SELLER_CAMPAIGNS"`:
           - `query_type_filter` must be "MARKETPLACE" or "JOINED"
           - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+        - For `campaign_type="GS_SELLING_CAMPAIGNS"`:
+          - `query_type_filter` must be "DEFAULT"
+          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
         - For other campaign types:
           - `query_type_filter` can be "DEFAULT"
           - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"

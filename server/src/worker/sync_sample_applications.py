@@ -373,9 +373,16 @@ def sync_campaigns_and_products():
     This task uses a backup-and-restore approach to handle API failures gracefully.
     Runs automatically as part of the daily workflow.
 
-    Uses:
-    - POST /v1/tiktok/partner/campaigns/ with status="ONGOING" for campaigns
-    - POST /v1/tiktok/partner/campaigns/products/sync-all/ for campaign products
+    Fetches campaigns from multiple sources:
+    - EXCLUSIVE_TIKTOK_SHOP campaigns with query_type_filter="JOINED" and status="UNSPECIFIED"
+    - MY_CAMPAIGNS with query_type_filter="DEFAULT" and status="ONGOING"
+    - SELLER_CAMPAIGNS with query_type_filter="JOINED" and status="ONGOING"
+    - GS_SELLING_CAMPAIGNS with query_type_filter="DEFAULT" and status="ONGOING"
+
+    Features:
+    - Removes duplicate campaigns across different sources
+    - Filters out CLOSED campaigns automatically
+    - Uses POST /v1/tiktok/partner/campaigns/products/sync-all/ for campaign products
 
     Safety mechanism:
     1. Create backup of existing data
@@ -405,22 +412,96 @@ def sync_campaigns_and_products():
         logger.info("🔍 Step 2: Testing TikTok API connectivity with enhanced retry mechanism...")
 
         try:
-            from integration.tiktok import CampaignStatus
-
             # Log circuit breaker status
             cb_status = get_circuit_breaker_status()
             logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
 
-            # Test API call with enhanced retry - fetch campaigns without saving yet
-            campaigns_data = retry_tiktok_api_call(
+            # Test API call with enhanced retry - fetch campaigns from multiple sources
+            logger.info("🔄 Fetching campaigns from multiple campaign types...")
+
+            all_campaigns_data = []
+
+            # 1. EXCLUSIVE_TIKTOK_SHOP campaigns
+            logger.info("📋 Fetching EXCLUSIVE_TIKTOK_SHOP campaigns...")
+            exclusive_campaigns = retry_tiktok_api_call(
                 partner_api.get_campaigns,
-                campaign_type="MY_CAMPAIGNS",
-                query_type_filter="DEFAULT",
-                status=CampaignStatus.ONGOING  # Only get ONGOING campaigns as specified
+                campaign_type="EXCLUSIVE_TIKTOK_SHOP",
+                query_type_filter="JOINED",
+                status="UNSPECIFIED"  # String value for EXCLUSIVE_TIKTOK_SHOP
             )
+            if exclusive_campaigns:
+                all_campaigns_data.extend(exclusive_campaigns)
+                logger.info(f"✅ Found {len(exclusive_campaigns)} EXCLUSIVE_TIKTOK_SHOP campaigns")
+
+            # 2. MY_CAMPAIGNS with ONGOING status
+            logger.info("📋 Fetching MY_CAMPAIGNS with ONGOING status...")
+            try:
+                from integration.tiktok import CampaignStatus
+                my_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="MY_CAMPAIGNS",
+                    query_type_filter="DEFAULT",
+                    status=CampaignStatus.ONGOING
+                )
+                if my_campaigns:
+                    all_campaigns_data.extend(my_campaigns)
+                    logger.info(f"✅ Found {len(my_campaigns)} MY_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch MY_CAMPAIGNS: {e}")
+
+            # 3. SELLER_CAMPAIGNS with JOINED filter and ONGOING status
+            logger.info("📋 Fetching SELLER_CAMPAIGNS with JOINED filter...")
+            try:
+                seller_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="SELLER_CAMPAIGNS",
+                    query_type_filter="JOINED",
+                    status=CampaignStatus.ONGOING
+                )
+                if seller_campaigns:
+                    all_campaigns_data.extend(seller_campaigns)
+                    logger.info(f"✅ Found {len(seller_campaigns)} SELLER_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch SELLER_CAMPAIGNS: {e}")
+
+            # 4. GS_SELLING_CAMPAIGNS with DEFAULT filter and ONGOING status
+            logger.info("📋 Fetching GS_SELLING_CAMPAIGNS with DEFAULT filter...")
+            try:
+                gs_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="GS_SELLING_CAMPAIGNS",
+                    query_type_filter="DEFAULT",
+                    status=CampaignStatus.ONGOING
+                )
+                if gs_campaigns:
+                    all_campaigns_data.extend(gs_campaigns)
+                    logger.info(f"✅ Found {len(gs_campaigns)} GS_SELLING_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch GS_SELLING_CAMPAIGNS: {e}")
+
+            # Remove duplicate campaigns based on campaign ID
+            if all_campaigns_data:
+                seen_ids = set()
+                unique_campaigns = []
+                for campaign in all_campaigns_data:
+                    campaign_id = campaign.get('id')
+                    if campaign_id and campaign_id not in seen_ids:
+                        seen_ids.add(campaign_id)
+                        unique_campaigns.append(campaign)
+
+                campaigns_data = unique_campaigns
+                total_fetched = len(all_campaigns_data)
+                duplicates_removed = total_fetched - len(campaigns_data)
+
+                logger.info(f"🔍 Deduplication results:")
+                logger.info(f"   • Total campaigns fetched: {total_fetched}")
+                logger.info(f"   • Duplicates removed: {duplicates_removed}")
+                logger.info(f"   • Unique campaigns: {len(campaigns_data)}")
+            else:
+                campaigns_data = []
 
             if not campaigns_data:
-                logger.warning("⚠️ No ONGOING campaigns returned from TikTok API")
+                logger.warning("⚠️ No campaigns returned from TikTok API")
                 # Don't delete existing data if API returns no data
                 return {
                     "status": "completed",
@@ -430,10 +511,35 @@ def sync_campaigns_and_products():
                     "campaigns_saved": 0,
                     "campaign_products_saved": 0,
                     "backup_used": False,
-                    "errors": ["No ONGOING campaigns returned from TikTok API - kept existing data"]
+                    "errors": ["No campaigns returned from TikTok API - kept existing data"]
                 }
 
-            logger.info(f"✅ API connectivity test successful: {len(campaigns_data)} ONGOING campaigns available")
+            # Filter out CLOSED campaigns as requested
+            original_count = len(campaigns_data)
+            campaigns_data = [campaign for campaign in campaigns_data if campaign.get('status') != 'CLOSED']
+            filtered_count = len(campaigns_data)
+            closed_count = original_count - filtered_count
+
+            logger.info(f"📊 Campaign filtering results:")
+            logger.info(f"   • Total campaigns fetched: {original_count}")
+            logger.info(f"   • CLOSED campaigns filtered out: {closed_count}")
+            logger.info(f"   • Active campaigns to process: {filtered_count}")
+
+            if not campaigns_data:
+                logger.warning("⚠️ No active campaigns remaining after filtering out CLOSED campaigns")
+                # Don't delete existing data if no active campaigns
+                return {
+                    "status": "completed",
+                    "campaigns_deleted": 0,
+                    "campaign_products_deleted": 0,
+                    "campaigns_fetched": original_count,
+                    "campaigns_saved": 0,
+                    "campaign_products_saved": 0,
+                    "backup_used": False,
+                    "errors": [f"All {original_count} campaigns were CLOSED - kept existing data"]
+                }
+
+            logger.info(f"✅ API connectivity test successful: {filtered_count} active campaigns available")
 
             # Step 3: API is working, now safe to remove existing data
             logger.info("🗑️ Step 3: API confirmed working - removing existing campaigns and campaign products...")
@@ -447,11 +553,11 @@ def sync_campaigns_and_products():
             logger.info("✅ Auto-increment sequences reset - new records will start from ID 1")
 
             # Step 4: Save campaigns to database using the service
-            logger.info("💾 Step 4: Saving ONGOING campaigns to database...")
+            logger.info("💾 Step 4: Saving active campaigns from all sources to database...")
 
             save_result = campaign_service.save_campaigns_from_api(
                 campaigns_data=campaigns_data,
-                campaign_type="MY_CAMPAIGNS"
+                campaign_type="MIXED"  # Mixed campaign types from multiple sources
             )
 
             logger.info(f"✅ Campaign save result: {save_result.get('saved_count', 0)} saved, {save_result.get('updated_count', 0)} updated")
