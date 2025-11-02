@@ -1,4 +1,4 @@
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Optional, List, Union
 from enum import Enum
 import json
 import requests
@@ -824,7 +824,7 @@ class PartnerAPI(TikTokAuthMixin):
         self,
         campaign_type: str = "MY_CAMPAIGNS",
         query_type_filter: str = "DEFAULT",
-        status: Optional[CampaignStatus] = None
+        status: Optional[Union[CampaignStatus, str]] = None
     ) -> List[Dict[str, Any]]:
         """
         Get campaigns for a TikTok affiliate partner.
@@ -832,7 +832,7 @@ class PartnerAPI(TikTokAuthMixin):
         Args:
             campaign_type: Type of campaigns (default: "MY_CAMPAIGNS")
             query_type_filter: Query type filter (default: "DEFAULT")
-            status: Campaign status filter. Must be one of: READY, UPCOMING, ONGOING, CLOSED
+            status: Campaign status filter. Can be CampaignStatus enum (READY, UPCOMING, ONGOING, CLOSED) or string (e.g., "UNSPECIFIED" for EXCLUSIVE_TIKTOK_SHOP)
 
         Returns:
             List containing the campaigns
@@ -906,7 +906,13 @@ class PartnerAPI(TikTokAuthMixin):
 
                 # Add optional parameters if provided
                 if status:
-                    additional_params["status"] = status.value
+                    # Handle both enum and string status values
+                    if hasattr(status, 'value'):
+                        # CampaignStatus enum
+                        additional_params["status"] = status.value
+                    else:
+                        # String value (e.g., "UNSPECIFIED" for EXCLUSIVE_TIKTOK_SHOP)
+                        additional_params["status"] = status
 
                 if category_asset_cipher:
                     # Try both parameter names to see which one works
