@@ -17,6 +17,13 @@ class CampaignProductService:
     Handles saving, updating, and querying campaign products from the TikTok Partner API.
     """
 
+    # Simple in-memory blacklist for campaigns that consistently fail on first page
+    # In production, this could be moved to Redis or database
+    PROBLEMATIC_CAMPAIGNS = {
+        # Add campaigns that consistently fail on first page
+        # Format: campaign_id -> failure_count
+    }
+
     def __init__(self):
         self.partner_api = PartnerAPI()
 
@@ -179,10 +186,23 @@ class CampaignProductService:
         total_products_saved = 0
         total_products_updated = 0
         errors = []
+
+        # Track campaigns that consistently fail (for potential blacklisting)
+        first_page_failures = []
+        timeout_campaigns = []
         
         for i, campaign_id in enumerate(campaign_ids, 1):
             try:
                 logger.info(f"📦 Processing campaign {i}/{len(campaign_ids)}: {campaign_id}")
+
+                # Check if this campaign is in the problematic campaigns list
+                if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
+                    failure_count = self.PROBLEMATIC_CAMPAIGNS[campaign_id]
+                    if failure_count >= 3:  # Skip campaigns that failed 3+ times
+                        logger.warning(f"⚠️ Skipping campaign {campaign_id} - blacklisted due to {failure_count} consecutive first-page failures")
+                        errors.append(f"Campaign {campaign_id}: Skipped (blacklisted after {failure_count} failures)")
+                        failed_campaigns += 1
+                        continue
 
                 # Log circuit breaker status before API call
                 cb_status = get_circuit_breaker_status()
@@ -236,14 +256,36 @@ class CampaignProductService:
                 # Provide more specific error information for 504 timeouts
                 error_str = str(e)
                 if "504" in error_str and "Gateway Time-out" in error_str:
-                    error_msg = f"TikTok API timeout for campaign {campaign_id}: Server overloaded (504 Gateway Timeout after all retry attempts)"
-                    logger.error(f"⏱️ {error_msg}")
-                    logger.info(f"💡 Campaign {campaign_id} may have too many products or TikTok API is overloaded")
+                    # Track this as a timeout campaign for analysis
+                    timeout_campaigns.append(campaign_id)
+
+                    # Check if this looks like a first-page failure (no page_token in URL)
+                    if "page_token=" not in error_str:
+                        first_page_failures.append(campaign_id)
+
+                        # Update blacklist counter for this campaign
+                        if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
+                            self.PROBLEMATIC_CAMPAIGNS[campaign_id] += 1
+                        else:
+                            self.PROBLEMATIC_CAMPAIGNS[campaign_id] = 1
+
+                        failure_count = self.PROBLEMATIC_CAMPAIGNS[campaign_id]
+                        error_msg = f"Campaign {campaign_id}: First page timeout (504) - Campaign may be too large (failure #{failure_count})"
+                        logger.error(f"🚫 {error_msg}")
+
+                        if failure_count >= 3:
+                            logger.warning(f"⚠️ Campaign {campaign_id} will be blacklisted after {failure_count} consecutive first-page failures")
+                        else:
+                            logger.info(f"💡 Campaign {campaign_id} failed on first page - tracking for potential blacklisting")
+                    else:
+                        error_msg = f"Campaign {campaign_id}: Pagination timeout (504) - Got partial results but later pages failed"
+                        logger.error(f"⏱️ {error_msg}")
+
                 elif "HTTP error" in error_str:
-                    error_msg = f"TikTok API error for campaign {campaign_id}: {error_str}"
+                    error_msg = f"Campaign {campaign_id}: TikTok API error - {error_str}"
                     logger.error(f"🌐 {error_msg}")
                 else:
-                    error_msg = f"Failed to process campaign {campaign_id}: {error_str}"
+                    error_msg = f"Campaign {campaign_id}: Processing failed - {error_str}"
                     logger.error(f"❌ {error_msg}")
 
                 errors.append(error_msg)
@@ -255,9 +297,21 @@ class CampaignProductService:
             "failed_campaigns": failed_campaigns,
             "total_products_saved": total_products_saved,
             "total_products_updated": total_products_updated,
-            "errors": errors
+            "errors": errors,
+            "failure_analysis": {
+                "first_page_timeouts": len(first_page_failures),
+                "total_timeouts": len(timeout_campaigns),
+                "first_page_timeout_campaigns": first_page_failures[:5],  # Show first 5 for analysis
+                "timeout_campaigns": timeout_campaigns[:5]  # Show first 5 for analysis
+            }
         }
-        
+
+        # Log failure analysis
+        if first_page_failures:
+            logger.warning(f"🚫 {len(first_page_failures)} campaigns failed on first page (may need blacklisting): {first_page_failures[:3]}")
+        if timeout_campaigns:
+            logger.warning(f"⏱️ {len(timeout_campaigns)} campaigns had timeout issues: {timeout_campaigns[:3]}")
+
         logger.info(f"🎉 Completed processing all campaigns: {result}")
         return result
     
