@@ -1,4 +1,6 @@
 from typing import List, Dict, Any, Optional
+import json
+import re
 from django.db import transaction
 from django.utils import timezone
 from core.logger import logger
@@ -10,12 +12,32 @@ from utils.api_retry import retry_tiktok_campaign_products_call, CircuitBreakerE
 class CampaignProductService:
     """
     Service class for managing TikTok campaign products.
-    
+
     Handles saving, updating, and querying campaign products from the TikTok Partner API.
     """
-    
+
     def __init__(self):
         self.partner_api = PartnerAPI()
+
+    def _sanitize_json_data(self, data: Any) -> Any:
+        """
+        Recursively sanitize JSON data to remove null bytes (\u0000) that cause PostgreSQL errors.
+
+        Args:
+            data: The data to sanitize (dict, list, str, or other)
+
+        Returns:
+            Sanitized data with null bytes removed
+        """
+        if isinstance(data, dict):
+            return {key: self._sanitize_json_data(value) for key, value in data.items()}
+        elif isinstance(data, list):
+            return [self._sanitize_json_data(item) for item in data]
+        elif isinstance(data, str):
+            # Remove null bytes and other problematic Unicode characters
+            return re.sub(r'[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]', '', data)
+        else:
+            return data
     
     def save_products_from_api(
         self, 
@@ -65,13 +87,17 @@ class CampaignProductService:
                     lowest_price = product_data.get('lowest_price', {})
                     highest_price = product_data.get('highest_price', {})
                     
+                    # Sanitize JSON data to prevent null byte errors
+                    sanitized_product_data = self._sanitize_json_data(product_data)
+                    sanitized_sku_info = self._sanitize_json_data(product_data.get('sku_information_list'))
+
                     # Prepare the product data
                     product_fields = {
                         'campaign_id': campaign_id,
                         'name': product_data.get('name', '')[:1000],  # Truncate to field limit
                         'shop_name': product_data.get('shop_name', '')[:200],
                         'main_image_url': product_data.get('main_image_url'),
-                        'product_description': product_data.get('product_description'),
+                        'product_description': self._sanitize_json_data(product_data.get('product_description')),
                         'category_id': category_id,
                         'category_name': category_name[:200] if category_name else None,
                         'review_status': product_data.get('review_status', 'UNKNOWN'),
@@ -87,8 +113,8 @@ class CampaignProductService:
                         'creator_commission_rate': product_data.get('creator_commission_rate'),
                         'partner_commission_rate': product_data.get('partner_commission_rate'),
                         'open_collaboration_commission_rate': product_data.get('open_collaboration_commission_rate'),
-                        'sku_information_list': product_data.get('sku_information_list'),
-                        'raw_data': product_data,
+                        'sku_information_list': sanitized_sku_info,
+                        'raw_data': sanitized_product_data,
                         'last_synced_at': timezone.now()
                     }
                     

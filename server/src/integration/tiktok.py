@@ -1170,65 +1170,34 @@ class PartnerAPI(TikTokAuthMixin):
                     "Content-Type": "application/json",
                 }
 
-                # Retry logic for timeout issues
-                max_retries = 3
-                retry_count = 0
-                response = None
+                # Make single API request - retry logic is handled by enhanced retry system
+                try:
+                    # Use longer timeout for products API as it can be slow
+                    response = self._make_request(
+                        method="get",
+                        url=signed_url,
+                        headers=headers,
+                        timeout=120,  # 2 minutes timeout per attempt
+                    )
+                    response.raise_for_status()
 
-                while retry_count < max_retries:
-                    try:
-                        # Increase timeout for products API as it can be slow
-                        timeout = 60 if retry_count == 0 else 90
+                except requests.exceptions.HTTPError as http_error:
+                    logger.error(f"❌ HTTP error: {http_error}")
+                    logger.error(f"🔍 Response status: {response.status_code}")
+                    logger.error(f"🔍 Response text: {response.text[:500]}...")
+                    raise RequestException(f"HTTP error: {str(http_error)}")
 
-                        response = self._make_request(
-                            method="get",
-                            url=signed_url,
-                            headers=headers,
-                            timeout=timeout,
-                        )
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
+                    logger.error(f"❌ Request timeout/connection error: {timeout_error}")
+                    raise RequestException(f"TikTok API timeout/connection error: {str(timeout_error)}")
 
-                        # Check HTTP status and handle retryable errors
-                        try:
-                            response.raise_for_status()
-                            break  # Success, exit retry loop
-                        except requests.exceptions.HTTPError as http_error:
-                            # Check if this is a retryable error (5xx server errors)
-                            if response.status_code >= 500 and response.status_code < 600:
-                                # Server error - retry
-                                retry_count += 1
-                                if retry_count < max_retries:
-                                    wait_time = retry_count * 3  # 3s, 6s, 9s for server errors
-                                    logger.warning(f"🔄 Server error {response.status_code}, retrying in {wait_time}s (attempt {retry_count}/{max_retries})")
-                                    logger.warning(f"🔍 Response text: {response.text[:200]}...")
-                                    time.sleep(wait_time)
-                                    continue
-                                else:
-                                    logger.error(f"❌ All {max_retries} attempts failed due to server errors")
-                                    logger.error(f"🔍 Final response status: {response.status_code}")
-                                    logger.error(f"🔍 Final response text: {response.text[:500]}...")
-                                    raise RequestException(f"TikTok API server error after {max_retries} attempts: {str(http_error)}")
-                            else:
-                                # Client error (4xx) - don't retry
-                                logger.error(f"❌ HTTP client error: {http_error}")
-                                logger.error(f"🔍 Response status: {response.status_code}")
-                                logger.error(f"🔍 Response text: {response.text[:500]}...")
-                                raise RequestException(f"HTTP client error: {str(http_error)}")
+                except RequestException:
+                    # Re-raise RequestException as-is (already handled above)
+                    raise
 
-                    except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as timeout_error:
-                        retry_count += 1
-                        if retry_count < max_retries:
-                            wait_time = retry_count * 2  # 2s, 4s, 6s
-                            logger.warning(f"⏱️ Request timeout, retrying in {wait_time}s (attempt {retry_count}/{max_retries})")
-                            time.sleep(wait_time)
-                        else:
-                            logger.error(f"❌ All {max_retries} attempts failed due to timeout/connection issues")
-                            raise RequestException(f"TikTok API timeout after {max_retries} attempts: {str(timeout_error)}")
-                    except RequestException:
-                        # Re-raise RequestException as-is (already handled above)
-                        raise
-                    except Exception as other_error:
-                        logger.error(f"❌ Non-retryable error: {other_error}")
-                        raise
+                except Exception as other_error:
+                    logger.error(f"❌ Unexpected error: {other_error}")
+                    raise RequestException(f"Unexpected error: {str(other_error)}")
 
                 # Parse JSON response
                 try:
