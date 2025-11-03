@@ -1140,8 +1140,10 @@ class PartnerAPI(TikTokAuthMixin):
                     break
 
                 # Build additional parameters for URL
+                # Use smaller page size for first page to reduce timeout risk
+                page_size = 20 if page_count == 1 else 50
                 additional_params = {
-                    "page_size": 50
+                    "page_size": page_size
                 }
 
                 # Add optional parameters if provided

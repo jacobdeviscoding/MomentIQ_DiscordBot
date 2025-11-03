@@ -27,6 +27,77 @@ class CampaignProductService:
     def __init__(self):
         self.partner_api = PartnerAPI()
 
+    def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 10):
+        """
+        Get campaign products using very small page sizes to avoid timeouts.
+        This is used for campaigns that have previously failed with normal page sizes.
+
+        Args:
+            campaign_id: Campaign ID to fetch products for
+            initial_page_size: Starting page size (default: 10)
+
+        Returns:
+            List of products
+        """
+        logger.info(f"🔍 Using small page strategy for campaign {campaign_id} (page_size={initial_page_size})")
+
+        # We'll call the integration method directly with custom parameters
+
+        # Create a custom API call with small page size
+        products = []
+        next_page_token = None
+        page_count = 0
+        max_pages = 50  # Allow more pages since they're smaller
+
+        partner_auth = self.partner_api.partner_auth_info
+        if not partner_auth.access_token:
+            raise Exception("Partner access token is missing")
+
+        category_asset_cipher = partner_auth.category_asset_cipher
+        if not category_asset_cipher:
+            raise Exception("Category asset cipher is missing")
+
+        products_url = f"{self.partner_api.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
+
+        while True:
+            page_count += 1
+
+            if page_count > max_pages:
+                logger.warning(f"⚠️ Reached maximum page limit ({max_pages}) for small page strategy")
+                break
+
+            # Build parameters with small page size
+            additional_params = {
+                "page_size": initial_page_size,
+                "category_asset_cipher": category_asset_cipher
+            }
+
+            if next_page_token and next_page_token != "0":
+                additional_params["page_token"] = next_page_token
+
+            # Make the API call
+            response = self.partner_api._make_authenticated_request(
+                "GET",
+                products_url,
+                additional_params=additional_params,
+                timeout=60  # Shorter timeout for small pages
+            )
+
+            if response.get('products'):
+                page_products = response['products']
+                products.extend(page_products)
+                logger.info(f"📄 Small page {page_count}: Retrieved {len(page_products)} products (total: {len(products)})")
+            else:
+                logger.info(f"📄 Small page {page_count}: No products found")
+
+            # Check for next page
+            next_page_token = response.get('next_page_token')
+            if not next_page_token or next_page_token == "0":
+                logger.info(f"✅ Small page strategy completed: {len(products)} total products from {page_count} pages")
+                break
+
+        return products
+
     def _sanitize_json_data(self, data: Any) -> Any:
         """
         Recursively sanitize JSON data to remove null bytes (\u0000) that cause PostgreSQL errors.
@@ -155,7 +226,48 @@ class CampaignProductService:
         
         logger.info(f"💾 Campaign {campaign_id} products save result: {result}")
         return result
-    
+
+    def _sort_campaigns_by_success_likelihood(self, campaign_ids: List[str]) -> List[str]:
+        """
+        Sort campaigns to process likely-successful ones first.
+        This helps build up successful API calls before hitting problematic ones.
+
+        Args:
+            campaign_ids: List of campaign IDs to sort
+
+        Returns:
+            Sorted list of campaign IDs
+        """
+        # Separate campaigns into categories
+        never_failed = []
+        failed_once = []
+        failed_twice = []
+        blacklisted = []
+
+        for campaign_id in campaign_ids:
+            failure_count = self.PROBLEMATIC_CAMPAIGNS.get(campaign_id, 0)
+            if failure_count == 0:
+                never_failed.append(campaign_id)
+            elif failure_count == 1:
+                failed_once.append(campaign_id)
+            elif failure_count == 2:
+                failed_twice.append(campaign_id)
+            else:
+                blacklisted.append(campaign_id)
+
+        # Sort within each category (newest campaigns first - they might be smaller)
+        never_failed.sort(reverse=True)
+        failed_once.sort(reverse=True)
+        failed_twice.sort(reverse=True)
+        blacklisted.sort(reverse=True)
+
+        # Combine in order of success likelihood
+        sorted_campaigns = never_failed + failed_once + failed_twice + blacklisted
+
+        logger.info(f"📊 Campaign sorting: {len(never_failed)} never failed, {len(failed_once)} failed once, {len(failed_twice)} failed twice, {len(blacklisted)} blacklisted")
+
+        return sorted_campaigns
+
     def fetch_and_save_all_campaign_products(self) -> Dict[str, Any]:
         """
         Fetch products for all campaigns in the database and save them.
@@ -179,7 +291,10 @@ class CampaignProductService:
                 "errors": []
             }
         
-        logger.info(f"📊 Found {len(campaign_ids)} campaigns to process")
+        # Sort campaigns by success likelihood to process easier ones first
+        campaign_ids = self._sort_campaigns_by_success_likelihood(campaign_ids)
+
+        logger.info(f"📊 Found {len(campaign_ids)} campaigns to process (sorted by success likelihood)")
         
         successful_campaigns = 0
         failed_campaigns = 0
@@ -208,13 +323,19 @@ class CampaignProductService:
                 cb_status = get_circuit_breaker_status()
                 logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
 
-                # If circuit breaker is open, skip remaining campaigns to avoid wasted attempts
+                # If circuit breaker is open, try to reset it if we've had some successes
                 if cb_status['state'] == 'OPEN':
-                    logger.warning(f"🚨 Circuit breaker is OPEN - skipping remaining {len(campaign_ids) - i + 1} campaigns")
-                    remaining_campaigns = len(campaign_ids) - i + 1
-                    failed_campaigns += remaining_campaigns
-                    errors.append(f"Skipped {remaining_campaigns} campaigns due to circuit breaker protection")
-                    break
+                    if successful_campaigns >= 10:  # If we've had some successes, try to reset
+                        logger.info(f"🔄 Circuit breaker is OPEN but we've had {successful_campaigns} successes - attempting reset")
+                        from utils.api_retry import reset_circuit_breaker
+                        reset_circuit_breaker()
+                        logger.info("✅ Circuit breaker reset attempted")
+                    else:
+                        logger.warning(f"🚨 Circuit breaker is OPEN - skipping remaining {len(campaign_ids) - i + 1} campaigns")
+                        remaining_campaigns = len(campaign_ids) - i + 1
+                        failed_campaigns += remaining_campaigns
+                        errors.append(f"Skipped {remaining_campaigns} campaigns due to circuit breaker protection")
+                        break
 
                 # Add progressive delay between campaigns to reduce API load
                 if i > 1:  # Skip delay for first campaign
@@ -222,11 +343,33 @@ class CampaignProductService:
                     logger.info(f"⏱️ Waiting {delay:.1f}s before next campaign (API load management)")
                     time.sleep(delay)
 
-                # Fetch products for this campaign using specialized retry mechanism
-                products_data = retry_tiktok_campaign_products_call(
-                    self.partner_api.get_campaign_products,
-                    campaign_id=campaign_id
-                )
+                # Check if this campaign has failed before and use adaptive strategy
+                failure_count = self.PROBLEMATIC_CAMPAIGNS.get(campaign_id, 0)
+
+                if failure_count > 0:
+                    logger.info(f"🔄 Campaign {campaign_id} has {failure_count} previous failures - using adaptive retry strategy")
+
+                    # For campaigns with previous failures, try with smaller page size first
+                    try:
+                        # Try with very small page size for problematic campaigns
+                        products_data = retry_tiktok_campaign_products_call(
+                            self._get_campaign_products_with_small_pages,
+                            campaign_id=campaign_id,
+                            initial_page_size=10
+                        )
+                    except Exception as small_page_error:
+                        logger.warning(f"⚠️ Small page strategy failed for campaign {campaign_id}: {small_page_error}")
+                        # Fall back to normal strategy
+                        products_data = retry_tiktok_campaign_products_call(
+                            self.partner_api.get_campaign_products,
+                            campaign_id=campaign_id
+                        )
+                else:
+                    # Normal strategy for campaigns without previous failures
+                    products_data = retry_tiktok_campaign_products_call(
+                        self.partner_api.get_campaign_products,
+                        campaign_id=campaign_id
+                    )
                 
                 if products_data:
                     # Save products to database

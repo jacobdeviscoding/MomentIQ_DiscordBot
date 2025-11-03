@@ -201,14 +201,14 @@ TIKTOK_RETRY_HANDLER = APIRetryHandler(TIKTOK_API_RETRY_CONFIG)
 
 # Specialized configuration for campaign products API (optimized for 504 timeouts)
 TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG = APIRetryConfig(
-    max_retries=4,  # 5 total attempts (more aggressive for 504s)
-    base_delay=5.0,  # Start with 5s delay (longer for server recovery)
-    max_delay=120.0,  # Cap at 2 minutes (allow more time for server recovery)
+    max_retries=3,  # 4 total attempts (reduced to prevent API overload)
+    base_delay=3.0,  # Start with 3s delay (faster recovery)
+    max_delay=60.0,  # Cap at 1 minute (shorter delays)
     exponential_base=2.0,
     jitter=True,
     retryable_status_codes=[500, 502, 503, 504],
-    circuit_breaker_threshold=8,  # Less sensitive - allow more 504s before opening
-    circuit_breaker_timeout=600   # 10 minutes (longer recovery for server issues)
+    circuit_breaker_threshold=12,  # More tolerant - allow more failures before opening
+    circuit_breaker_timeout=300   # 5 minutes (shorter recovery time)
 )
 
 TIKTOK_CAMPAIGN_PRODUCTS_RETRY_HANDLER = APIRetryHandler(TIKTOK_CAMPAIGN_PRODUCTS_RETRY_CONFIG)
@@ -245,3 +245,11 @@ def get_circuit_breaker_status() -> dict:
         'threshold': cb.threshold,
         'timeout': cb.timeout
     }
+
+def reset_circuit_breaker():
+    """Manually reset the circuit breaker to CLOSED state."""
+    cb = TIKTOK_RETRY_HANDLER.circuit_breaker
+    cb.failure_count = 0
+    cb.last_failure_time = None
+    cb.state = 'CLOSED'
+    logger.info("🔄 Circuit breaker manually reset to CLOSED state")
