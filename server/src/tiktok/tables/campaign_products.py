@@ -44,6 +44,13 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
     creator_commission_rate = models.IntegerField(null=True, blank=True)
     partner_commission_rate = models.IntegerField(null=True, blank=True)
     open_collaboration_commission_rate = models.IntegerField(null=True, blank=True)
+
+    # Calculated commission rate using custom formula
+    calculated_commission_rate = models.IntegerField(
+        null=True,
+        blank=True,
+        help_text="Calculated commission rate using formula: (partner_rate - open_collab_rate) * 0.75 + open_collab_rate"
+    )
     
     # SKU information (stored as JSON for flexibility)
     sku_information_list = models.JSONField(null=True, blank=True)
@@ -85,10 +92,55 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
     
     @property
     def commission_rate_percentage(self):
-        """Return total commission rate as percentage (e.g., 22.00%)"""
-        if self.total_commission_rate:
-            return f"{self.total_commission_rate / 100:.2f}%"
+        """Return calculated commission rate as percentage (e.g., 19.00%)"""
+        if self.calculated_commission_rate:
+            return f"{self.calculated_commission_rate / 100:.2f}%"
         return None
+
+    @property
+    def commission_rates_display(self):
+        """Return open collaboration / partner commission rates display (e.g., 15/20)"""
+        if self.open_collaboration_commission_rate and self.partner_commission_rate:
+            open_rate = self.open_collaboration_commission_rate / 100
+            partner_rate = self.partner_commission_rate / 100
+            return f"{open_rate:.0f}/{partner_rate:.0f}"
+        return None
+
+    def calculate_commission_rate(self, multiplier: float = 0.75) -> int:
+        """
+        Calculate commission rate using the formula:
+        (partner_commission_rate/100 - open_collaboration_commission_rate/100) * multiplier + open_collaboration_commission_rate/100
+
+        Args:
+            multiplier: The multiplier constant (default: 0.75)
+
+        Returns:
+            Calculated commission rate as integer (e.g., 1900 = 19.00%)
+
+        Example:
+            open_collaboration_commission_rate = 1500 (15%)
+            partner_commission_rate = 2000 (20%)
+            Result: (20-15)*0.75 + 15 = 18.75 → round up to 19 → return 1900
+        """
+        import math
+
+        if not self.open_collaboration_commission_rate or not self.partner_commission_rate:
+            return None
+
+        # Convert to percentage values
+        open_rate = self.open_collaboration_commission_rate / 100  # 15.00
+        partner_rate = self.partner_commission_rate / 100  # 20.00
+
+        # If open collaboration rate is bigger than partner rate, use partner rate
+        if open_rate > partner_rate:
+            return self.partner_commission_rate
+
+        # Apply the formula: (partner - open) * multiplier + open
+        calculated_rate = (partner_rate - open_rate) * multiplier + open_rate
+
+        # Round up and convert back to integer format
+        rounded_rate = math.ceil(calculated_rate)
+        return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
     
     @property
     def is_pending_review(self):
