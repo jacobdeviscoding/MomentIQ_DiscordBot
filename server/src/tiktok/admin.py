@@ -434,6 +434,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "is_available",
         "lowest_price_formatted",
         "commission_rate_percentage",
+        "commission_rates_display",
         "inventory",
         "product_sales",
         "last_synced_at",
@@ -443,6 +444,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "is_available",
         "shop_name",
         "category_name",
+        "calculated_commission_rate",
         "last_synced_at",
         "created_at",
     )
@@ -460,6 +462,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "lowest_price_formatted",
         "highest_price_formatted",
         "commission_rate_percentage",
+        "commission_rates_display",
         "name_truncated",
         "sku_count_display",
     )
@@ -506,6 +509,8 @@ class CampaignProductAdmin(admin.ModelAdmin):
         ("Commission Rates", {
             "fields": (
                 "commission_rate_percentage",
+                "commission_rates_display",
+                "calculated_commission_rate",
                 "total_commission_rate",
                 "creator_commission_rate",
                 "partner_commission_rate",
@@ -767,6 +772,7 @@ class AffiliateLinkAdmin(admin.ModelAdmin):
         "product_name_truncated",
         "shop_name",
         "link_status",
+        "affiliate_link_preview",
         "used_commission_percentage_display",
         "commission_improvement_display",
         "usage_count",
@@ -804,6 +810,7 @@ class AffiliateLinkAdmin(admin.ModelAdmin):
         "days_since_generated_display",
         "days_since_last_used_display",
         "affiliate_link_preview",
+        "affiliate_link_full_display",
     )
     list_per_page = 50
     date_hierarchy = "generated_at"
@@ -839,6 +846,7 @@ class AffiliateLinkAdmin(admin.ModelAdmin):
         }),
         ("Affiliate Link", {
             "fields": (
+                "affiliate_link_full_display",
                 "affiliate_link_preview",
                 "affiliate_link",
                 "link_id",
@@ -937,11 +945,75 @@ class AffiliateLinkAdmin(admin.ModelAdmin):
     days_since_last_used_display.short_description = "Last Used"
 
     def affiliate_link_preview(self, obj):
-        """Display preview of affiliate link."""
-        if len(obj.affiliate_link) > 100:
-            return f"{obj.affiliate_link[:100]}..."
-        return obj.affiliate_link
-    affiliate_link_preview.short_description = "Link Preview"
+        """Display preview of affiliate link with clickable functionality."""
+        from django.utils.safestring import mark_safe
+
+        if not obj.affiliate_link:
+            return "No link"
+
+        # Create a shortened preview
+        if len(obj.affiliate_link) > 80:
+            preview_text = f"{obj.affiliate_link[:80]}..."
+        else:
+            preview_text = obj.affiliate_link
+
+        # Create clickable link with copy functionality
+        html = f'''
+        <div style="max-width: 300px;">
+            <a href="{obj.affiliate_link}" target="_blank"
+               style="color: #0066cc; text-decoration: none; font-family: monospace; font-size: 11px;"
+               title="Click to open link in new tab">
+                {preview_text}
+            </a>
+            <br>
+            <button onclick="navigator.clipboard.writeText('{obj.affiliate_link}'); this.innerText='Copied!'; setTimeout(() => this.innerText='Copy Link', 2000);"
+                    style="margin-top: 2px; padding: 2px 6px; font-size: 10px; background: #007cba; color: white; border: none; border-radius: 3px; cursor: pointer;">
+                Copy Link
+            </button>
+        </div>
+        '''
+        return mark_safe(html)
+    affiliate_link_preview.short_description = "Affiliate Link"
+
+    def affiliate_link_full_display(self, obj):
+        """Display full affiliate link with enhanced copy functionality."""
+        from django.utils.safestring import mark_safe
+
+        if not obj.affiliate_link:
+            return "No link available"
+
+        # Create a comprehensive display with multiple copy options
+        html = f'''
+        <div style="border: 1px solid #ddd; padding: 15px; border-radius: 5px; background: #f9f9f9; margin: 10px 0;">
+            <div style="margin-bottom: 10px;">
+                <strong>Full Affiliate Link:</strong>
+            </div>
+            <div style="background: white; padding: 10px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; font-size: 12px; word-break: break-all; margin-bottom: 10px;">
+                {obj.affiliate_link}
+            </div>
+            <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <button onclick="navigator.clipboard.writeText('{obj.affiliate_link}'); this.innerText='✅ Copied!'; setTimeout(() => this.innerText='📋 Copy Full Link', 2000);"
+                        style="padding: 8px 12px; background: #007cba; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;">
+                    📋 Copy Full Link
+                </button>
+                <a href="{obj.affiliate_link}" target="_blank"
+                   style="padding: 8px 12px; background: #28a745; color: white; text-decoration: none; border-radius: 4px; font-size: 12px; display: inline-block;">
+                    🔗 Open Link
+                </a>
+                <button onclick="window.open('{obj.affiliate_link}', '_blank', 'width=800,height=600'); this.innerText='✅ Opened!'; setTimeout(() => this.innerText='🪟 Test Link', 2000);"
+                        style="padding: 8px 12px; background: #17a2b8; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 12px;">
+                    🪟 Test Link
+                </button>
+            </div>
+            <div style="margin-top: 10px; font-size: 11px; color: #666;">
+                <strong>Link ID:</strong> {obj.link_id or 'N/A'} |
+                <strong>Status:</strong> {obj.link_status} |
+                <strong>Usage:</strong> {obj.usage_count} times
+            </div>
+        </div>
+        '''
+        return mark_safe(html)
+    affiliate_link_full_display.short_description = "Affiliate Link Details"
 
     # Add custom actions
     actions = ['mark_as_used', 'deactivate_links', 'reactivate_links']

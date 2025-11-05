@@ -38,14 +38,14 @@ CELERY_BEAT_SCHEDULE = {
     },
     "match_sample_products": {
         "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
-        "schedule": crontab(minute="00", hour="1"),  # Daily at GMT+0 00:20 AM (15 minutes after sample apps sync)
+        "schedule": crontab(minute="45", hour="0"),  # Daily at GMT+0 00:20 AM (15 minutes after sample apps sync)
         # For testing: uncomment next line to run every 4 minutes
         # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
     "collect_daily_metrics": {
         "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="10", hour="1"),  # Daily at GMT+0 00:30 AM (after all sync tasks complete)
+        "schedule": crontab(minute="55", hour="0"),  # Daily at GMT+0 00:30 AM (after all sync tasks complete)
         # For testing: uncomment next line to run every 6 minutes
         # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
