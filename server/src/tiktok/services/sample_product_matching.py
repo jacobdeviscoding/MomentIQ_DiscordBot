@@ -387,11 +387,34 @@ class SampleProductMatchingService:
                 'updated_at': timezone.now(),
             }
 
-            match, created = SampleProductMatch.objects.update_or_create(
-                sample_application_id=str(sample_app.sample_application_id),
-                product_id=str(campaign_product.product_id),
-                defaults=safe_match_data
-            )
+            # ✅ FIX: Handle created_at preservation manually since auto_now_add=True ignores defaults
+            try:
+                # Try to get existing match
+                match = SampleProductMatch.objects.get(
+                    sample_application_id=str(sample_app.sample_application_id),
+                    product_id=str(campaign_product.product_id)
+                )
+                # Update existing match (don't change created_at)
+                for key, value in safe_match_data.items():
+                    if key not in ['created_at']:  # Skip created_at for updates
+                        setattr(match, key, value)
+                match.save()
+                created = False
+
+            except SampleProductMatch.DoesNotExist:
+                # Create new match with explicit created_at
+                safe_match_data_copy = safe_match_data.copy()
+                created_at_value = safe_match_data_copy.pop('created_at')
+
+                match = SampleProductMatch(
+                    sample_application_id=str(sample_app.sample_application_id),
+                    product_id=str(campaign_product.product_id),
+                    **safe_match_data_copy
+                )
+                # Override the auto_now_add field manually
+                match.created_at = created_at_value
+                match.save()
+                created = True
 
             logger.debug(f"{'✅ Created' if created else '🔄 Updated'} match: {creator_value} - {campaign_product.name[:30]}")
 
