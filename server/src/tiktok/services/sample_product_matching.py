@@ -15,11 +15,7 @@ class SampleProductMatchingService:
     
     def match_new_sample_applications(self, limit: Optional[int] = None) -> Dict[str, Any]:
         """
-        Find and create matches for new sample applications AND backfill unmatched historical samples.
-
-        This method now handles two scenarios:
-        1. Process new sample applications from the last 24 hours
-        2. Backfill unmatched historical samples for creators (especially first-day samples)
+        Find and create matches for new sample applications.
 
         Args:
             limit: Optional limit on number of sample applications to process
@@ -27,7 +23,7 @@ class SampleProductMatchingService:
         Returns:
             Dict with matching statistics
         """
-        logger.info("🔍 Starting enhanced sample product matching process (new + backfill)")
+        logger.info("🔍 Starting sample product matching process")
 
         # Get new sample applications from the last day only (not all historical records)
         from django.utils import timezone
@@ -35,76 +31,19 @@ class SampleProductMatchingService:
 
         # Filter for records detected in the last 24 hours
         last_day = timezone.now() - timedelta(days=1)
-        new_sample_apps_query = NewSampleApplication.objects.filter(
+        sample_apps_query = NewSampleApplication.objects.filter(
             detected_at__gte=last_day
         ).order_by('-detected_at')
 
-        logger.info(f"📅 Filtering NEW sample applications detected since: {last_day.strftime('%Y-%m-%d %H:%M:%S UTC')}")
+        logger.info(f"📅 Filtering sample applications detected since: {last_day.strftime('%Y-%m-%d %H:%M:%S UTC')}")
 
         if limit:
-            new_sample_apps_query = new_sample_apps_query[:limit]
-            logger.info(f"📊 Limited to {limit} NEW sample applications for processing")
+            sample_apps_query = sample_apps_query[:limit]
+            logger.info(f"📊 Limited to {limit} sample applications for processing")
 
-        new_sample_applications = list(new_sample_apps_query)
+        sample_applications = list(sample_apps_query)
 
-        # ENHANCEMENT: Also get unmatched historical samples for backfill
-        unmatched_historical_samples = self._get_unmatched_historical_samples(limit)
-
-        # Combine both sets
-        all_sample_applications = new_sample_applications + unmatched_historical_samples
-
-        logger.info(f"📊 Total processing: {len(new_sample_applications)} new + {len(unmatched_historical_samples)} historical unmatched = {len(all_sample_applications)} total")
-
-        return self._process_sample_applications(all_sample_applications, "new + historical backfill")
-
-    def _get_unmatched_historical_samples(self, limit: Optional[int] = None) -> List['NewSampleApplication']:
-        """
-        Get historical sample applications that haven't been matched yet.
-        This is especially important for first-day samples that were never processed.
-
-        Args:
-            limit: Optional limit on number of historical samples to include
-
-        Returns:
-            List of NewSampleApplication objects that haven't been matched
-        """
-        from django.utils import timezone
-        from datetime import timedelta
-
-        # Get sample applications older than 1 day that haven't been matched
-        one_day_ago = timezone.now() - timedelta(days=1)
-
-        # Find NewSampleApplication records that don't have corresponding SampleProductMatch records
-        unmatched_query = NewSampleApplication.objects.filter(
-            detected_at__lt=one_day_ago  # Older than 1 day
-        ).exclude(
-            sample_application_id__in=SampleProductMatch.objects.values_list('sample_application_id', flat=True)
-        ).order_by('-detected_at')
-
-        logger.info(f"🔍 Looking for unmatched historical samples older than: {one_day_ago.strftime('%Y-%m-%d %H:%M:%S UTC')}")
-
-        if limit:
-            # Reserve some limit for historical samples (e.g., 50% of limit)
-            historical_limit = max(1, limit // 2)
-            unmatched_query = unmatched_query[:historical_limit]
-            logger.info(f"📊 Limited historical backfill to {historical_limit} samples")
-
-        unmatched_samples = list(unmatched_query)
-
-        if unmatched_samples:
-            logger.info(f"📋 Found {len(unmatched_samples)} unmatched historical samples for backfill processing")
-
-            # Group by creator for better logging
-            creator_counts = {}
-            for sample in unmatched_samples:
-                creator = sample.creator.username
-                creator_counts[creator] = creator_counts.get(creator, 0) + 1
-
-            logger.info(f"📊 Historical samples by creator: {dict(creator_counts)}")
-        else:
-            logger.info("✅ No unmatched historical samples found - all previous samples have been processed")
-
-        return unmatched_samples
+        return self._process_sample_applications(sample_applications, "new (last 24 hours)")
 
     def match_all_sample_applications(self, limit: Optional[int] = None, days_back: Optional[int] = None) -> Dict[str, Any]:
         """
@@ -424,8 +363,7 @@ class SampleProductMatchingService:
                 # Optional fields (can be None)
                 'sample_commission_rate': sample_app.commission_rate,
                 'sample_commission_rate_percentage': commission_percentage,
-                # ✅ FIXED: Use calculated_commission_rate instead of total_commission_rate
-                'campaign_total_commission_rate': campaign_product.calculated_commission_rate or campaign_product.total_commission_rate,
+                'campaign_total_commission_rate': campaign_product.total_commission_rate,
                 'campaign_creator_commission_rate': campaign_product.creator_commission_rate,
                 'campaign_partner_commission_rate': campaign_product.partner_commission_rate,
                 'campaign_open_collaboration_commission_rate': campaign_product.open_collaboration_commission_rate,
@@ -647,7 +585,6 @@ class SampleProductMatchingService:
             affiliate_link=affiliate_link.affiliate_link,
             link_id=affiliate_link.link_id,
             main_image=main_image,
-            lowest_price_formatted=match.lowest_price_formatted,  # ✅ Add for GMV calculation
             replacement_status='IN_PROGRESS',
             replacement_method='AUTOMATIC',
             affiliate_link_record=affiliate_link,
