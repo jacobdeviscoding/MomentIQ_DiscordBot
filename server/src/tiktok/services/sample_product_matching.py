@@ -406,6 +406,10 @@ class SampleProductMatchingService:
                 safe_match_data_copy = safe_match_data.copy()
                 created_at_value = safe_match_data_copy.pop('created_at')
 
+                # Remove fields that are already being passed as explicit arguments
+                safe_match_data_copy.pop('sample_application_id', None)
+                safe_match_data_copy.pop('product_id', None)
+
                 match = SampleProductMatch(
                     sample_application_id=str(sample_app.sample_application_id),
                     product_id=str(campaign_product.product_id),
