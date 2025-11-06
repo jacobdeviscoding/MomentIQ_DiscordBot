@@ -30,7 +30,10 @@ class ShowcaseUpdate(CreatedAndUpdatedAtMixin):
 
     # Product image
     main_image = models.URLField(max_length=500, blank=True, help_text="Main product image URL (fetched from ShowcaseProduct)")
-    
+
+    # Product pricing for GMV calculation
+    lowest_price_formatted = models.CharField(max_length=100, null=True, blank=True, help_text="Formatted lowest price for GMV calculation (e.g., '$19.99')")
+
     # Replacement process details
     replacement_status = models.CharField(
         max_length=50, 

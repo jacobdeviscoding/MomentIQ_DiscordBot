@@ -26,7 +26,8 @@ class AffiliateLinkService:
         """
         logger.info("🔗 Starting affiliate link generation for better commissions")
         
-        # Find matches where campaign commission is higher than sample commission
+        # ✅ FIXED: Find matches where calculated commission is higher than sample commission
+        # Note: campaign_total_commission_rate now contains the calculated commission rate
         matches_query = SampleProductMatch.objects.filter(
             sample_commission_rate__isnull=False,
             campaign_total_commission_rate__isnull=False,
@@ -67,9 +68,9 @@ class AffiliateLinkService:
             for i, match in enumerate(matches, 1):
                 try:
                     logger.info(f"🔗 Processing match {i}/{len(matches)}: {match.creator} - {match.product_name[:50]}")
-                    logger.info(f"💰 Sample rate: {match.sample_commission_rate/100:.2f}%, Campaign rate: {match.campaign_total_commission_rate/100:.2f}%")
-                    
-                    # Use the higher campaign commission rate
+                    logger.info(f"💰 Sample rate: {match.sample_commission_rate/100:.2f}%, Calculated rate: {match.campaign_total_commission_rate/100:.2f}%")
+
+                    # ✅ FIXED: Use the calculated commission rate (stored in campaign_total_commission_rate)
                     commission_rate_to_use = match.campaign_total_commission_rate
                     
                     # Generate the affiliate link
@@ -138,7 +139,9 @@ class AffiliateLinkService:
             creator=match.creator,
             discord_id=match.discord_id,
             sample_commission_rate=match.sample_commission_rate,
+            # ✅ FIXED: Store the calculated commission rate in campaign_commission_rate field
             campaign_commission_rate=match.campaign_total_commission_rate,
+            # ✅ FIXED: used_commission_rate now uses the calculated commission rate
             used_commission_rate=used_commission_rate,
             affiliate_link=link_result["affiliate_link"],
             link_id=link_result.get("link_id", ""),

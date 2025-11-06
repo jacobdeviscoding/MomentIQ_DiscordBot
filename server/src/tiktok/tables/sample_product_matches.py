@@ -117,14 +117,26 @@ class SampleProductMatch(CreatedAndUpdatedAtMixin):
     
     @property
     def campaign_total_commission_percentage(self):
-        """Calculate campaign total commission rate as percentage"""
+        """Calculate campaign total commission rate as percentage (now uses calculated rate)"""
+        if self.campaign_total_commission_rate:
+            return f"{self.campaign_total_commission_rate / 100:.2f}%"
+        return None
+
+    @property
+    def calculated_commission_rate(self):
+        """Return the calculated commission rate (stored in campaign_total_commission_rate field)"""
+        return self.campaign_total_commission_rate
+
+    @property
+    def calculated_commission_percentage(self):
+        """Return calculated commission rate as percentage"""
         if self.campaign_total_commission_rate:
             return f"{self.campaign_total_commission_rate / 100:.2f}%"
         return None
     
     @property
     def commission_rate_difference(self):
-        """Calculate difference between sample and campaign commission rates"""
+        """Calculate difference between sample and calculated commission rates"""
         if self.sample_commission_rate and self.campaign_total_commission_rate:
             diff = self.campaign_total_commission_rate - self.sample_commission_rate
             return f"{diff / 100:.2f}%"

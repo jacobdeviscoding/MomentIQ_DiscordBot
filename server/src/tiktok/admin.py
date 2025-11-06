@@ -618,6 +618,7 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
         "product_name_truncated",
         "sample_commission_percentage_display",
         "campaign_commission_percentage_display",
+        "calculated_commission_percentage_display",
         "commission_difference_display",
         "lowest_price_formatted",
         "highest_price_formatted",
@@ -660,6 +661,7 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
                 "campaign_partner_commission_rate",
                 "campaign_open_collaboration_commission_rate",
                 "campaign_commission_percentage_display",
+                "calculated_commission_percentage_display",
                 "commission_difference_display",
             )
         }),
@@ -710,9 +712,16 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
     sample_commission_percentage_display.short_description = "Sample Commission %"
 
     def campaign_commission_percentage_display(self, obj):
-        """Display campaign commission rate as percentage."""
+        """Display calculated commission rate as percentage (with 0.75 multiplier formula)."""
         return obj.campaign_total_commission_percentage
-    campaign_commission_percentage_display.short_description = "Campaign Commission %"
+    campaign_commission_percentage_display.short_description = "Calculated Commission %"
+
+    def calculated_commission_percentage_display(self, obj):
+        """Display calculated commission rate as percentage with formula indicator."""
+        if obj.calculated_commission_percentage:
+            return f"🧮 {obj.calculated_commission_percentage}"
+        return None
+    calculated_commission_percentage_display.short_description = "Calculated Rate (0.75x)"
 
     def commission_difference_display(self, obj):
         """Display commission rate difference."""
@@ -1048,6 +1057,7 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
         "creator",
         "discord_id",
         "product_name_truncated",
+        "lowest_price_formatted",  # ✅ Add for GMV tracking
         "has_main_image_display",
         "old_commission_percentage",
         "new_commission_percentage",
@@ -1128,7 +1138,7 @@ class ShowcaseUpdateAdmin(admin.ModelAdmin):
             "fields": ("creator", "discord_id")
         }),
         ("Product Information", {
-            "fields": ("product_id", "product_name", "shop_name", "main_image", "main_image_link")
+            "fields": ("product_id", "product_name", "shop_name", "lowest_price_formatted", "main_image", "main_image_link")
         }),
         ("Commission Information", {
             "fields": ("old_commission_rate", "new_commission_rate", "commission_improvement")

@@ -169,26 +169,27 @@ class DailyMetricsService:
         }
     
     def _calculate_daily_gmv(self, target_date: date) -> Dict[str, Any]:
-        """Calculate DAILY GMV from SampleProductMatch records created on target_date only."""
+        """Calculate DAILY GMV from ShowcaseUpdate records created on target_date only."""
         logger.info(f"💰 Calculating DAILY GMV for {target_date}")
 
-        # Get matches created ONLY on the target date (DAILY)
-        daily_matches = SampleProductMatch.objects.filter(
+        # ✅ FIXED: Get showcase updates created ONLY on the target date (DAILY GMV GROWTH)
+        daily_showcase_updates = ShowcaseUpdate.objects.filter(
             created_at__date=target_date,
-            lowest_price_formatted__isnull=False
+            lowest_price_formatted__isnull=False,
+            replacement_status='COMPLETED'  # Only count completed replacements
         ).exclude(lowest_price_formatted='')
 
-        logger.info(f"💰 SampleProductMatch records with prices (daily for {target_date}): {daily_matches.count()}")
+        logger.info(f"💰 ShowcaseUpdate records with prices (daily for {target_date}): {daily_showcase_updates.count()}")
 
         daily_gmv = Decimal('0.00')
         currency = 'USD'  # Default currency
         processed_count = 0
         error_count = 0
 
-        for match in daily_matches:
+        for showcase_update in daily_showcase_updates:
             try:
                 # Parse the formatted price (e.g., "USD 25.99")
-                price_str = match.lowest_price_formatted.strip()
+                price_str = showcase_update.lowest_price_formatted.strip()
 
                 # Extract currency and amount using regex
                 price_match = re.match(r'^([A-Z]{3})\s+([\d,]+\.?\d*)$', price_str)
@@ -212,7 +213,7 @@ class DailyMetricsService:
                     error_count += 1
 
             except Exception as e:
-                logger.warning(f"⚠️ Error processing price {match.lowest_price_formatted}: {str(e)}")
+                logger.warning(f"⚠️ Error processing price {showcase_update.lowest_price_formatted}: {str(e)}")
                 error_count += 1
 
         logger.info(f"💰 Daily GMV: {currency} {daily_gmv:,.2f} (processed: {processed_count}, errors: {error_count})")
@@ -225,26 +226,27 @@ class DailyMetricsService:
         }
 
     def _calculate_cumulative_gmv(self, target_date: date) -> Dict[str, Any]:
-        """Calculate CUMULATIVE GMV from all SampleProductMatch records up to target_date."""
+        """Calculate CUMULATIVE GMV from all ShowcaseUpdate records up to target_date."""
         logger.info(f"💰 Calculating CUMULATIVE GMV up to {target_date}")
 
-        # Get all matches created up to the target date with formatted prices (CUMULATIVE)
-        matches = SampleProductMatch.objects.filter(
+        # ✅ FIXED: Get all showcase updates created up to the target date (CUMULATIVE GMV)
+        showcase_updates = ShowcaseUpdate.objects.filter(
             created_at__date__lte=target_date,
-            lowest_price_formatted__isnull=False
+            lowest_price_formatted__isnull=False,
+            replacement_status='COMPLETED'  # Only count completed replacements
         ).exclude(lowest_price_formatted='')
 
-        logger.info(f"💰 SampleProductMatch records with prices (cumulative up to {target_date}): {matches.count()}")
+        logger.info(f"💰 ShowcaseUpdate records with prices (cumulative up to {target_date}): {showcase_updates.count()}")
 
         total_gmv = Decimal('0.00')
         currency = 'USD'  # Default currency
         processed_count = 0
         error_count = 0
 
-        for match in matches:
+        for showcase_update in showcase_updates:
             try:
                 # Parse the formatted price (e.g., "USD 25.99")
-                price_str = match.lowest_price_formatted.strip()
+                price_str = showcase_update.lowest_price_formatted.strip()
 
                 # Extract currency and amount using regex
                 price_match = re.match(r'^([A-Z]{3})\s+([\d,]+\.?\d*)$', price_str)
@@ -268,7 +270,7 @@ class DailyMetricsService:
                     error_count += 1
 
             except Exception as e:
-                logger.warning(f"⚠️ Error processing price {match.lowest_price_formatted}: {str(e)}")
+                logger.warning(f"⚠️ Error processing price {showcase_update.lowest_price_formatted}: {str(e)}")
                 error_count += 1
 
         logger.info(f"💰 Cumulative GMV: {currency} {total_gmv:,.2f} (processed: {processed_count}, errors: {error_count})")

@@ -315,13 +315,13 @@ def match_sample_products():
     This task runs automatically 15 minutes after sample applications sync.
 
     Creates SampleProductMatch records for products that exist in both:
-    - Sample applications (from creators requesting samples - LAST DAY ONLY)
+    - Sample applications (from creators requesting samples - LAST DAY + HISTORICAL BACKFILL)
     - Campaign products (from partner campaigns with commission rates)
 
-    Note: Only processes sample applications detected in the last 24 hours,
-    not all historical records in the NewSampleApplication table.
+    ENHANCED: Now also processes unmatched historical samples (especially first-day samples)
+    to ensure all creator samples get commission rate matching, not just new ones.
     """
-    logger.info("🔍 Starting daily sample product matching process")
+    logger.info("🔍 Starting enhanced daily sample product matching process (new + backfill)")
 
     try:
         # Initialize the matching service
