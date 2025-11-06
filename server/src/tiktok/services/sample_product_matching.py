@@ -382,6 +382,9 @@ class SampleProductMatchingService:
                 'last_synced_at': timezone.now(),
                 'sample_application_record': sample_app,
                 'campaign_product_record': campaign_product,
+                # ✅ PRESERVE ORIGINAL DATE: Use sample application's detected_at date
+                'created_at': sample_app.detected_at,
+                'updated_at': timezone.now(),
             }
 
             match, created = SampleProductMatch.objects.update_or_create(
