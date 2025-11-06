@@ -17,6 +17,50 @@ from tiktok.serializers.campaigns import (
 from rest_framework import serializers
 
 
+class CampaignProductSerializer(serializers.Serializer):
+    """Serializer for campaign product data"""
+
+    id = serializers.IntegerField(help_text="Database ID")
+    product_id = serializers.CharField(help_text="TikTok product ID")
+    campaign_id = serializers.CharField(help_text="TikTok campaign ID")
+    name = serializers.CharField(help_text="Product name")
+    shop_name = serializers.CharField(help_text="Shop name")
+    main_image_url = serializers.URLField(required=False, help_text="Main product image URL")
+    product_description = serializers.CharField(required=False, help_text="Product description")
+
+    # Category information
+    category_id = serializers.CharField(required=False, help_text="Category ID")
+    category_name = serializers.CharField(required=False, help_text="Category name")
+
+    # Status and availability
+    review_status = serializers.CharField(help_text="Review status (PENDING, APPROVED, REJECTED)")
+    is_available = serializers.BooleanField(help_text="Product availability")
+
+    # Pricing information
+    lowest_price_amount = serializers.CharField(required=False, help_text="Lowest price amount")
+    lowest_price_currency = serializers.CharField(required=False, help_text="Lowest price currency")
+    highest_price_amount = serializers.CharField(required=False, help_text="Highest price amount")
+    highest_price_currency = serializers.CharField(required=False, help_text="Highest price currency")
+    lowest_price_formatted = serializers.CharField(required=False, help_text="Formatted lowest price (e.g., 'USD 25.99')")
+
+    # Inventory and sales
+    inventory = serializers.IntegerField(required=False, help_text="Available inventory")
+    product_sales = serializers.IntegerField(required=False, help_text="Total product sales")
+    sample_quota = serializers.IntegerField(required=False, help_text="Sample quota")
+
+    # Commission rates (as percentages for display)
+    total_commission_rate = serializers.FloatField(required=False, help_text="Total commission rate (%)")
+    creator_commission_rate = serializers.FloatField(required=False, help_text="Creator commission rate (%)")
+    partner_commission_rate = serializers.FloatField(required=False, help_text="Partner commission rate (%)")
+    open_collaboration_commission_rate = serializers.FloatField(required=False, help_text="Open collaboration commission rate (%)")
+    calculated_commission_rate = serializers.FloatField(required=False, help_text="Calculated commission rate with 0.75 multiplier (%)")
+
+    # Timestamps
+    created_at = serializers.DateTimeField(help_text="Record creation timestamp")
+    updated_at = serializers.DateTimeField(help_text="Record last update timestamp")
+    last_synced_at = serializers.DateTimeField(help_text="Last sync timestamp")
+
+
 class GenerateAffiliateLinkSerializer(serializers.Serializer):
     """Serializer for generating affiliate links"""
 
@@ -806,3 +850,300 @@ class GenerateAffiliateLinkView(APIView):
                 {"error": f"Affiliate link generation failed: {str(e)}"},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+class GetAllCampaignProductsView(APIView):
+    """
+    API endpoint to get all campaign products from the database.
+    Returns all products stored in the campaign_products table with filtering options.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_get_all_campaign_products",
+        summary="Get All Campaign Products",
+        description="""Get all campaign products stored in the database.
+
+        This endpoint returns all products from the campaign_products table with optional filtering.
+        Products include pricing, commission rates, inventory, and complete product details.
+
+        **Features:**
+        - Pagination support (limit/offset)
+        - Filtering by campaign_id, shop_name, review_status, category_id
+        - Search by product name
+        - Commission rates displayed as percentages
+        - Formatted pricing information
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of products to return (default: 50, max: 1000)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="offset",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of products to skip (default: 0)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="campaign_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by campaign ID",
+                required=False
+            ),
+            OpenApiParameter(
+                name="shop_name",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by shop name",
+                required=False
+            ),
+            OpenApiParameter(
+                name="review_status",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by review status (PENDING, APPROVED, REJECTED)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="category_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by category ID",
+                required=False
+            ),
+            OpenApiParameter(
+                name="search",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Search in product names (case-insensitive)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="is_available",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description="Filter by availability (true/false)",
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Campaign products retrieved successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "message": "Campaign products retrieved successfully",
+                        "data": {
+                            "products": [
+                                {
+                                    "id": 1,
+                                    "product_id": "1730064726487763199",
+                                    "campaign_id": "7373988288167036678",
+                                    "name": "Sample Product Name",
+                                    "shop_name": "Sample Shop",
+                                    "main_image_url": "https://example.com/image.jpg",
+                                    "category_name": "Electronics",
+                                    "review_status": "APPROVED",
+                                    "is_available": True,
+                                    "lowest_price_formatted": "USD 25.99",
+                                    "inventory": 100,
+                                    "total_commission_rate": 22.0,
+                                    "calculated_commission_rate": 19.0,
+                                    "created_at": "2024-11-05T10:30:00Z"
+                                }
+                            ],
+                            "pagination": {
+                                "total": 150,
+                                "limit": 50,
+                                "offset": 0,
+                                "has_next": True,
+                                "has_previous": False
+                            }
+                        },
+                        "response_time": "0.15s"
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="Invalid parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": ["Invalid limit value. Must be between 1 and 1000."],
+                        "message": "Invalid request parameters"
+                    }
+                }
+            ),
+            500: OpenApiResponse(
+                description="Internal server error",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "error": "Database query failed",
+                        "message": "Failed to retrieve campaign products"
+                    }
+                }
+            ),
+        },
+    )
+    def get(self, request):
+        """
+        🛍️ Get All Campaign Products
+
+        Retrieve all campaign products from the database with optional filtering and pagination.
+        """
+        start_time = timezone.now()
+
+        try:
+            # Import here to avoid circular imports
+            from tiktok.tables.campaign_products import CampaignProduct
+
+            # Get query parameters
+            limit = int(request.GET.get('limit', 50))
+            offset = int(request.GET.get('offset', 0))
+            campaign_id = request.GET.get('campaign_id')
+            shop_name = request.GET.get('shop_name')
+            review_status = request.GET.get('review_status')
+            category_id = request.GET.get('category_id')
+            search = request.GET.get('search')
+            is_available = request.GET.get('is_available')
+
+            # Validate parameters
+            if limit < 1 or limit > 1000:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid limit value. Must be between 1 and 1000."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if offset < 0:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid offset value. Must be 0 or greater."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Build query
+            queryset = CampaignProduct.objects.all()
+
+            # Apply filters
+            if campaign_id:
+                queryset = queryset.filter(campaign_id=campaign_id)
+
+            if shop_name:
+                queryset = queryset.filter(shop_name__icontains=shop_name)
+
+            if review_status:
+                if review_status.upper() not in ['PENDING', 'APPROVED', 'REJECTED']:
+                    return Response({
+                        "success": False,
+                        "errors": ["Invalid review_status. Must be PENDING, APPROVED, or REJECTED."],
+                        "message": "Invalid request parameters"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                queryset = queryset.filter(review_status=review_status.upper())
+
+            if category_id:
+                queryset = queryset.filter(category_id=category_id)
+
+            if search:
+                queryset = queryset.filter(name__icontains=search)
+
+            if is_available is not None:
+                is_available_bool = is_available.lower() in ['true', '1', 'yes']
+                queryset = queryset.filter(is_available=is_available_bool)
+
+            # Get total count before pagination
+            total_count = queryset.count()
+
+            # Apply pagination
+            products = queryset.order_by('-created_at')[offset:offset + limit]
+
+            # Serialize products
+            products_data = []
+            for product in products:
+                # Convert commission rates from integers to percentages
+                def rate_to_percentage(rate):
+                    return round(rate / 100.0, 2) if rate is not None else None
+
+                product_data = {
+                    "id": product.id,
+                    "product_id": product.product_id,
+                    "campaign_id": product.campaign_id,
+                    "name": product.name,
+                    "shop_name": product.shop_name,
+                    "main_image_url": product.main_image_url,
+                    "product_description": product.product_description,
+                    "category_id": product.category_id,
+                    "category_name": product.category_name,
+                    "review_status": product.review_status,
+                    "is_available": product.is_available,
+                    "lowest_price_amount": product.lowest_price_amount,
+                    "lowest_price_currency": product.lowest_price_currency,
+                    "highest_price_amount": product.highest_price_amount,
+                    "highest_price_currency": product.highest_price_currency,
+                    "lowest_price_formatted": product.lowest_price_formatted,
+                    "inventory": product.inventory,
+                    "product_sales": product.product_sales,
+                    "sample_quota": product.sample_quota,
+                    "total_commission_rate": rate_to_percentage(product.total_commission_rate),
+                    "creator_commission_rate": rate_to_percentage(product.creator_commission_rate),
+                    "partner_commission_rate": rate_to_percentage(product.partner_commission_rate),
+                    "open_collaboration_commission_rate": rate_to_percentage(product.open_collaboration_commission_rate),
+                    "calculated_commission_rate": rate_to_percentage(product.calculated_commission_rate) if hasattr(product, 'calculated_commission_rate') and product.calculated_commission_rate else None,
+                    "created_at": product.created_at.isoformat(),
+                    "updated_at": product.updated_at.isoformat(),
+                    "last_synced_at": product.last_synced_at.isoformat(),
+                }
+                products_data.append(product_data)
+
+            # Calculate pagination info
+            has_next = (offset + limit) < total_count
+            has_previous = offset > 0
+
+            end_time = timezone.now()
+            response_time = end_time - start_time
+
+            logger.info(f"📊 Retrieved {len(products_data)} campaign products (total: {total_count}) in {response_time.total_seconds():.2f}s")
+
+            return Response({
+                "success": True,
+                "message": "Campaign products retrieved successfully",
+                "data": {
+                    "products": products_data,
+                    "pagination": {
+                        "total": total_count,
+                        "limit": limit,
+                        "offset": offset,
+                        "has_next": has_next,
+                        "has_previous": has_previous,
+                        "returned": len(products_data)
+                    }
+                },
+                "response_time": f"{response_time.total_seconds():.2f}s"
+            }, status=status.HTTP_200_OK)
+
+        except ValueError as e:
+            logger.error(f"❌ Parameter validation error: {str(e)}")
+            return Response({
+                "success": False,
+                "errors": [f"Invalid parameter: {str(e)}"],
+                "message": "Invalid request parameters"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            logger.error(f"❌ Failed to retrieve campaign products: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response({
+                "success": False,
+                "error": f"Database query failed: {str(e)}",
+                "message": "Failed to retrieve campaign products"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
