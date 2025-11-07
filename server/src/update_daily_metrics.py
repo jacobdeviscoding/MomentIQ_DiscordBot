@@ -52,6 +52,38 @@ def show_current_metrics():
     
     print(f"\nTotal records found: {metrics.count()}")
 
+def update_nov_3():
+    """Update Nov 3 metrics - ensure first day baseline is correct."""
+    print("\n🔧 Updating Nov 3 Metrics (First Day)")
+    print("-" * 40)
+
+    try:
+        metric = DailyMetric.objects.get(metric_date=date(2025, 11, 3))
+
+        print(f"📋 Current Nov 3:")
+        print(f"   Total Products Substituted: {metric.total_products_substituted}")
+        print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
+        print(f"   GMV Formatted: {metric.gmv_formatted}")
+
+        # Update values - first day should have both growth and generated = 418.42
+        metric.total_products_substituted = 13  # Fix: 57 → 13
+        metric.gmv_growth = Decimal('418.42')
+        metric.gmv_generated = Decimal('418.42')  # First day: cumulative = growth
+        metric.save()
+
+        print(f"✅ Updated Nov 3:")
+        print(f"   Total Products Substituted: {metric.total_products_substituted}")
+        print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
+        print(f"   GMV Formatted: {metric.gmv_formatted}")
+
+        return True
+
+    except DailyMetric.DoesNotExist:
+        print(f"❌ Nov 3 metric not found")
+        return False
+
 def update_nov_4():
     """Update Nov 4 metrics - fix GMV formatted."""
     print("\n🔧 Updating Nov 4 Metrics")
@@ -61,16 +93,19 @@ def update_nov_4():
         metric = DailyMetric.objects.get(metric_date=date(2025, 11, 4))
         
         print(f"📋 Current Nov 4:")
+        print(f"   Total Products Substituted: {metric.total_products_substituted}")
         print(f"   GMV Growth: {metric.gmv_growth}")
         print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
 
         # Update values - gmv_formatted is a property calculated from gmv_generated
+        metric.total_products_substituted = 41  # Fix: 85 → 41
         metric.gmv_growth = Decimal('1616.46')
         metric.gmv_generated = Decimal('2034.88')  # This will make gmv_formatted show USD 2,034.88
         metric.save()
 
         print(f"✅ Updated Nov 4:")
+        print(f"   Total Products Substituted: {metric.total_products_substituted}")
         print(f"   GMV Growth: {metric.gmv_growth}")
         print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
@@ -94,7 +129,7 @@ def create_nov_5():
             
             # Update existing record
             existing.total_creators = 70
-            existing.total_products_substituted = 106
+            existing.total_products_substituted = 62  # Fix: 106 → 62
             existing.total_products_in_system = 10093
             existing.avg_products_per_creator = Decimal('1.05')
             existing.creators_growth = 7
@@ -111,7 +146,7 @@ def create_nov_5():
         metric = DailyMetric.objects.create(
             metric_date=date(2025, 11, 5),
             total_creators=70,
-            total_products_substituted=106,
+            total_products_substituted=62,  # Fix: 106 → 62
             total_products_in_system=10093,
             avg_products_per_creator=Decimal('1.05'),
             creators_growth=7,
@@ -151,7 +186,7 @@ def update_nov_6():
         print(f"   GMV Formatted: {metric.gmv_formatted}")
 
         # Update values - gmv_formatted is a property calculated from gmv_generated
-        metric.total_products_substituted = 153
+        metric.total_products_substituted = 109  # Fix: 153 → 109
         metric.avg_products_per_creator = Decimal('2.01')
         metric.creators_growth = 5
         metric.products_substituted_growth = 47
@@ -249,16 +284,20 @@ def main():
         return
     
     success_count = 0
-    total_updates = 3
-    
+    total_updates = 4
+
+    # Update Nov 3
+    if update_nov_3():
+        success_count += 1
+
     # Update Nov 4
     if update_nov_4():
         success_count += 1
-    
+
     # Create/Update Nov 5
     if create_nov_5():
         success_count += 1
-    
+
     # Update Nov 6
     if update_nov_6():
         success_count += 1
