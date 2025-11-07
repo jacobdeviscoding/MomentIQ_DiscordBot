@@ -615,6 +615,8 @@ class SampleProductMatchingService:
             affiliate_link=affiliate_link.affiliate_link,
             link_id=affiliate_link.link_id,
             main_image=main_image,
+            # ✅ FIX: Add lowest_price_formatted for GMV calculations
+            lowest_price_formatted=match.lowest_price_formatted,
             replacement_status='IN_PROGRESS',
             replacement_method='AUTOMATIC',
             affiliate_link_record=affiliate_link,
