@@ -170,11 +170,12 @@ class SampleApplicationMatchingService:
                 
                 if existing_match:
                     # Update existing match
-                    existing_match.campaign_total_commission_rate = campaign_product.total_commission_rate
+                    # ✅ FIXED: Use calculated_commission_rate instead of total_commission_rate
+                    existing_match.campaign_total_commission_rate = campaign_product.calculated_commission_rate or campaign_product.total_commission_rate
                     existing_match.campaign_creator_commission_rate = campaign_product.creator_commission_rate
                     existing_match.updated_at = django_timezone.now()
                     existing_match.save()
-                    
+
                     logger.debug(f"🔄 Updated existing match for {discord_id}")
                     return False  # Not created, updated
                 else:
@@ -187,7 +188,8 @@ class SampleApplicationMatchingService:
                         product_name=campaign_product.name,
                         shop_name=campaign_product.shop_name,
                         sample_commission_rate=sample_app.commission_rate or 0,
-                        campaign_total_commission_rate=campaign_product.total_commission_rate,
+                        # ✅ FIXED: Use calculated_commission_rate instead of total_commission_rate
+                        campaign_total_commission_rate=campaign_product.calculated_commission_rate or campaign_product.total_commission_rate,
                         campaign_creator_commission_rate=campaign_product.creator_commission_rate,
                         is_approved_product=sample_app.is_approved_product,
                         sample_application_id=sample_app.sample_application_id,

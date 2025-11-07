@@ -363,7 +363,8 @@ class SampleProductMatchingService:
                 # Optional fields (can be None)
                 'sample_commission_rate': sample_app.commission_rate,
                 'sample_commission_rate_percentage': commission_percentage,
-                'campaign_total_commission_rate': campaign_product.total_commission_rate,
+                # ✅ FIXED: Use calculated_commission_rate instead of total_commission_rate
+                'campaign_total_commission_rate': campaign_product.calculated_commission_rate or campaign_product.total_commission_rate,
                 'campaign_creator_commission_rate': campaign_product.creator_commission_rate,
                 'campaign_partner_commission_rate': campaign_product.partner_commission_rate,
                 'campaign_open_collaboration_commission_rate': campaign_product.open_collaboration_commission_rate,

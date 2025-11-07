@@ -37,41 +37,41 @@ CELERY_TASK_ROUTES = (route_task,)
 # CELERY BEAT #
 ###############
 CELERY_BEAT_SCHEDULE = {
+    "sync_all_showcase_products": {
+        "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM (FIRST - to get latest commission rates)
+        # For testing: uncomment next line to run every 3 minutes
+        # "schedule": crontab(minute="*/3"),  # Every 3 minutes for testing
+        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
+    },
     "sync_all_sample_applications": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
-        "schedule": crontab(minute="05", hour="0"),  # Daily at GMT+0 00:05 AM
+        "schedule": crontab(minute="0", hour="1"),  # Daily at GMT+0 01:00 AM (1 hour after showcase sync)
         # For testing: uncomment next line to run every 2 minutes
         # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
     "match_sample_products": {
         "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
-        "schedule": crontab(minute="45", hour="0"),  # Daily at GMT+0 00:20 AM (15 minutes after sample apps sync)
+        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 02:00 AM (2 hours after showcase sync, 1 hour after sample apps)
         # For testing: uncomment next line to run every 4 minutes
         # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
     "collect_daily_metrics": {
         "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="55", hour="0"),  # Daily at GMT+0 00:30 AM (after all sync tasks complete)
+        "schedule": crontab(minute="0", hour="3"),  # Daily at GMT+0 03:00 AM (after all sync tasks complete)
         # For testing: uncomment next line to run every 6 minutes
         # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
-    "sync_all_showcase_products": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
-        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
-        # For testing: uncomment next line to run every 3 minutes
-        # "schedule": crontab(minute="*/3"),  # Every 3 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
-    "sync_campaigns_and_products": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products",
-        "schedule": crontab(minute="10", hour="0"),  # Daily at GMT+0 00:10 AM (10 minutes after showcase sync)
-        # For testing: uncomment next line to run every 5 minutes
-        # "schedule": crontab(minute="*/5"),  # Every 5 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
+    # "sync_campaigns_and_products": {
+    #     "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products",
+    #     "schedule": crontab(minute="10", hour="0"),  # Daily at GMT+0 00:10 AM (10 minutes after showcase sync)
+    #     # For testing: uncomment next line to run every 5 minutes
+    #     # "schedule": crontab(minute="*/5"),  # Every 5 minutes for testing
+    #     "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
+    # },
     # ALTERNATIVE: Comprehensive sync (replaces individual sync tasks above)
     # Uncomment this and comment out the three tasks above to use comprehensive sync
     # "sync_all_tiktok_data": {
