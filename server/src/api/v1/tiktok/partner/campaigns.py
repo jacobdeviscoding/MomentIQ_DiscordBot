@@ -1147,3 +1147,106 @@ class GetAllCampaignProductsView(APIView):
                 "error": f"Database query failed: {str(e)}",
                 "message": "Failed to retrieve campaign products"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class CleanupDuplicateCampaignProductsView(APIView):
+    """
+    API endpoint to clean up duplicate campaign products.
+
+    Removes duplicate products with the same product_id, keeping:
+    - Most recent records (by last_synced_at)
+    - Higher commission rates when rates differ
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_cleanup_duplicate_campaign_products",
+        summary="🧹 Clean Up Duplicate Campaign Products",
+        description="""
+        Clean up duplicate campaign products in the database.
+
+        **Logic:**
+        1. **Group by product_id** - Find products with the same product ID across different campaigns
+        2. **Keep most recent** - Prioritize records with latest `last_synced_at` timestamp
+        3. **Keep higher commission rates** - When commission rates differ, keep the higher calculated commission rate
+        4. **Remove duplicates** - Delete lower commission rate and older duplicate records
+
+        **Example:**
+        ```
+        Before cleanup:
+        - Product 1729424049650962861 in Campaign A: 27% commission (Nov 6, 7:21 AM)
+        - Product 1729424049650962861 in Campaign B: 19% commission (Nov 6, 7:15 AM)
+        - Product 1729424049650962861 in Campaign C: 23% commission (Nov 3, 12:37 AM)
+
+        After cleanup:
+        - Product 1729424049650962861 in Campaign A: 27% commission (Nov 6, 7:21 AM) ✅ KEPT
+        - Product 1729424049650962861 in Campaign B: 19% commission (Nov 6, 7:15 AM) ✅ KEPT
+        - Product 1729424049650962861 in Campaign C: 23% commission (Nov 3, 12:37 AM) ❌ REMOVED
+        ```
+
+        **Safety:**
+        - Dry run mode available with `?dry_run=true`
+        - Detailed logging of all operations
+        - Backup recommendations before cleanup
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="dry_run",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description="If true, shows what would be deleted without actually deleting (default: false)",
+                required=False,
+            ),
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Maximum number of product groups to process (default: no limit)",
+                required=False,
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Cleanup completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "message": "Campaign products cleanup completed successfully",
+                        "data": {
+                            "total_product_groups": 1250,
+                            "duplicate_groups_found": 45,
+                            "records_deleted": 67,
+                            "records_kept": 78,
+                            "dry_run": False,
+                            "cleanup_summary": [
+                                {
+                                    "product_id": "1729424049650962861",
+                                    "total_records": 3,
+                                    "kept": 2,
+                                    "deleted": 1,
+                                    "kept_records": [
+                                        {"campaign_id": "7507339826610685739", "commission_rate": "27.00%", "last_synced": "2025-11-06T07:21:00Z"},
+                                        {"campaign_id": "7566397886810130190", "commission_rate": "19.00%", "last_synced": "2025-11-06T07:15:00Z"}
+                                    ],
+                                    "deleted_records": [
+                                        {"campaign_id": "7563520193774700301", "commission_rate": "23.00%", "last_synced": "2025-11-03T00:37:00Z"}
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            ),
+            400: OpenApiResponse(description="Invalid request parameters"),
+            500: OpenApiResponse(description="Cleanup operation failed")
+        }
+    )
+    def post(self, request):
+        """Clean up duplicate campaign products."""
+        return CampaignHandler().cleanup_duplicate_campaign_products(request)

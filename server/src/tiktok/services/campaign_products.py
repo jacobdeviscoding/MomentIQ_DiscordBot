@@ -535,3 +535,157 @@ class CampaignProductService:
             "unique_campaigns": CampaignProduct.objects.values('campaign_id').distinct().count(),
             "unique_shops": CampaignProduct.objects.values('shop_name').distinct().count()
         }
+
+    def cleanup_duplicate_products(self, dry_run: bool = True, limit: Optional[int] = None) -> Dict[str, Any]:
+        """
+        Clean up duplicate campaign products with the same product_id.
+
+        Logic:
+        1. Group products by product_id
+        2. For each group with duplicates:
+           - Keep most recent records (by last_synced_at)
+           - When commission rates differ, keep higher calculated commission rate
+           - Remove older/lower commission rate duplicates
+
+        Args:
+            dry_run: If True, only show what would be deleted without deleting
+            limit: Maximum number of product groups to process
+
+        Returns:
+            Dict with cleanup results and statistics
+        """
+        from django.db.models import Count
+        from collections import defaultdict
+
+        logger.info(f"🧹 Starting campaign products cleanup (dry_run={dry_run}, limit={limit})")
+        start_time = timezone.now()
+
+        # Find product_ids that have duplicates
+        duplicate_product_ids = (
+            CampaignProduct.objects
+            .values('product_id')
+            .annotate(count=Count('id'))
+            .filter(count__gt=1)
+            .values_list('product_id', flat=True)
+        )
+
+        if limit:
+            duplicate_product_ids = duplicate_product_ids[:limit]
+
+        duplicate_product_ids = list(duplicate_product_ids)
+        total_product_groups = CampaignProduct.objects.values('product_id').distinct().count()
+        duplicate_groups_found = len(duplicate_product_ids)
+
+        logger.info(f"📊 Found {duplicate_groups_found} product groups with duplicates out of {total_product_groups} total groups")
+
+        if duplicate_groups_found == 0:
+            return {
+                "total_product_groups": total_product_groups,
+                "duplicate_groups_found": 0,
+                "records_deleted": 0,
+                "records_kept": 0,
+                "dry_run": dry_run,
+                "cleanup_summary": [],
+                "message": "No duplicate products found"
+            }
+
+        cleanup_summary = []
+        total_deleted = 0
+        total_kept = 0
+
+        with transaction.atomic():
+            for product_id in duplicate_product_ids:
+                # Get all records for this product_id
+                products = list(
+                    CampaignProduct.objects
+                    .filter(product_id=product_id)
+                    .order_by('-last_synced_at', '-calculated_commission_rate', '-total_commission_rate')
+                )
+
+                if len(products) <= 1:
+                    continue  # Skip if no duplicates (shouldn't happen but safety check)
+
+                logger.info(f"🔍 Processing product_id {product_id}: {len(products)} records found")
+
+                # Group by last_synced_at date (keep records from different days)
+                date_groups = defaultdict(list)
+                for product in products:
+                    sync_date = product.last_synced_at.date()
+                    date_groups[sync_date].append(product)
+
+                kept_records = []
+                deleted_records = []
+
+                # For each date group, keep only the highest commission rate
+                for sync_date, date_products in date_groups.items():
+                    if len(date_products) == 1:
+                        # Only one record for this date, keep it
+                        kept_records.append(date_products[0])
+                        continue
+
+                    # Sort by commission rate (calculated first, then total as fallback)
+                    date_products.sort(key=lambda p: (
+                        p.calculated_commission_rate or p.total_commission_rate or 0,
+                        p.last_synced_at
+                    ), reverse=True)
+
+                    # Keep the highest commission rate record for this date
+                    kept_records.append(date_products[0])
+
+                    # Mark others for deletion
+                    for product in date_products[1:]:
+                        deleted_records.append(product)
+                        logger.info(f"🗑️ {'[DRY RUN] Would delete' if dry_run else 'Deleting'} product ID {product.id}: "
+                                  f"Campaign {product.campaign_id}, Commission {(product.calculated_commission_rate or product.total_commission_rate or 0)/100:.2f}%, "
+                                  f"Synced {product.last_synced_at}")
+
+                # Actually delete records if not dry run
+                if not dry_run and deleted_records:
+                    deleted_ids = [p.id for p in deleted_records]
+                    CampaignProduct.objects.filter(id__in=deleted_ids).delete()
+
+                # Create summary for this product
+                product_summary = {
+                    "product_id": product_id,
+                    "total_records": len(products),
+                    "kept": len(kept_records),
+                    "deleted": len(deleted_records),
+                    "kept_records": [
+                        {
+                            "id": p.id,
+                            "campaign_id": p.campaign_id,
+                            "commission_rate": f"{(p.calculated_commission_rate or p.total_commission_rate or 0)/100:.2f}%",
+                            "last_synced": p.last_synced_at.isoformat()
+                        }
+                        for p in kept_records
+                    ],
+                    "deleted_records": [
+                        {
+                            "id": p.id,
+                            "campaign_id": p.campaign_id,
+                            "commission_rate": f"{(p.calculated_commission_rate or p.total_commission_rate or 0)/100:.2f}%",
+                            "last_synced": p.last_synced_at.isoformat()
+                        }
+                        for p in deleted_records
+                    ]
+                }
+
+                cleanup_summary.append(product_summary)
+                total_kept += len(kept_records)
+                total_deleted += len(deleted_records)
+
+        end_time = timezone.now()
+        duration = end_time - start_time
+
+        logger.info(f"✅ Cleanup completed in {duration.total_seconds():.2f}s: "
+                   f"{total_deleted} deleted, {total_kept} kept (dry_run={dry_run})")
+
+        return {
+            "total_product_groups": total_product_groups,
+            "duplicate_groups_found": duplicate_groups_found,
+            "records_deleted": total_deleted,
+            "records_kept": total_kept,
+            "dry_run": dry_run,
+            "cleanup_summary": cleanup_summary,
+            "processing_time": f"{duration.total_seconds():.2f}s"
+        }

@@ -528,3 +528,60 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
             )
+
+    def cleanup_duplicate_campaign_products(self, request):
+        """
+        Clean up duplicate campaign products in the database.
+
+        Args:
+            request: HTTP request with optional query parameters
+
+        Returns:
+            Response with cleanup results
+        """
+        logger.info("🧹 Starting campaign products cleanup")
+
+        try:
+            # Parse query parameters
+            dry_run = request.GET.get('dry_run', 'false').lower() == 'true'
+            limit = request.GET.get('limit')
+            if limit:
+                limit = int(limit)
+
+            logger.info(f"🔧 Cleanup parameters: dry_run={dry_run}, limit={limit}")
+
+            # Use the campaign product service for cleanup
+            campaign_service = CampaignProductService()
+            result = campaign_service.cleanup_duplicate_products(
+                dry_run=dry_run,
+                limit=limit
+            )
+
+            logger.info(f"✅ Cleanup completed: {result['records_deleted']} deleted, {result['records_kept']} kept")
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=result,
+                message="Campaign products cleanup completed successfully"
+            )
+
+        except ValueError as e:
+            logger.error(f"❌ Invalid parameter: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"parameter_error": str(e)},
+                message="Invalid request parameters"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Cleanup failed: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Cleanup operation failed"
+            )
