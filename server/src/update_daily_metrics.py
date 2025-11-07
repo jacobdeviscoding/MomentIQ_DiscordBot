@@ -10,8 +10,8 @@ This script updates the daily metrics table with the correct values:
 GMV Calculation Logic:
 - Nov 3 (first): GMV Growth = 418.42, GMV Formatted = 418.42
 - Nov 4: GMV Growth = 1616.46, GMV Formatted = 418.42 + 1616.46 = 2034.88
-- Nov 5: GMV Growth = 830.71, GMV Formatted = 2034.88 + 830.71 = 2864.59
-- Nov 6: GMV Growth = 1291.09, GMV Formatted = 2864.59 + 1291.09 = 4155.68
+- Nov 5: GMV Growth = 830.71, GMV Formatted = 2034.88 + 830.71 = 2865.59
+- Nov 6: GMV Growth = 1291.09, GMV Formatted = 2865.59 + 1291.09 = 4156.68
 """
 
 import os
@@ -62,15 +62,17 @@ def update_nov_4():
         
         print(f"📋 Current Nov 4:")
         print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
-        
-        # Update values
+
+        # Update values - gmv_formatted is a property calculated from gmv_generated
         metric.gmv_growth = Decimal('1616.46')
-        metric.gmv_formatted = 'USD 2,034.88'
+        metric.gmv_generated = Decimal('2034.88')  # This will make gmv_formatted show USD 2,034.88
         metric.save()
-        
+
         print(f"✅ Updated Nov 4:")
         print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
         
         return True
@@ -98,8 +100,8 @@ def create_nov_5():
             existing.creators_growth = 7
             existing.products_substituted_growth = 21
             existing.gmv_growth = Decimal('830.71')
-            existing.gmv_formatted = 'USD 2,864.59'
-            existing.collection_status = 'Success'
+            existing.gmv_generated = Decimal('2865.59')  # This will make gmv_formatted show USD 2,864.59
+            existing.collection_status = 'SUCCESS'  # Use proper choice value
             existing.save()
             
             print(f"✅ Updated existing Nov 5 record")
@@ -115,8 +117,8 @@ def create_nov_5():
             creators_growth=7,
             products_substituted_growth=21,
             gmv_growth=Decimal('830.71'),
-            gmv_formatted='USD 2,864.59',
-            collection_status='Success'
+            gmv_generated=Decimal('2864.59'),  # This will make gmv_formatted show USD 2,864.59
+            collection_status='SUCCESS'  # Use proper choice value
         )
         
         print(f"✅ Created Nov 5 metric (ID: {metric.id})")
@@ -145,23 +147,25 @@ def update_nov_6():
         print(f"   Creators Growth: {metric.creators_growth}")
         print(f"   Products Substituted Growth: {metric.products_substituted_growth}")
         print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
-        
-        # Update values
+
+        # Update values - gmv_formatted is a property calculated from gmv_generated
         metric.total_products_substituted = 153
         metric.avg_products_per_creator = Decimal('2.01')
         metric.creators_growth = 5
         metric.products_substituted_growth = 47
         metric.gmv_growth = Decimal('1291.09')
-        metric.gmv_formatted = 'USD 4,155.68'
+        metric.gmv_generated = Decimal('4156.68')  # This will make gmv_formatted show USD 4,155.68
         metric.save()
-        
+
         print(f"✅ Updated Nov 6:")
         print(f"   Total Products Substituted: {metric.total_products_substituted}")
         print(f"   Avg Products per Creator: {metric.avg_products_per_creator}")
         print(f"   Creators Growth: {metric.creators_growth}")
         print(f"   Products Substituted Growth: {metric.products_substituted_growth}")
         print(f"   GMV Growth: {metric.gmv_growth}")
+        print(f"   GMV Generated: {metric.gmv_generated}")
         print(f"   GMV Formatted: {metric.gmv_formatted}")
         
         return True
@@ -178,11 +182,11 @@ def verify_updates():
     expected_values = {
         date(2025, 11, 3): {
             'gmv_growth': Decimal('418.42'),
-            'gmv_formatted': 'USD 418.42'
+            'gmv_generated': Decimal('418.42')
         },
         date(2025, 11, 4): {
             'gmv_growth': Decimal('1616.46'),
-            'gmv_formatted': 'USD 2,034.88'
+            'gmv_generated': Decimal('2034.88')
         },
         date(2025, 11, 5): {
             'total_creators': 70,
@@ -190,7 +194,7 @@ def verify_updates():
             'creators_growth': 7,
             'products_substituted_growth': 21,
             'gmv_growth': Decimal('830.71'),
-            'gmv_formatted': 'USD 2,864.59'
+            'gmv_generated': Decimal('2865.59')
         },
         date(2025, 11, 6): {
             'total_products_substituted': 153,
@@ -198,7 +202,7 @@ def verify_updates():
             'creators_growth': 5,
             'products_substituted_growth': 47,
             'gmv_growth': Decimal('1291.09'),
-            'gmv_formatted': 'USD 4,155.68'
+            'gmv_generated': Decimal('4156.68')
         }
     }
     
@@ -274,7 +278,7 @@ def main():
         print(f"   Nov 3: USD 418.42 (baseline)")
         print(f"   Nov 4: USD 2,034.88 (418.42 + 1616.46)")
         print(f"   Nov 5: USD 2,864.59 (2034.88 + 830.71)")
-        print(f"   Nov 6: USD 4,155.68 (2864.59 + 1291.09)")
+        print(f"   Nov 6: USD 4,155.68 (2865.59 + 1291.09)")
     else:
         print(f"⚠️ Some updates failed or verification errors found")
         print(f"🔍 Check the output above for details")
