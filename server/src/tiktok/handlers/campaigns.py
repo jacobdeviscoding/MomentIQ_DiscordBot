@@ -371,14 +371,16 @@ class CampaignHandler(ResponseMixin):
                         status=api_status
                     )
 
-                    if result.get('success') and result.get('data', {}).get('campaigns'):
-                        campaigns = result['data']['campaigns']
+                    # The API returns a list directly, not a dict with 'data' key
+                    if result and isinstance(result, list):
+                        campaigns = result
                         campaign_count = len(campaigns)
                         total_fetched += campaign_count
 
                         # Add campaign_type to each campaign for tracking
                         for campaign in campaigns:
-                            campaign['campaign_type'] = source['campaign_type']
+                            if isinstance(campaign, dict):
+                                campaign['campaign_type'] = source['campaign_type']
 
                         all_campaigns.extend(campaigns)
 
@@ -390,13 +392,23 @@ class CampaignHandler(ResponseMixin):
 
                         logger.info(f"✅ Fetched {campaign_count} campaigns from {source['campaign_type']}")
                     else:
+                        # Handle case where result is None, empty list, or not a list
+                        result_type = type(result).__name__
+                        message = f"No campaigns returned (result type: {result_type})"
+                        if result is None:
+                            message = "API returned None"
+                        elif isinstance(result, list) and len(result) == 0:
+                            message = "API returned empty list"
+                        elif not isinstance(result, list):
+                            message = f"API returned unexpected type: {result_type}"
+
                         source_results.append({
                             "source": source['campaign_type'],
                             "count": 0,
                             "status": "no_data",
-                            "message": result.get('message', 'No campaigns returned')
+                            "message": message
                         })
-                        logger.warning(f"⚠️ No campaigns found for {source['campaign_type']}: {result.get('message', 'Unknown reason')}")
+                        logger.warning(f"⚠️ No campaigns found for {source['campaign_type']}: {message}")
 
                 except Exception as source_error:
                     source_results.append({
