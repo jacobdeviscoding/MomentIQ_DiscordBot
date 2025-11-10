@@ -1080,7 +1080,7 @@ class PartnerAPI(TikTokAuthMixin):
             products = []
             next_page_token = None
             page_count = 0
-            max_pages = 20  # Limit pages to prevent excessive timeouts
+            max_pages = 100  # Increased limit to handle large campaigns (was 20)
             consecutive_failures = 0
             max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
             products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
@@ -1137,11 +1137,18 @@ class PartnerAPI(TikTokAuthMixin):
                 # Safety check to prevent excessive pagination
                 if page_count > max_pages:
                     logger.warning(f"⚠️ Reached maximum page limit ({max_pages}) for campaign {campaign_id}. Retrieved {len(products)} products so far.")
+                    logger.warning(f"💡 If this campaign has more products, consider increasing max_pages limit or investigating campaign size")
                     break
 
                 # Build additional parameters for URL
-                # Use smaller page size for first page to reduce timeout risk
-                page_size = 20 if page_count == 1 else 50
+                # Use progressive page size strategy: start small, then increase
+                if page_count == 1:
+                    page_size = 20  # Conservative first page
+                elif page_count <= 5:
+                    page_size = 50  # Standard size for early pages
+                else:
+                    page_size = 100  # Larger size for later pages (more efficient)
+
                 additional_params = {
                     "page_size": page_size
                 }
@@ -1257,8 +1264,13 @@ class PartnerAPI(TikTokAuthMixin):
 
                 products.extend(page_products)
 
+                # Log pagination progress for large campaigns
+                if page_count % 5 == 0 or len(page_products) > 0:
+                    logger.info(f"📄 Page {page_count}: +{len(page_products)} products (total: {len(products)}) - Campaign {campaign_id}")
+
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":
+                    logger.info(f"🏁 Pagination complete for campaign {campaign_id} - no more pages")
                     break
 
             # Log final results

@@ -28,6 +28,13 @@ class CampaignProductService:
         "7493419715589408555": 1,  # First page timeout (504) - Campaign may be too large
         "7491987604664436526": 1,  # First page timeout (504) - Campaign may be too large
         "7465403008244123435": 1,  # First page timeout (504) - Campaign may be too large
+
+        # New problematic campaigns (from latest sync results)
+        "7561167539876562701": 1,  # First page timeout (504) - Campaign may be too large
+        "7510186412001675051": 1,  # First page timeout (504) - Campaign may be too large
+        "7493484862259775278": 1,  # First page timeout (504) - Campaign may be too large
+        "7493483991556146987": 1,  # First page timeout (504) - Campaign may be too large
+        "7493483664815720234": 1,  # First page timeout (504) - Campaign may be too large
     }
 
     def __init__(self):
@@ -53,7 +60,7 @@ class CampaignProductService:
         products = []
         next_page_token = None
         page_count = 0
-        max_pages = 50  # Allow more pages since they're smaller
+        max_pages = 200  # Allow many more pages since they're smaller (was 50)
 
         partner_auth = self.partner_api.partner_auth_info
         if not partner_auth.access_token:
@@ -531,6 +538,14 @@ class CampaignProductService:
             logger.warning(f"🚫 {len(first_page_failures)} campaigns failed on first page (may need blacklisting): {first_page_failures[:3]}")
         if timeout_campaigns:
             logger.warning(f"⏱️ {len(timeout_campaigns)} campaigns had timeout issues: {timeout_campaigns[:3]}")
+
+        # Auto-suggest blacklist updates for new failing campaigns
+        if first_page_failures:
+            new_failures = [cid for cid in first_page_failures if cid not in self.PROBLEMATIC_CAMPAIGNS]
+            if new_failures:
+                logger.warning(f"💡 SUGGESTION: Add these new failing campaigns to PROBLEMATIC_CAMPAIGNS blacklist:")
+                for campaign_id in new_failures[:5]:  # Show first 5
+                    logger.warning(f"   \"{campaign_id}\": 1,  # First page timeout (504) - Campaign may be too large")
 
         logger.info(f"🎉 Completed processing all campaigns: {result}")
         return result
