@@ -332,10 +332,10 @@ class CampaignProductService:
                     
                     if created:
                         saved_count += 1
-                        logger.debug(f"✅ Created new product: {product_id}")
+                        # logger.debug(f"✅ Created new product: {product_id}")
                     else:
                         updated_count += 1
-                        logger.debug(f"🔄 Updated existing product: {product_id}")
+                        # logger.debug(f"🔄 Updated existing product: {product_id}")
                         
                 except Exception as e:
                     error_msg = f"Failed to save product {product_data.get('id', 'UNKNOWN')}: {str(e)}"
@@ -450,10 +450,16 @@ class CampaignProductService:
                             products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=5)
                             if products:
                                 logger.info(f"✅ Successfully retrieved {len(products)} products using small pages for campaign {campaign_id}")
-                                save_result = self.save_campaign_products(products, campaign_id)
-                                total_products_saved += save_result.get('products_saved', 0)
-                                total_products_updated += save_result.get('products_updated', 0)
+                                save_result = self.save_products_from_api(campaign_id, products)
+                                total_products_saved += save_result.get('saved_count', 0)
+                                total_products_updated += save_result.get('updated_count', 0)
+
+                                # Handle any errors from saving
+                                if save_result.get('errors'):
+                                    errors.extend(save_result['errors'])
+
                                 successful_campaigns += 1
+                                logger.info(f"✅ Campaign {campaign_id} (small pages): {save_result.get('saved_count', 0)} new, {save_result.get('updated_count', 0)} updated")
 
                                 # Reset failure count on success
                                 if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
