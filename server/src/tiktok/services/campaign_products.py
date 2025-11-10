@@ -22,6 +22,12 @@ class CampaignProductService:
     PROBLEMATIC_CAMPAIGNS = {
         # Add campaigns that consistently fail on first page
         # Format: campaign_id -> failure_count
+
+        # Known problematic campaigns (from recent sync results)
+        "7493478275915876139": 1,  # First page timeout (504) - Campaign may be too large
+        "7493419715589408555": 1,  # First page timeout (504) - Campaign may be too large
+        "7491987604664436526": 1,  # First page timeout (504) - Campaign may be too large
+        "7465403008244123435": 1,  # First page timeout (504) - Campaign may be too large
     }
 
     def __init__(self):
@@ -364,6 +370,31 @@ class CampaignProductService:
                         errors.append(f"Campaign {campaign_id}: Skipped (blacklisted after {failure_count} failures)")
                         failed_campaigns += 1
                         continue
+                    elif failure_count >= 1:  # Use small pages for campaigns that failed before
+                        logger.info(f"🔄 Using small page sizes for campaign {campaign_id} (previous failures: {failure_count})")
+                        try:
+                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=5)
+                            if products:
+                                logger.info(f"✅ Successfully retrieved {len(products)} products using small pages for campaign {campaign_id}")
+                                save_result = self.save_campaign_products(products, campaign_id)
+                                total_products_saved += save_result.get('products_saved', 0)
+                                total_products_updated += save_result.get('products_updated', 0)
+                                successful_campaigns += 1
+
+                                # Reset failure count on success
+                                if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
+                                    del self.PROBLEMATIC_CAMPAIGNS[campaign_id]
+                                    logger.info(f"🎉 Campaign {campaign_id} recovered - removed from problematic list")
+                                continue
+                            else:
+                                logger.warning(f"⚠️ No products found for campaign {campaign_id} even with small pages")
+                                errors.append(f"Campaign {campaign_id}: No products found (small pages)")
+                                failed_campaigns += 1
+                                continue
+                        except Exception as small_page_error:
+                            logger.error(f"🚫 Small page approach also failed for campaign {campaign_id}: {small_page_error}")
+                            # Continue with normal processing to increment failure count
+                            pass
 
                 # Log circuit breaker status before API call
                 cb_status = get_circuit_breaker_status()
