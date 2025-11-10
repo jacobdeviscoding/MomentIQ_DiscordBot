@@ -5,14 +5,19 @@ Test script to verify that the pagination and small page strategy errors are fix
 This script tests:
 1. The category_asset_cipher error in small page strategy
 2. The 504 timeout handling for large campaigns
+
+Run this from the server directory:
+cd server
+python src/test_error_fixes.py
 """
 
 import os
 import sys
 import django
 
-# Add the project root to Python path
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Add the server directory to Python path (where manage.py is located)
+server_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, server_dir)
 
 # Setup Django
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
