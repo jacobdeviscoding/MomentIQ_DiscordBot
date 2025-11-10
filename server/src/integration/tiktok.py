@@ -1189,12 +1189,19 @@ class PartnerAPI(TikTokAuthMixin):
 
                 # Make single API request - retry logic is handled by enhanced retry system
                 try:
-                    # Use longer timeout for products API as it can be slow
+                    # Use adaptive timeout: longer for first few pages, shorter for later pages
+                    if page_count <= 3:
+                        timeout = 120  # 2 minutes for first few pages
+                    elif page_count <= 10:
+                        timeout = 90   # 1.5 minutes for middle pages
+                    else:
+                        timeout = 60   # 1 minute for later pages (fail faster to get partial results)
+
                     response = self._make_request(
                         method="get",
                         url=signed_url,
                         headers=headers,
-                        timeout=120,  # 2 minutes timeout per attempt
+                        timeout=timeout,
                     )
                     response.raise_for_status()
                     consecutive_failures = 0  # Reset failure counter on success
@@ -1206,9 +1213,11 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.error(f"🔍 Response text: {response.text[:500]}...")
 
                     # For 504 errors on later pages, try to continue with partial results
-                    if response.status_code == 504 and page_count > 1 and consecutive_failures <= max_consecutive_failures:
+                    # Be more aggressive about accepting partial results for large campaigns
+                    if response.status_code == 504 and page_count > 1:
                         logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing with {len(products)} products from previous pages")
                         logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
+                        logger.info(f"💡 Campaign {campaign_id} appears to be very large - accepting partial results to avoid complete failure")
                         break  # Exit pagination loop with partial results
                     else:
                         raise RequestException(f"HTTP error: {str(http_error)}")
@@ -1218,9 +1227,11 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.error(f"❌ Request timeout/connection error on page {page_count}: {timeout_error}")
 
                     # For timeout errors on later pages, try to continue with partial results
-                    if page_count > 1 and consecutive_failures <= max_consecutive_failures:
+                    # Be more aggressive about accepting partial results for large campaigns
+                    if page_count > 1:
                         logger.warning(f"⚠️ Page {page_count} timed out, but continuing with {len(products)} products from previous pages")
                         logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
+                        logger.info(f"💡 Campaign {campaign_id} appears to be very large - accepting partial results to avoid complete failure")
                         break  # Exit pagination loop with partial results
                     else:
                         raise RequestException(f"TikTok API timeout/connection error: {str(timeout_error)}")

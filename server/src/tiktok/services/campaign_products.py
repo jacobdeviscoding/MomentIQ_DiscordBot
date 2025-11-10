@@ -66,9 +66,39 @@ class CampaignProductService:
         if not partner_auth.access_token:
             raise Exception("Partner access token is missing")
 
-        category_asset_cipher = partner_auth.category_asset_cipher
-        if not category_asset_cipher:
-            raise Exception("Category asset cipher is missing")
+        # Get category asset cipher from the partner service (not from partner_auth)
+        from tiktok.services.partner import PartnerService
+        partner_service = PartnerService()
+
+        try:
+            # Get all category assets and find the "Creator matchmaking" one
+            category_assets = partner_service.get_category_assets(None)
+            category_asset_cipher = None
+
+            # Look for Creator matchmaking category by name (preferred method)
+            for asset in category_assets:
+                if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
+                    category_asset_cipher = asset.cipher
+                    break
+
+            # If not found by name, look for category_id 839312
+            if not category_asset_cipher:
+                for asset in category_assets:
+                    if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
+                        category_asset_cipher = asset.cipher
+                        break
+
+            # Fallback to first cipher if specific one not found
+            if not category_asset_cipher and category_assets:
+                category_asset_cipher = category_assets[0].cipher
+                logger.warning("⚠️ Creator matchmaking cipher not found, using first available cipher")
+
+            if not category_asset_cipher:
+                raise Exception("No category asset ciphers found in database")
+
+        except Exception as cipher_error:
+            logger.error(f"❌ Error retrieving category asset cipher: {cipher_error}")
+            raise Exception(f"Category asset cipher retrieval failed: {str(cipher_error)}")
 
         products_url = f"{self.partner_api.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
 
@@ -88,26 +118,63 @@ class CampaignProductService:
             if next_page_token and next_page_token != "0":
                 additional_params["page_token"] = next_page_token
 
-            # Make the API call
-            response = self.partner_api._make_authenticated_request(
-                "GET",
-                products_url,
-                additional_params=additional_params,
-                timeout=60  # Shorter timeout for small pages
-            )
+            # Make the API call using the same approach as the main get_campaign_products method
+            try:
+                # Generate signed URL
+                signed_url = self.partner_api.get_signed_url(
+                    base_url=products_url,
+                    additional_params=additional_params,
+                    shop=False,  # Partner APIs don't use shop ciphers
+                )
 
-            if response.get('products'):
-                page_products = response['products']
-                products.extend(page_products)
-                logger.info(f"📄 Small page {page_count}: Retrieved {len(page_products)} products (total: {len(products)})")
-            else:
-                logger.info(f"📄 Small page {page_count}: No products found")
+                headers = {
+                    "x-tts-access-token": partner_auth.access_token,
+                    "Content-Type": "application/json",
+                }
 
-            # Check for next page
-            next_page_token = response.get('next_page_token')
-            if not next_page_token or next_page_token == "0":
-                logger.info(f"✅ Small page strategy completed: {len(products)} total products from {page_count} pages")
-                break
+                # Make the request
+                response = self.partner_api._make_request(
+                    method="get",
+                    url=signed_url,
+                    headers=headers,
+                    timeout=60  # Shorter timeout for small pages
+                )
+                response.raise_for_status()
+
+                # Parse JSON response
+                json_response = response.json()
+
+                # Check for TikTok API error response
+                api_code = json_response.get("code")
+                api_message = json_response.get("message", "No message provided")
+
+                if api_code is not None and api_code != 0:
+                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}")
+                    raise Exception(f"TikTok API error (code {api_code}): {api_message}")
+
+                response_data = json_response.get("data", {})
+                page_products = response_data.get("products", [])
+
+                if page_products:
+                    products.extend(page_products)
+                    logger.info(f"📄 Small page {page_count}: Retrieved {len(page_products)} products (total: {len(products)})")
+                else:
+                    logger.info(f"📄 Small page {page_count}: No products found")
+
+                # Check for next page
+                next_page_token = response_data.get('next_page_token')
+                if not next_page_token or next_page_token == "0":
+                    logger.info(f"✅ Small page strategy completed: {len(products)} total products from {page_count} pages")
+                    break
+
+            except Exception as page_error:
+                logger.error(f"❌ Error on small page {page_count}: {str(page_error)}")
+                # If we have some products already, return them; otherwise re-raise
+                if products:
+                    logger.warning(f"⚠️ Returning {len(products)} products from successful pages before error")
+                    break
+                else:
+                    raise
 
         return products
 
