@@ -424,7 +424,9 @@ class CampaignHandler(ResponseMixin):
             logger.info(f"💾 Saving {total_fetched} campaigns to database...")
 
             if all_campaigns:
-                save_result = self.campaign_service.save_campaigns_from_api(all_campaigns)
+                # Pass "MIXED" as campaign_type since we have campaigns from multiple sources
+                # The service will use individual campaign_type from each campaign's data
+                save_result = self.campaign_service.save_campaigns_from_api(all_campaigns, campaign_type="MIXED")
 
                 end_time = timezone.now()
                 duration = end_time - start_time

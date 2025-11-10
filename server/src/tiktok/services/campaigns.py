@@ -44,6 +44,9 @@ class CampaignService:
                     continue
                 
                 # Prepare campaign data
+                # Use campaign_type from individual campaign data if available, otherwise use the parameter
+                individual_campaign_type = campaign_data.get('campaign_type', campaign_type)
+
                 campaign_fields = {
                     'name': campaign_data.get('name', ''),
                     'status': campaign_data.get('status', ''),
@@ -51,7 +54,7 @@ class CampaignService:
                     'registration_end_time': campaign_data.get('registration_end_time'),
                     'campaign_start_time': campaign_data.get('campaign_start_time'),
                     'campaign_end_time': campaign_data.get('campaign_end_time'),
-                    'campaign_type': campaign_type,
+                    'campaign_type': individual_campaign_type,
                     'raw_data': campaign_data,  # Store complete raw data
                     'last_synced_at': timezone.now()
                 }
