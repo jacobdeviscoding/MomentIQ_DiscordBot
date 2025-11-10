@@ -8,6 +8,7 @@ from tiktok.serializers.campaigns import CampaignSearchSerializer
 from tiktok.services.user import UserService
 from tiktok.services.partner import PartnerService
 from tiktok.services.campaign_products import CampaignProductService
+from tiktok.services.campaigns import CampaignService
 from tiktok.commons import prepare_creator_auth_link
 from utils.api_retry import retry_tiktok_api_call, retry_tiktok_campaign_products_call, CircuitBreakerError, get_circuit_breaker_status
 
@@ -16,6 +17,7 @@ class CampaignHandler(ResponseMixin):
     def __init__(self) -> None:
         self.partner_api = PartnerAPI()
         self.partner_service = PartnerService()
+        self.campaign_service = CampaignService()
 
     def get_campaigns(self, request):
         """
@@ -287,6 +289,169 @@ class CampaignHandler(ResponseMixin):
             )
         except Exception as e:
             logger.error(f"❌ Unexpected error in get_campaign_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def sync_all_campaigns(self, request):
+        """
+        Sync all campaigns from TikTok API.
+
+        This method will:
+        1. Delete all existing campaigns from the database
+        2. Fetch all campaigns from multiple TikTok API sources
+        3. Save the new campaigns to the database
+
+        Fetches campaigns from:
+        - EXCLUSIVE_TIKTOK_SHOP campaigns with query_type_filter="JOINED" and status="UNSPECIFIED"
+        - MY_CAMPAIGNS with query_type_filter="DEFAULT" and status="ONGOING"
+        - SELLER_CAMPAIGNS with query_type_filter="JOINED" and status="ONGOING"
+        - GS_SELLING_CAMPAIGNS with query_type_filter="DEFAULT" and status="ONGOING"
+        """
+        logger.info("🚀 Starting sync_all_campaigns - clearing and refreshing all campaign data")
+
+        try:
+            from tiktok.models import Campaign
+            from django.utils import timezone
+
+            start_time = timezone.now()
+
+            # Step 1: Delete all existing campaigns
+            logger.info("🗑️ Deleting all existing campaigns...")
+            deleted_count = Campaign.objects.count()
+            Campaign.objects.all().delete()
+            logger.info(f"✅ Deleted {deleted_count} existing campaigns")
+
+            # Step 2: Fetch campaigns from multiple sources
+            all_campaigns = []
+            campaign_sources = [
+                {
+                    "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                    "query_type_filter": "JOINED",
+                    "status": "UNSPECIFIED"
+                },
+                {
+                    "campaign_type": "MY_CAMPAIGNS",
+                    "query_type_filter": "DEFAULT",
+                    "status": "ONGOING"
+                },
+                {
+                    "campaign_type": "SELLER_CAMPAIGNS",
+                    "query_type_filter": "JOINED",
+                    "status": "ONGOING"
+                },
+                {
+                    "campaign_type": "GS_SELLING_CAMPAIGNS",
+                    "query_type_filter": "DEFAULT",
+                    "status": "ONGOING"
+                }
+            ]
+
+            total_fetched = 0
+            source_results = []
+
+            for source in campaign_sources:
+                logger.info(f"📥 Fetching {source['campaign_type']} campaigns...")
+
+                try:
+                    # Handle status conversion for EXCLUSIVE_TIKTOK_SHOP
+                    if source['campaign_type'] == 'EXCLUSIVE_TIKTOK_SHOP':
+                        api_status = source['status']  # Use "UNSPECIFIED" directly
+                    else:
+                        api_status = CampaignStatus(source['status'])
+
+                    # Fetch campaigns from API
+                    result = self.partner_api.get_campaigns(
+                        campaign_type=source['campaign_type'],
+                        query_type_filter=source['query_type_filter'],
+                        status=api_status
+                    )
+
+                    if result.get('success') and result.get('data', {}).get('campaigns'):
+                        campaigns = result['data']['campaigns']
+                        campaign_count = len(campaigns)
+                        total_fetched += campaign_count
+
+                        # Add campaign_type to each campaign for tracking
+                        for campaign in campaigns:
+                            campaign['campaign_type'] = source['campaign_type']
+
+                        all_campaigns.extend(campaigns)
+
+                        source_results.append({
+                            "source": source['campaign_type'],
+                            "count": campaign_count,
+                            "status": "success"
+                        })
+
+                        logger.info(f"✅ Fetched {campaign_count} campaigns from {source['campaign_type']}")
+                    else:
+                        source_results.append({
+                            "source": source['campaign_type'],
+                            "count": 0,
+                            "status": "no_data",
+                            "message": result.get('message', 'No campaigns returned')
+                        })
+                        logger.warning(f"⚠️ No campaigns found for {source['campaign_type']}: {result.get('message', 'Unknown reason')}")
+
+                except Exception as source_error:
+                    source_results.append({
+                        "source": source['campaign_type'],
+                        "count": 0,
+                        "status": "error",
+                        "error": str(source_error)
+                    })
+                    logger.error(f"❌ Error fetching {source['campaign_type']} campaigns: {source_error}")
+                    continue
+
+            # Step 3: Save all campaigns to database
+            logger.info(f"💾 Saving {total_fetched} campaigns to database...")
+
+            if all_campaigns:
+                save_result = self.campaign_service.save_campaigns_from_api(all_campaigns)
+
+                end_time = timezone.now()
+                duration = end_time - start_time
+
+                return self.success_response(
+                    data={
+                        "campaigns_deleted": deleted_count,
+                        "campaigns_fetched": total_fetched,
+                        "campaigns_saved": save_result.get('saved_count', 0),
+                        "campaigns_updated": save_result.get('updated_count', 0),
+                        "campaigns_skipped": save_result.get('skipped_count', 0),
+                        "source_results": source_results,
+                        "save_errors": save_result.get('errors', []),
+                        "duration_seconds": duration.total_seconds(),
+                        "completed_at": end_time.isoformat()
+                    },
+                    message=f"Successfully synced {save_result.get('saved_count', 0)} campaigns from {len(source_results)} sources"
+                )
+            else:
+                end_time = timezone.now()
+                duration = end_time - start_time
+
+                return self.success_response(
+                    data={
+                        "campaigns_deleted": deleted_count,
+                        "campaigns_fetched": 0,
+                        "campaigns_saved": 0,
+                        "campaigns_updated": 0,
+                        "campaigns_skipped": 0,
+                        "source_results": source_results,
+                        "save_errors": [],
+                        "duration_seconds": duration.total_seconds(),
+                        "completed_at": end_time.isoformat()
+                    },
+                    message="No campaigns found from any source"
+                )
+
+        except Exception as e:
+            logger.error(f"❌ Error in sync_all_campaigns: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(

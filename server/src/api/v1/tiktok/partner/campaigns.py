@@ -226,6 +226,100 @@ class GetCampaignProductsView(APIView):
         return CampaignHandler().get_campaign_products(request)
 
 
+class SyncAllCampaignsView(APIView):
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_all_campaigns",
+        summary="🔄 Sync All Campaigns",
+        description="""Sync all campaigns from TikTok API by clearing existing data and fetching fresh campaigns.
+
+        **What this endpoint does:**
+        1. 🗑️ **Deletes all existing campaigns** from the database
+        2. 📥 **Fetches campaigns from multiple sources:**
+           - EXCLUSIVE_TIKTOK_SHOP campaigns (JOINED, UNSPECIFIED)
+           - MY_CAMPAIGNS (DEFAULT, ONGOING)
+           - SELLER_CAMPAIGNS (JOINED, ONGOING)
+           - GS_SELLING_CAMPAIGNS (DEFAULT, ONGOING)
+        3. 💾 **Saves all new campaigns** to the database
+
+        **Use this endpoint to:**
+        - Refresh your entire campaigns catalog
+        - Get the latest campaign data from TikTok
+        - Clean up old/stale campaign records
+        - Ensure your database matches TikTok's current campaigns
+
+        **⚠️ Important:** This will remove ALL existing campaigns and replace them with fresh data from TikTok API.
+        """,
+        request=EmptySerializer,
+        responses={
+            200: OpenApiResponse(
+                description="✅ Campaigns synced successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_deleted": 45,
+                            "campaigns_fetched": 52,
+                            "campaigns_saved": 50,
+                            "campaigns_updated": 0,
+                            "campaigns_skipped": 2,
+                            "source_results": [
+                                {
+                                    "source": "EXCLUSIVE_TIKTOK_SHOP",
+                                    "count": 15,
+                                    "status": "success"
+                                },
+                                {
+                                    "source": "MY_CAMPAIGNS",
+                                    "count": 20,
+                                    "status": "success"
+                                },
+                                {
+                                    "source": "SELLER_CAMPAIGNS",
+                                    "count": 12,
+                                    "status": "success"
+                                },
+                                {
+                                    "source": "GS_SELLING_CAMPAIGNS",
+                                    "count": 5,
+                                    "status": "success"
+                                }
+                            ],
+                            "save_errors": [],
+                            "duration_seconds": 12.5,
+                            "completed_at": "2025-11-09T10:15:30.123456Z"
+                        },
+                        "message": "Successfully synced 50 campaigns from 4 sources"
+                    }
+                }
+            ),
+            500: OpenApiResponse(
+                description="❌ Internal server error during sync",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {"error": "TikTok API connection failed"},
+                        "message": "Campaign sync failed"
+                    }
+                }
+            ),
+        },
+    )
+    def post(self, request):
+        """
+        🔄 Sync All Campaigns
+
+        Clears existing campaigns and fetches fresh data from all TikTok campaign sources.
+        """
+        return CampaignHandler().sync_all_campaigns(request)
+
+
 class SyncAllCampaignProductsView(APIView):
     permission_classes = [AllowAny]
 

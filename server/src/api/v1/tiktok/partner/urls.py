@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignProductsView, SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, MatchSampleProductsView, GenerateAffiliateLinkView, GetBlacklistedCampaignsView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, MatchSampleProductsView, GenerateAffiliateLinkView, GetBlacklistedCampaignsView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
 
@@ -8,6 +8,11 @@ urlpatterns = [
         "campaigns/",
         GetCampaignsView.as_view(),
         name="partner_get_campaigns",
+    ),
+    path(
+        "campaigns/sync-all/",
+        SyncAllCampaignsView.as_view(),
+        name="partner_sync_all_campaigns",
     ),
     path(
         "campaigns/products/",
