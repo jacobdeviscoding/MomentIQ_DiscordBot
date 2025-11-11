@@ -1344,3 +1344,159 @@ class CleanupDuplicateCampaignProductsView(APIView):
     def post(self, request):
         """Clean up duplicate campaign products."""
         return CampaignHandler().cleanup_duplicate_campaign_products(request)
+
+
+class SyncSingleCampaignProductsView(APIView):
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_single_campaign_products",
+        summary="🔄 Sync Single Campaign Products (All Pages)",
+        description="""
+        **Fetch and store ALL products for a specific campaign with detailed debugging information.**
+
+        ## What this API does:
+        1. 📋 Takes a campaign ID as parameter
+        2. 🔄 Calls TikTok Partner API to get ALL pages of products for that campaign
+        3. 💾 Saves/updates all products in the CampaignProduct table
+        4. 📊 Returns detailed statistics and product information
+
+        ## 🛡️ Enhanced Features:
+        - **Complete Pagination**: Gets ALL pages, not just the first page
+        - **Detailed Logging**: Shows exactly what products were found and saved
+        - **Error Handling**: Handles timeouts and API errors gracefully
+        - **Progress Tracking**: Shows pagination progress and timing
+        - **Debugging Info**: Returns product details for verification
+
+        ## Use Cases:
+        - **Debug Individual Campaigns**: Test specific campaigns that are failing
+        - **Verify Pagination**: Ensure all pages of products are being fetched
+        - **Product Analysis**: See exactly what products exist for a campaign
+        - **Testing**: Test the sync logic on a single campaign before running bulk sync
+
+        ## Expected Process:
+        - API will fetch page 1, then page 2, then page 3, etc. until all products are retrieved
+        - Each product will be saved with complete details (pricing, inventory, commissions, etc.)
+        - Duplicate products are automatically handled (update existing)
+        - Returns detailed breakdown of what was found and saved
+
+        ## Response includes:
+        - Campaign information
+        - Total pages processed
+        - Number of products found per page
+        - Products saved vs updated counts
+        - Detailed product information (first 10 products)
+        - Processing time and pagination details
+        - Any errors encountered
+
+        ## Parameters:
+        - **campaign_id**: Required - The TikTok campaign ID to sync products for
+        - **include_products**: Optional - Include detailed product info in response (default: true)
+        - **max_pages**: Optional - Limit number of pages to process (for testing, default: unlimited)
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="campaign_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="TikTok campaign ID to sync products for",
+                required=True,
+                examples=["7493419715589408555", "7569269399279699726"]
+            ),
+            OpenApiParameter(
+                name="include_products",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description="Include detailed product information in response (default: true)",
+                required=False,
+                examples=[True, False]
+            ),
+            OpenApiParameter(
+                name="max_pages",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Maximum number of pages to process (for testing, default: unlimited)",
+                required=False,
+                examples=[5, 10, 20]
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Campaign products sync completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaign_id": "7493419715589408555",
+                            "sync_result": {
+                                "total_pages_processed": 8,
+                                "total_products_found": 156,
+                                "products_saved": 23,
+                                "products_updated": 133,
+                                "processing_time_seconds": 45.2,
+                                "pages_details": [
+                                    {"page": 1, "products_count": 20, "processing_time": 3.1},
+                                    {"page": 2, "products_count": 20, "processing_time": 2.8},
+                                    "..."
+                                ]
+                            },
+                            "products_sample": [
+                                {
+                                    "product_id": "1234567890",
+                                    "title": "Sample Product",
+                                    "price": "$29.99",
+                                    "commission_rate": "15%",
+                                    "status": "updated"
+                                }
+                            ]
+                        },
+                        "message": "Campaign 7493419715589408555 products sync completed. Processed 8 pages, found 156 products, saved 23 new, updated 133 existing."
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="❌ Invalid campaign ID or parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "campaign_id": "Campaign ID is required"
+                        }
+                    }
+                }
+            ),
+            404: OpenApiResponse(
+                description="❌ Campaign not found",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "campaign_id": "Campaign 7493419715589408555 not found in database"
+                        }
+                    }
+                }
+            ),
+            500: OpenApiResponse(
+                description="❌ TikTok API error or internal server error",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {
+                            "error": "TikTok API error: 504 Gateway Timeout on page 3"
+                        }
+                    }
+                }
+            )
+        }
+    )
+    def post(self, request):
+        """
+        Sync all products for a single campaign with detailed debugging information.
+        """
+        return CampaignHandler().sync_single_campaign_products(request)

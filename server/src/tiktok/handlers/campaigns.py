@@ -764,3 +764,168 @@ class CampaignHandler(ResponseMixin):
                 errors={"error": str(e)},
                 message="Cleanup operation failed"
             )
+
+    def sync_single_campaign_products(self, request):
+        """
+        Fetch and save products for a single campaign with detailed debugging information.
+
+        This method will:
+        1. Validate the campaign_id parameter
+        2. Check if campaign exists in database
+        3. Call TikTok API to get ALL pages of products for that campaign
+        4. Save all products to the database
+        5. Return detailed statistics and product information
+        """
+        try:
+            # Get and validate campaign_id parameter
+            campaign_id = request.GET.get('campaign_id')
+            if not campaign_id:
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"campaign_id": "Campaign ID is required"},
+                    message="Please provide a campaign_id parameter"
+                )
+
+            # Get optional parameters
+            include_products = request.GET.get('include_products', 'true').lower() == 'true'
+            max_pages = request.GET.get('max_pages')
+            if max_pages:
+                try:
+                    max_pages = int(max_pages)
+                except ValueError:
+                    max_pages = None
+
+            logger.info(f"🚀 Starting single campaign products sync for campaign: {campaign_id}")
+            logger.info(f"📋 Parameters: include_products={include_products}, max_pages={max_pages}")
+
+            # Check if campaign exists in database
+            from tiktok.models import Campaign
+            try:
+                campaign = Campaign.objects.get(campaign_id=campaign_id)
+                logger.info(f"✅ Campaign found in database: {campaign.name}")
+            except Campaign.DoesNotExist:
+                logger.warning(f"⚠️ Campaign {campaign_id} not found in database - will sync anyway")
+                campaign = None
+
+            # Import the service
+            from tiktok.services.campaign_products import CampaignProductService
+            campaign_product_service = CampaignProductService()
+
+            # Fetch products for the single campaign
+            import time
+            start_time = time.time()
+
+            try:
+                # Use the existing method but for a single campaign
+                products_data = campaign_product_service.partner_api.get_campaign_products(
+                    campaign_id=campaign_id,
+                    max_pages=max_pages
+                )
+
+                processing_time = time.time() - start_time
+
+                if products_data:
+                    # Save products to database
+                    save_result = campaign_product_service.save_products_from_api(campaign_id, products_data)
+
+                    # Prepare detailed response
+                    response_data = {
+                        "campaign_id": campaign_id,
+                        "campaign_info": {
+                            "name": campaign.name if campaign else "Unknown",
+                            "exists_in_db": campaign is not None
+                        },
+                        "sync_result": {
+                            "total_products_found": len(products_data),
+                            "products_saved": save_result['saved_count'],
+                            "products_updated": save_result['updated_count'],
+                            "products_skipped": save_result.get('skipped_count', 0),
+                            "processing_time_seconds": round(processing_time, 2),
+                            "errors": save_result.get('errors', [])
+                        }
+                    }
+
+                    # Add product sample if requested
+                    if include_products and products_data:
+                        # Show first 10 products with key details
+                        products_sample = []
+                        for product in products_data[:10]:
+                            product_sample = {
+                                "product_id": product.get('id'),
+                                "title": product.get('title', 'N/A')[:50] + ('...' if len(product.get('title', '')) > 50 else ''),
+                                "shop_name": product.get('shop', {}).get('name', 'N/A'),
+                                "price": product.get('price', {}).get('current_price', 'N/A'),
+                                "commission_rate": f"{product.get('commission', {}).get('commission_rate', 0)}%",
+                                "review_status": product.get('review_status', 'N/A'),
+                                "status": "saved" if product.get('id') in [p.get('id') for p in products_data[:save_result['saved_count']]] else "updated"
+                            }
+                            products_sample.append(product_sample)
+
+                        response_data["products_sample"] = products_sample
+                        response_data["products_sample_note"] = f"Showing first {len(products_sample)} of {len(products_data)} products"
+
+                    success_message = f"Campaign {campaign_id} products sync completed. Found {len(products_data)} products, saved {save_result['saved_count']} new, updated {save_result['updated_count']} existing."
+
+                    if save_result.get('errors'):
+                        success_message += f" {len(save_result['errors'])} errors occurred during saving."
+
+                    return self.success_response(
+                        data=response_data,
+                        message=success_message
+                    )
+                else:
+                    # No products found
+                    response_data = {
+                        "campaign_id": campaign_id,
+                        "campaign_info": {
+                            "name": campaign.name if campaign else "Unknown",
+                            "exists_in_db": campaign is not None
+                        },
+                        "sync_result": {
+                            "total_products_found": 0,
+                            "products_saved": 0,
+                            "products_updated": 0,
+                            "products_skipped": 0,
+                            "processing_time_seconds": round(processing_time, 2),
+                            "errors": []
+                        }
+                    }
+
+                    return self.success_response(
+                        data=response_data,
+                        message=f"Campaign {campaign_id} has no products or all pages were empty."
+                    )
+
+            except Exception as api_error:
+                processing_time = time.time() - start_time
+                error_message = str(api_error)
+
+                # Provide specific error information
+                if "404" in error_message:
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        errors={"campaign_id": f"Campaign {campaign_id} not found in TikTok API"},
+                        message=f"Campaign {campaign_id} does not exist or is not accessible"
+                    )
+                elif "504" in error_message or "timeout" in error_message.lower():
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_408_REQUEST_TIMEOUT,
+                        errors={"timeout": f"TikTok API timeout after {processing_time:.1f} seconds"},
+                        message=f"Campaign {campaign_id} sync timed out - campaign may be too large"
+                    )
+                else:
+                    raise api_error  # Re-raise for general error handling
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in sync_single_campaign_products handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Single campaign products sync failed"
+            )

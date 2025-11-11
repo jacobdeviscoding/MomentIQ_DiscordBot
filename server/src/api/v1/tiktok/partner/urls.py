@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, SyncSingleCampaignProductsView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -29,6 +29,11 @@ urlpatterns = [
         "campaigns/products/sync-all/",
         SyncAllCampaignProductsView.as_view(),
         name="partner_sync_all_campaign_products",
+    ),
+    path(
+        "campaigns/products/sync-single/",
+        SyncSingleCampaignProductsView.as_view(),
+        name="partner_sync_single_campaign_products",
     ),
     # REMOVED: Async Campaign Products Sync API
     # path(
