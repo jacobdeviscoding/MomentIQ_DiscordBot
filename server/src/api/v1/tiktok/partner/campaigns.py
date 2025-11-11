@@ -1406,24 +1406,21 @@ class SyncSingleCampaignProductsView(APIView):
                 type=str,
                 location=OpenApiParameter.QUERY,
                 description="TikTok campaign ID to sync products for",
-                required=True,
-                examples=["7493419715589408555", "7569269399279699726"]
+                required=True
             ),
             OpenApiParameter(
                 name="include_products",
                 type=bool,
                 location=OpenApiParameter.QUERY,
                 description="Include detailed product information in response (default: true)",
-                required=False,
-                examples=[True, False]
+                required=False
             ),
             OpenApiParameter(
                 name="max_pages",
                 type=int,
                 location=OpenApiParameter.QUERY,
                 description="Maximum number of pages to process (for testing, default: unlimited)",
-                required=False,
-                examples=[5, 10, 20]
+                required=False
             ),
         ],
         responses={
