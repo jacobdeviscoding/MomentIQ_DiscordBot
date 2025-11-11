@@ -789,15 +789,9 @@ class CampaignHandler(ResponseMixin):
 
             # Get optional parameters
             include_products = request.GET.get('include_products', 'true').lower() == 'true'
-            max_pages = request.GET.get('max_pages')
-            if max_pages:
-                try:
-                    max_pages = int(max_pages)
-                except ValueError:
-                    max_pages = None
 
             logger.info(f"🚀 Starting single campaign products sync for campaign: {campaign_id}")
-            logger.info(f"📋 Parameters: include_products={include_products}, max_pages={max_pages}")
+            logger.info(f"📋 Parameters: include_products={include_products}")
 
             # Check if campaign exists in database
             from tiktok.models import Campaign
@@ -819,8 +813,7 @@ class CampaignHandler(ResponseMixin):
             try:
                 # Use the existing method but for a single campaign
                 products_data = campaign_product_service.partner_api.get_campaign_products(
-                    campaign_id=campaign_id,
-                    max_pages=max_pages
+                    campaign_id=campaign_id
                 )
 
                 processing_time = time.time() - start_time

@@ -1415,13 +1415,6 @@ class SyncSingleCampaignProductsView(APIView):
                 description="Include detailed product information in response (default: true)",
                 required=False
             ),
-            OpenApiParameter(
-                name="max_pages",
-                type=int,
-                location=OpenApiParameter.QUERY,
-                description="Maximum number of pages to process (for testing, default: unlimited)",
-                required=False
-            ),
         ],
         responses={
             200: OpenApiResponse(
