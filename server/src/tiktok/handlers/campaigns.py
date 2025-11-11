@@ -844,12 +844,24 @@ class CampaignHandler(ResponseMixin):
                         # Show first 10 products with key details
                         products_sample = []
                         for product in products_data[:10]:
+                            # Extract pricing information
+                            lowest_price = product.get('lowest_price', {})
+                            price_display = f"{lowest_price.get('amount', 'N/A')} {lowest_price.get('currency', '')}" if lowest_price else 'N/A'
+
+                            # Extract commission rate (convert from integer to percentage)
+                            total_commission = product.get('total_commission_rate', 0)
+                            commission_display = f"{total_commission / 100:.2f}%" if total_commission else "0%"
+
+                            # Extract product name and truncate if needed
+                            product_name = product.get('name', 'N/A')
+                            title_display = product_name[:50] + ('...' if len(product_name) > 50 else '') if product_name != 'N/A' else 'N/A'
+
                             product_sample = {
                                 "product_id": product.get('id'),
-                                "title": product.get('title', 'N/A')[:50] + ('...' if len(product.get('title', '')) > 50 else ''),
-                                "shop_name": product.get('shop', {}).get('name', 'N/A'),
-                                "price": product.get('price', {}).get('current_price', 'N/A'),
-                                "commission_rate": f"{product.get('commission', {}).get('commission_rate', 0)}%",
+                                "title": title_display,
+                                "shop_name": product.get('shop_name', 'N/A'),
+                                "price": price_display.strip(),
+                                "commission_rate": commission_display,
                                 "review_status": product.get('review_status', 'N/A'),
                                 "status": "saved" if product.get('id') in [p.get('id') for p in products_data[:save_result['saved_count']]] else "updated"
                             }

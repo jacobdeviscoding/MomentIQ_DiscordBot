@@ -1080,7 +1080,7 @@ class PartnerAPI(TikTokAuthMixin):
             products = []
             next_page_token = None
             page_count = 0
-            max_pages = 100  # Increased limit to handle large campaigns (was 20)
+            max_pages = 500  # Increased limit to handle very large campaigns (was 100)
             consecutive_failures = 0
             max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
             products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
