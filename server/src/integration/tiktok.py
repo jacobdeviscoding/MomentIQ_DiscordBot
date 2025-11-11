@@ -171,7 +171,7 @@ class CreatorAPI(TikTokAuthMixin):
                 products.extend(page_products)
                 next_page_token = response_data.get("next_page_token", None)
 
-                logger.debug(f"Page {page_count}: Retrieved {len(page_products)} products, next_page_token: '{next_page_token}'")
+                # logger.debug(f"Page {page_count}: Retrieved {len(page_products)} products, next_page_token: '{next_page_token}'")
 
                 # Debug: Log the full response structure for the first page to understand the format
                 if page_count == 1:

@@ -129,7 +129,7 @@ class ShowcaseProductService:
                         )
 
                         saved_count += 1
-                        logger.debug(f"💾 Created new showcase product: {product_id} (commission: {commission_rate}, collaboration: {collaboration_id}, has_image: {bool(main_image)})")
+                        # logger.debug(f"💾 Created new showcase product: {product_id} (commission: {commission_rate}, collaboration: {collaboration_id}, has_image: {bool(main_image)})")
 
                         # Log if fields were truncated
                         if collaboration_id and len(collaboration_id) > 100:
@@ -227,45 +227,37 @@ class ShowcaseProductService:
         """
         Get a mapping of product_id -> commission_rate for all showcase products of a creator.
 
-        ✅ FIXED: Now returns CALCULATED commission rates from CampaignProduct table
-        instead of raw rates from ShowcaseProduct table.
+        ✅ FIXED: Now returns commission rates directly from ShowcaseProduct table
+        (the CORRECT source for creator commission rates).
 
         Args:
             discord_id: Discord ID of the creator
 
         Returns:
-            Dict mapping product_id to calculated_commission_rate
+            Dict mapping product_id to commission_rate from ShowcaseProduct table
         """
         try:
-            from tiktok.tables.campaign_products import CampaignProduct
-
-            # Get showcase products for this creator
+            # Get commission rates directly from ShowcaseProduct table
             showcase_products = ShowcaseProduct.objects.filter(
                 discord_id=discord_id,
                 commission_rate__isnull=False
-            ).values_list('product_id', flat=True)
+            ).values('product_id', 'commission_rate')
 
             if not showcase_products:
                 logger.debug(f"🔍 No showcase products found for creator {discord_id}")
                 return {}
 
-            # Get calculated commission rates from CampaignProduct table
-            campaign_products = CampaignProduct.objects.filter(
-                product_id__in=showcase_products,
-                calculated_commission_rate__isnull=False
-            ).values('product_id', 'calculated_commission_rate')
-
+            # Create mapping from ShowcaseProduct table (the CORRECT source)
             commission_rates_map = {
-                str(product['product_id']): product['calculated_commission_rate']
-                for product in campaign_products
+                str(product['product_id']): product['commission_rate']
+                for product in showcase_products
             }
 
-            logger.debug(f"📊 Found calculated commission rates for {len(commission_rates_map)} products (creator: {discord_id})")
+            logger.debug(f"📊 Found commission rates for {len(commission_rates_map)} showcase products (creator: {discord_id})")
 
-            # Log any showcase products that don't have calculated rates
-            missing_products = set(str(pid) for pid in showcase_products) - set(commission_rates_map.keys())
-            if missing_products:
-                logger.warning(f"⚠️ {len(missing_products)} showcase products missing calculated commission rates: {list(missing_products)[:5]}")
+            # Log sample commission rates for debugging
+            for product_id, rate in list(commission_rates_map.items())[:3]:
+                logger.debug(f"💰 Product {product_id}: {rate} ({rate/100:.2f}%) from ShowcaseProduct table")
 
             return commission_rates_map
 
