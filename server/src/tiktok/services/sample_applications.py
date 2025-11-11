@@ -158,15 +158,24 @@ class SampleApplicationService:
 
             logger.info(f"Successfully saved/updated {saved_count} sample applications for creator {creator.username}")
 
-            # STEP 5: Save NEW applications to NewSampleApplication model (only if not first time)
-            if not is_first_time and new_applications:
+            # STEP 5: Save NEW applications to NewSampleApplication model
+            # First time: Save ALL applications (everything is "new")
+            # Subsequent times: Save only NEW applications (detected by comparison)
+            applications_to_save_as_new = new_applications if not is_first_time else sample_applications_data
+
+            if applications_to_save_as_new:
                 new_saved_count = 0
 
                 # STEP 5.1: Get commission rates from showcase products
                 commission_rates = self._get_commission_rates_for_creator(discord_id)
                 logger.info(f"📊 Retrieved commission rates for {len(commission_rates)} showcase products")
 
-                for app_data in new_applications:
+                if is_first_time:
+                    logger.info(f"🎯 FIRST DAY: Saving ALL {len(applications_to_save_as_new)} sample applications to NewSampleApplication table")
+                else:
+                    logger.info(f"🔄 SUBSEQUENT DAY: Saving {len(applications_to_save_as_new)} NEW sample applications to NewSampleApplication table")
+
+                for app_data in applications_to_save_as_new:
                     try:
                         sample_app_id = app_data.get('id')
                         sample_product = app_data.get('sample_product', {})
@@ -216,15 +225,22 @@ class SampleApplicationService:
                 logger.info(f"🆕 Saved {new_saved_count} NEW sample applications to NewSampleApplication model")
 
             # Return comprehensive results with NEW applications info
+            # For first time: new_count = all applications (everything is new)
+            # For subsequent times: new_count = only truly new applications
+            actual_new_count = len(sample_applications_data) if is_first_time else len(new_applications)
+            actual_new_app_ids = [app.get('id') for app in sample_applications_data] if is_first_time else new_app_ids
+            actual_new_product_ids = [app.get('sample_product', {}).get('id') for app in sample_applications_data if app.get('sample_product', {}).get('id')] if is_first_time else new_product_ids
+
             return {
                 'saved_count': saved_count,
-                'new_count': len(new_applications),
-                'new_application_ids': new_app_ids,
-                'new_product_ids': new_product_ids,
+                'new_count': actual_new_count,
+                'new_application_ids': actual_new_app_ids,
+                'new_product_ids': actual_new_product_ids,
                 'creator_username': creator.username,
                 'total_from_api': len(sample_applications_data),
                 'existing_count': len(existing_app_ids),
-                'is_first_time': is_first_time
+                'is_first_time': is_first_time,
+                'saved_to_new_table': len(applications_to_save_as_new) if applications_to_save_as_new else 0
             }
 
         except User.DoesNotExist:
