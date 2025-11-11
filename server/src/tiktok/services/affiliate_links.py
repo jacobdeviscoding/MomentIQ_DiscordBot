@@ -299,7 +299,7 @@ class AffiliateLinkService:
                     creator_api._set_user_from_discord_id(discord_id)
 
                     # Step 1: Remove the old product from showcase
-                    logger.info(f"🗑️ Removing product {product_id} from showcase")
+                    # logger.info(f"🗑️ Removing product {product_id} from showcase")
                     remove_result = creator_api.remove_the_showcase_product(
                         discord_id=discord_id,
                         product_ids=[product_id]

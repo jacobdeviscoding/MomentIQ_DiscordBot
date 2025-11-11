@@ -75,7 +75,7 @@ class SampleApplicationMatchingService:
         
         for i, sample_app in enumerate(sample_applications, 1):
             try:
-                logger.debug(f"🔍 Processing sample app {i}/{total_count}: {sample_app.sample_product_id}")
+                # logger.debug(f"🔍 Processing sample app {i}/{total_count}: {sample_app.sample_product_id}")
                 
                 # Search for matching campaign products (same logic as existing system)
                 matching_products = CampaignProduct.objects.filter(
@@ -83,13 +83,13 @@ class SampleApplicationMatchingService:
                 )
                 
                 if not matching_products.exists():
-                    logger.debug(f"❌ No campaign product found for sample product ID: {sample_app.sample_product_id}")
+                    # logger.debug(f"❌ No campaign product found for sample product ID: {sample_app.sample_product_id}")
                     no_matches += 1
                     continue
                 
                 # Found matches - process each one
                 for campaign_product in matching_products:
-                    logger.info(f"✅ Match found: Sample {sample_app.sample_product_id} -> Campaign {campaign_product.product_id}")
+                    # logger.info(f"✅ Match found: Sample {sample_app.sample_product_id} -> Campaign {campaign_product.product_id}")
                     
                     # Get Discord ID from creator
                     discord_id = self._get_discord_id_from_sample_app(sample_app)
@@ -176,7 +176,7 @@ class SampleApplicationMatchingService:
                     existing_match.updated_at = django_timezone.now()
                     existing_match.save()
 
-                    logger.debug(f"🔄 Updated existing match for {discord_id}")
+                    # logger.debug(f"🔄 Updated existing match for {discord_id}")
                     return False  # Not created, updated
                 else:
                     # Create new match

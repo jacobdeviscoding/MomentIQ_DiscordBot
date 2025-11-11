@@ -1375,8 +1375,8 @@ class PartnerAPI(TikTokAuthMixin):
                 "category_asset_cipher": creator_matchmaking_cipher
             }
 
-            logger.info(f"🔧 Request payload: {payload}")
-            logger.info(f"🔑 Using Creator matchmaking cipher: {creator_matchmaking_cipher[:20]}...")
+            # logger.info(f"🔧 Request payload: {payload}")
+            # logger.info(f"🔑 Using Creator matchmaking cipher: {creator_matchmaking_cipher[:20]}...")
 
             # Prepare JSON payload for signature
             import json
@@ -1385,9 +1385,9 @@ class PartnerAPI(TikTokAuthMixin):
             # Generate signed URL using the existing method pattern
             full_url = f"{self.BASE_URL.rstrip('/')}{endpoint}"
 
-            logger.info(f"🔧 Full URL before signing: {full_url}")
-            logger.info(f"🔧 Query params: {query_params}")
-            logger.info(f"🔧 Payload JSON: {payload_json}")
+            # logger.info(f"🔧 Full URL before signing: {full_url}")
+            # logger.info(f"🔧 Query params: {query_params}")
+            # logger.info(f"🔧 Payload JSON: {payload_json}")
 
             signed_url = self.get_signed_url(
                 base_url=full_url,
@@ -1396,7 +1396,7 @@ class PartnerAPI(TikTokAuthMixin):
                 shop=False,
             )
 
-            logger.info(f"📍 Using affiliate link generation URL: {signed_url}")
+            # logger.info(f"📍 Using affiliate link generation URL: {signed_url}")
 
             # Prepare headers
             headers = {
@@ -1422,7 +1422,7 @@ class PartnerAPI(TikTokAuthMixin):
 
             # Parse response
             response_data = response.json()
-            logger.info(f"�📄 API Response: {response_data}")
+            # logger.info(f"�📄 API Response: {response_data}")
 
             # Check if response indicates success
             if response_data.get("code") != 0:
@@ -1436,8 +1436,8 @@ class PartnerAPI(TikTokAuthMixin):
             affiliate_link = data.get("product_promotion_link", "") or data.get("promotion_link", "")
             link_id = data.get("link_id", "")
 
-            logger.info(f"🔍 Extracted affiliate_link: {affiliate_link}")
-            logger.info(f"🔍 Extracted link_id: {link_id}")
+            # logger.info(f"🔍 Extracted affiliate_link: {affiliate_link}")
+            # logger.info(f"🔍 Extracted link_id: {link_id}")
 
             if not affiliate_link:
                 logger.error("❌ No affiliate link returned in response")

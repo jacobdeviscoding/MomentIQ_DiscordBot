@@ -312,8 +312,8 @@ class SampleProductMatchingService:
                 discord_id_value = str(sample_app.creator.discord_id)
 
         # Log the extracted values for debugging
-        logger.debug(f"🔍 Extracted creator: '{creator_value}' (type: {type(creator_value)})")
-        logger.debug(f"🔍 Extracted discord_id: '{discord_id_value}' (type: {type(discord_id_value)})")
+        # logger.debug(f"🔍 Extracted creator: '{creator_value}' (type: {type(creator_value)})")
+        # logger.debug(f"🔍 Extracted discord_id: '{discord_id_value}' (type: {type(discord_id_value)})")
 
 
         
