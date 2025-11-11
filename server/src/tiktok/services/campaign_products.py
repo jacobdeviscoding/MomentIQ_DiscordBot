@@ -35,24 +35,25 @@ class CampaignProductService:
         "7493484862259775278": 1,  # First page timeout (504) - Campaign may be too large
         "7493483991556146987": 1,  # First page timeout (504) - Campaign may be too large
         "7493483664815720234": 1,  # First page timeout (504) - Campaign may be too large
+        "7569269399279699726": 1,  # Page 2 timeout (504) - Campaign may be too large (9000 products)
     }
 
     def __init__(self):
         self.partner_api = PartnerAPI()
 
-    def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 10):
+    def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 20):
         """
-        Get campaign products using very small page sizes to avoid timeouts.
+        Get campaign products using consistent small page sizes to avoid timeouts.
         This is used for campaigns that have previously failed with normal page sizes.
 
         Args:
             campaign_id: Campaign ID to fetch products for
-            initial_page_size: Starting page size (default: 10)
+            initial_page_size: Consistent page size for all pages (default: 20)
 
         Returns:
             List of products
         """
-        logger.info(f"🔍 Using small page strategy for campaign {campaign_id} (page_size={initial_page_size})")
+        logger.info(f"🔍 Using small page strategy for campaign {campaign_id} (consistent page_size={initial_page_size})")
 
         # We'll call the integration method directly with custom parameters
 
@@ -60,7 +61,7 @@ class CampaignProductService:
         products = []
         next_page_token = None
         page_count = 0
-        max_pages = 200  # Allow many more pages since they're smaller (was 50)
+        max_pages = 500  # Allow many more pages for large campaigns (20 products × 500 pages = 10,000 products max)
 
         partner_auth = self.partner_api.partner_auth_info
         if not partner_auth.access_token:
@@ -109,9 +110,9 @@ class CampaignProductService:
                 logger.warning(f"⚠️ Reached maximum page limit ({max_pages}) for small page strategy")
                 break
 
-            # Build parameters with small page size
+            # Build parameters with consistent small page size
             additional_params = {
-                "page_size": initial_page_size,
+                "page_size": initial_page_size,  # Use consistent page size for all pages
                 "category_asset_cipher": category_asset_cipher
             }
 
@@ -447,7 +448,7 @@ class CampaignProductService:
                     elif failure_count >= 1:  # Use small pages for campaigns that failed before
                         logger.info(f"🔄 Using small page sizes for campaign {campaign_id} (previous failures: {failure_count})")
                         try:
-                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=5)
+                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=20)
                             if products:
                                 logger.info(f"✅ Successfully retrieved {len(products)} products using small pages for campaign {campaign_id}")
                                 save_result = self.save_products_from_api(campaign_id, products)
