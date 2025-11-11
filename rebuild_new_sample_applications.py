@@ -48,29 +48,29 @@ def get_commission_rates_for_creator(discord_id: str) -> Dict[str, int]:
 def get_todays_sample_applications(discord_id: str = None) -> List[SampleApplication]:
     """Get today's sample applications from SampleApplication table."""
     today = date.today()
-    
+
     query = SampleApplication.objects.filter(created_at__date=today)
     if discord_id:
-        query = query.filter(discord_id=discord_id)
-    
-    applications = list(query.select_related('creator'))
+        query = query.filter(creator__discord_id__discord_id=discord_id)
+
+    applications = list(query.select_related('creator__discord_id'))
     logger.info(f"🔍 Found {len(applications)} sample applications from today")
     return applications
 
 def remove_todays_new_sample_applications(discord_id: str = None, dry_run: bool = False):
     """Remove today's entries from NewSampleApplication table."""
     today = date.today()
-    
+
     query = NewSampleApplication.objects.filter(detected_at__date=today)
     if discord_id:
-        query = query.filter(discord_id=discord_id)
-    
+        query = query.filter(creator__discord_id__discord_id=discord_id)
+
     count = query.count()
-    
+
     if dry_run:
         logger.info(f"🔍 DRY RUN: Would remove {count} entries from NewSampleApplication table")
         return count
-    
+
     if count > 0:
         deleted_count, _ = query.delete()
         logger.info(f"🗑️ Removed {deleted_count} entries from NewSampleApplication table")
@@ -109,7 +109,7 @@ def rebuild_new_sample_applications(discord_id: str = None, dry_run: bool = Fals
     # Group by creator
     creators_apps = {}
     for app in sample_applications:
-        creator_discord_id = app.discord_id
+        creator_discord_id = app.creator.discord_id.discord_id
         if creator_discord_id not in creators_apps:
             creators_apps[creator_discord_id] = []
         creators_apps[creator_discord_id].append(app)
@@ -161,20 +161,19 @@ def rebuild_new_sample_applications(discord_id: str = None, dry_run: bool = Fals
                 
                 if not dry_run:
                     # Create NewSampleApplication entry
-                    new_app, created = NewSampleApplication.objects.get_or_create(
+                    _, created = NewSampleApplication.objects.get_or_create(
                         creator=creator,
                         sample_application_id=app.sample_application_id,
                         defaults={
                             'discord_id': creator_discord_id,
                             'sample_product_id': app.sample_product_id,
-                            'sku_id': app.sku_id,
-                            'product_title': app.product_title,
-                            'status': app.status,
-                            'sku_sale_property_value_names': app.sku_sale_property_value_names,
+                            'sku_id': getattr(app, 'sku_id', ''),
+                            'product_title': getattr(app, 'product_title', ''),
+                            'status': getattr(app, 'status', ''),
+                            'sku_sale_property_value_names': getattr(app, 'sku_sale_property_value_names', []),
                             'commission_rate': commission_rate,
                             'sync_run_id': f"rebuild_{datetime.now().strftime('%Y%m%d_%H%M%S')}",
                             'sample_application_record': app,
-                            'detected_at': datetime.now()
                         }
                     )
                     
