@@ -77,7 +77,7 @@ class ShowcaseProductService:
             if not skip_deletion:
                 existing_count = ShowcaseProduct.objects.filter(creator=creator).count()
                 if existing_count > 0:
-                    logger.info(f"🗑️ Removing {existing_count} existing showcase products for creator {creator.username}")
+                    # logger.info(f"🗑️ Removing {existing_count} existing showcase products for creator {creator.username}")
                     ShowcaseProduct.objects.filter(creator=creator).delete()
                 else:
                     logger.info(f"📝 No existing showcase products found for creator {creator.username}")

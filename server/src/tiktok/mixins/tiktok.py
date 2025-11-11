@@ -167,10 +167,10 @@ class TikTokAuthMixin:
                 token_length = len(headers['x-tts-access-token']) if headers['x-tts-access-token'] else 0
                 safe_headers_with_token_info['x-tts-access-token'] = f"[TOKEN_LENGTH:{token_length}]"
 
-            logger.info(f"🌐 Making {method.upper()} request to URL (length: {len(url)})")
-            logger.info(f"🔧 Request headers: {safe_headers_with_token_info}")
-            logger.info(f"📦 Request data length: {len(data) if data else 0}")
-            logger.info(f"⏱️ Request timeout: {timeout}s")
+            # logger.info(f"🌐 Making {method.upper()} request to URL (length: {len(url)})")
+            # logger.info(f"🔧 Request headers: {safe_headers_with_token_info}")
+            # logger.info(f"📦 Request data length: {len(data) if data else 0}")
+            # logger.info(f"⏱️ Request timeout: {timeout}s")
 
             if method.lower() == "get":
                 response = requests.get(url=url, headers=headers, timeout=timeout)
@@ -185,7 +185,7 @@ class TikTokAuthMixin:
             else:
                 raise ValueError(f"Unsupported HTTP method: {method}")
 
-            logger.info(f"✅ Request completed - Status: {response.status_code}, Response size: {len(response.content)} bytes")
+            # logger.info(f"✅ Request completed - Status: {response.status_code}, Response size: {len(response.content)} bytes")
             return response
 
         except requests.exceptions.Timeout as e:

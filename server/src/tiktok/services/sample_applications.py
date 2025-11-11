@@ -332,8 +332,8 @@ class SampleApplicationService:
             logger.info(f"📊 Found commission rates for {len(commission_rates)} products from database")
 
             # Log some debug info about the commission rates
-            for product_id, rate in commission_rates.items():
-                logger.debug(f"💰 Product {product_id}: {rate} commission rate")
+            # for product_id, rate in commission_rates.items():
+            #     logger.debug(f"💰 Product {product_id}: {rate} commission rate")
 
             return commission_rates
 
