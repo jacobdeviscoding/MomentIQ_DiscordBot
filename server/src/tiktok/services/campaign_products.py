@@ -41,14 +41,14 @@ class CampaignProductService:
     def __init__(self):
         self.partner_api = PartnerAPI()
 
-    def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 20):
+    def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 50):
         """
         Get campaign products using consistent small page sizes to avoid timeouts.
         This is used for campaigns that have previously failed with normal page sizes.
 
         Args:
             campaign_id: Campaign ID to fetch products for
-            initial_page_size: Consistent page size for all pages (default: 20)
+            initial_page_size: Consistent page size for all pages (default: 50)
 
         Returns:
             List of products
@@ -61,7 +61,7 @@ class CampaignProductService:
         products = []
         next_page_token = None
         page_count = 0
-        max_pages = 500  # Allow many more pages for large campaigns (20 products × 500 pages = 10,000 products max)
+        max_pages = 500  # Allow many more pages for large campaigns (50 products × 500 pages = 25,000 products max)
 
         partner_auth = self.partner_api.partner_auth_info
         if not partner_auth.access_token:
@@ -448,7 +448,7 @@ class CampaignProductService:
                     elif failure_count >= 1:  # Use small pages for campaigns that failed before
                         logger.info(f"🔄 Using small page sizes for campaign {campaign_id} (previous failures: {failure_count})")
                         try:
-                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=20)
+                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=50)
                             if products:
                                 logger.info(f"✅ Successfully retrieved {len(products)} products using small pages for campaign {campaign_id}")
                                 save_result = self.save_products_from_api(campaign_id, products)
@@ -509,11 +509,10 @@ class CampaignProductService:
 
                     # For campaigns with previous failures, try with smaller page size first
                     try:
-                        # Try with very small page size for problematic campaigns
                         products_data = retry_tiktok_campaign_products_call(
                             self._get_campaign_products_with_small_pages,
                             campaign_id=campaign_id,
-                            initial_page_size=10
+                            initial_page_size=20
                         )
                     except Exception as small_page_error:
                         logger.warning(f"⚠️ Small page strategy failed for campaign {campaign_id}: {small_page_error}")

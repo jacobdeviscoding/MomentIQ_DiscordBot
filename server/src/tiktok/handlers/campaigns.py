@@ -815,7 +815,7 @@ class CampaignHandler(ResponseMixin):
                 if campaign_id in campaign_product_service.PROBLEMATIC_CAMPAIGNS:
                     failure_count = campaign_product_service.PROBLEMATIC_CAMPAIGNS[campaign_id]
                     logger.info(f"🔄 Campaign {campaign_id} is in problematic list (failures: {failure_count}) - using small page strategy")
-                    products_data = campaign_product_service._get_campaign_products_with_small_pages(campaign_id, initial_page_size=20)
+                    products_data = campaign_product_service._get_campaign_products_with_small_pages(campaign_id, initial_page_size=50)
                 else:
                     # Use the normal method
                     products_data = campaign_product_service.partner_api.get_campaign_products(

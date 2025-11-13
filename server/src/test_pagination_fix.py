@@ -50,14 +50,14 @@ def test_single_campaign_pagination():
         logger.info(f"📊 Results:")
         logger.info(f"   - Total products retrieved: {len(products)}")
         
-        if len(products) > 20:
-            logger.info(f"🎉 SUCCESS! Got {len(products)} products (more than first page limit of 20)")
+        if len(products) > 50:
+            logger.info(f"🎉 SUCCESS! Got {len(products)} products (more than first page limit of 50)")
             logger.info("✅ Pagination fix is working correctly!")
-        elif len(products) == 20:
-            logger.warning(f"⚠️ Got exactly 20 products - this might still be first page only")
-            logger.warning("   OR this campaign might have exactly 20 products total")
+        elif len(products) == 50:
+            logger.warning(f"⚠️ Got exactly 50 products - this might still be first page only")
+            logger.warning("   OR this campaign might have exactly 50 products total")
         else:
-            logger.info(f"ℹ️ Got {len(products)} products - campaign might have fewer than 20 products total")
+            logger.info(f"ℹ️ Got {len(products)} products - campaign might have fewer than 50 products total")
         
         # Show sample product IDs
         if products:

@@ -1143,7 +1143,7 @@ class PartnerAPI(TikTokAuthMixin):
                 # Build additional parameters for URL
                 # Use progressive page size strategy: start small, then increase
                 if page_count == 1:
-                    page_size = 20  # Conservative first page
+                    page_size = 50  # Conservative first page (increased from 20)
                 elif page_count <= 5:
                     page_size = 50  # Standard size for early pages
                 else:
