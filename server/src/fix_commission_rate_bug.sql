@@ -1,14 +1,17 @@
 -- Fix Commission Rate Calculation Bug
--- 
+--
 -- This script fixes the critical bug where calculated commission rates
 -- could exceed partner commission rates due to rounding.
 --
 -- Bug Example:
 -- - Open commission rate: 19.5% (1950)
--- - Partner commission rate: 19.5% (1950)  
+-- - Partner commission rate: 19.5% (1950)
 -- - Formula: (19.5 - 19.5) * 0.75 + 19.5 = 19.5
 -- - CEIL(19.5) = 20 (2000) - BUG: exceeds partner rate!
 -- - Fixed: LEAST(2000, 1950) = 1950 ✅
+
+-- Start transaction for safety
+BEGIN;
 
 -- First, let's see how many records have this bug
 SELECT 
