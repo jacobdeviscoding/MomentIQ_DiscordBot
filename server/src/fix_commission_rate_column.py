@@ -66,9 +66,15 @@ def calculate_commission_rate(partner_rate: int, open_collab_rate: int, multipli
         
     # Apply the formula: (partner - open) * multiplier + open
     calculated_rate = (partner_rate_pct - open_rate) * multiplier + open_rate
-    
+
     # Round up and convert back to integer format
     rounded_rate = math.ceil(calculated_rate)
+
+    # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
+    # This prevents cases where rounding causes calculated rate > partner rate
+    if rounded_rate > partner_rate_pct:
+        rounded_rate = partner_rate_pct
+
     return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
 
 

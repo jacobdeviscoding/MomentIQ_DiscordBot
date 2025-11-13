@@ -13,19 +13,22 @@ COMMENT ON COLUMN tiktok_campaign_products.calculated_commission_rate IS
 -- Formula: (partner_commission_rate/100 - open_collaboration_commission_rate/100) * 0.75 + open_collaboration_commission_rate/100
 -- Then round up and convert back to integer format
 
-UPDATE tiktok_campaign_products 
+UPDATE tiktok_campaign_products
 SET calculated_commission_rate = CASE
     -- If either rate is missing, leave as NULL
     WHEN partner_commission_rate IS NULL OR open_collaboration_commission_rate IS NULL THEN NULL
-    
+
     -- If open collaboration rate is bigger than partner rate, use partner rate
     WHEN (open_collaboration_commission_rate::float / 100) > (partner_commission_rate::float / 100) THEN partner_commission_rate
-    
-    -- Otherwise, apply the formula and round up
-    ELSE CEIL(
-        ((partner_commission_rate::float / 100) - (open_collaboration_commission_rate::float / 100)) * 0.75 + 
-        (open_collaboration_commission_rate::float / 100)
-    )::integer * 100
+
+    -- Otherwise, apply the formula and round up, but ensure it doesn't exceed partner rate
+    ELSE LEAST(
+        partner_commission_rate,
+        CEIL(
+            ((partner_commission_rate::float / 100) - (open_collaboration_commission_rate::float / 100)) * 0.75 +
+            (open_collaboration_commission_rate::float / 100)
+        )::integer * 100
+    )
 END
 WHERE calculated_commission_rate IS NULL;
 

@@ -140,6 +140,12 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
 
         # Round up and convert back to integer format
         rounded_rate = math.ceil(calculated_rate)
+
+        # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
+        # This prevents cases where rounding causes calculated rate > partner rate
+        if rounded_rate > partner_rate:
+            rounded_rate = partner_rate
+
         return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
     
     @property
