@@ -33,6 +33,11 @@ class Command(BaseCommand):
             type=int,
             help='Limit the number of campaigns to process (for testing)',
         )
+        parser.add_argument(
+            '--cleanup-closed-campaigns',
+            action='store_true',
+            help='Also clean up CLOSED campaigns from campaigns table (removes campaign records)',
+        )
 
     def handle(self, *args, **options):
         start_time = timezone.now()
@@ -95,7 +100,37 @@ class Command(BaseCommand):
                 )
             
             result = service.fetch_and_save_all_campaign_products()
-            
+
+            # Also clean up products from CLOSED campaigns (unless dry run)
+            if not options['dry_run']:
+                if options['verbose']:
+                    self.stdout.write("🧹 Cleaning up products from CLOSED campaigns...")
+
+                cleanup_result = service.cleanup_closed_campaign_products(dry_run=False)
+
+                if options['verbose']:
+                    self.stdout.write(
+                        f"✅ CLOSED campaign products cleanup: {cleanup_result['products_deleted']} products removed "
+                        f"from {cleanup_result['closed_campaigns_found']} CLOSED campaigns"
+                    )
+
+                # Also clean up CLOSED campaigns themselves if requested
+                if options['cleanup_closed_campaigns']:
+                    if options['verbose']:
+                        self.stdout.write("🧹 Cleaning up CLOSED campaigns from campaigns table...")
+
+                    campaigns_cleanup_result = service.cleanup_closed_campaigns(dry_run=False)
+
+                    if options['verbose']:
+                        self.stdout.write(
+                            f"✅ CLOSED campaigns cleanup: {campaigns_cleanup_result['campaigns_deleted']} campaigns removed"
+                        )
+            else:
+                if options['verbose']:
+                    self.stdout.write("🔍 DRY RUN: Skipping CLOSED campaign cleanup")
+                    if options['cleanup_closed_campaigns']:
+                        self.stdout.write("🔍 DRY RUN: Would also clean up CLOSED campaigns from campaigns table")
+
             # Display results
             end_time = timezone.now()
             duration = end_time - start_time

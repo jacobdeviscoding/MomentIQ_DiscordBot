@@ -404,8 +404,18 @@ class CampaignProductService:
         """
         logger.info("🚀 Starting to fetch products for all campaigns")
         
-        # Get all campaign IDs from database
-        campaign_ids = list(Campaign.objects.values_list('campaign_id', flat=True))
+        # Get all campaign IDs from database, excluding CLOSED campaigns
+        campaign_ids = list(Campaign.objects.exclude(status='CLOSED').values_list('campaign_id', flat=True))
+
+        # Log filtering results
+        total_campaigns = Campaign.objects.count()
+        closed_campaigns = Campaign.objects.filter(status='CLOSED').count()
+        active_campaigns = len(campaign_ids)
+
+        logger.info(f"📊 Campaign filtering results:")
+        logger.info(f"   • Total campaigns in database: {total_campaigns}")
+        logger.info(f"   • CLOSED campaigns excluded: {closed_campaigns}")
+        logger.info(f"   • Active campaigns to process: {active_campaigns}")
         
         if not campaign_ids:
             logger.warning("⚠️ No campaigns found in database")
@@ -807,4 +817,136 @@ class CampaignProductService:
             "dry_run": dry_run,
             "cleanup_summary": cleanup_summary,
             "processing_time": f"{duration.total_seconds():.2f}s"
+        }
+
+    def cleanup_closed_campaign_products(self, dry_run: bool = True) -> Dict[str, Any]:
+        """
+        Clean up campaign products from CLOSED campaigns.
+
+        Since CLOSED campaigns are no longer active, their products should be removed
+        to keep the database clean and avoid processing ended campaigns.
+
+        Args:
+            dry_run: If True, only show what would be deleted without actually deleting
+
+        Returns:
+            Dict with cleanup results and statistics
+        """
+        logger.info(f"🧹 Starting cleanup of products from CLOSED campaigns (dry_run={dry_run})")
+        start_time = timezone.now()
+
+        # Get all CLOSED campaign IDs
+        closed_campaign_ids = list(Campaign.objects.filter(status='CLOSED').values_list('campaign_id', flat=True))
+
+        if not closed_campaign_ids:
+            logger.info("✅ No CLOSED campaigns found - nothing to clean up")
+            return {
+                "closed_campaigns_found": 0,
+                "products_deleted": 0,
+                "dry_run": dry_run,
+                "message": "No CLOSED campaigns found"
+            }
+
+        logger.info(f"🔍 Found {len(closed_campaign_ids)} CLOSED campaigns")
+
+        # Find products from CLOSED campaigns
+        products_to_delete = CampaignProduct.objects.filter(campaign_id__in=closed_campaign_ids)
+        products_count = products_to_delete.count()
+
+        if products_count == 0:
+            logger.info("✅ No products found from CLOSED campaigns - nothing to clean up")
+            return {
+                "closed_campaigns_found": len(closed_campaign_ids),
+                "products_deleted": 0,
+                "dry_run": dry_run,
+                "message": f"Found {len(closed_campaign_ids)} CLOSED campaigns but no products to delete"
+            }
+
+        # Get some sample data for logging
+        sample_products = list(products_to_delete.values('campaign_id', 'product_id', 'name')[:5])
+
+        logger.info(f"🗑️ Found {products_count} products from CLOSED campaigns to delete")
+        logger.info(f"📋 Sample products to delete: {sample_products}")
+
+        deleted_count = 0
+        if not dry_run:
+            # Actually delete the products
+            with transaction.atomic():
+                deleted_count = products_to_delete.delete()[0]  # delete() returns (count, {model: count})
+                logger.info(f"✅ Deleted {deleted_count} products from CLOSED campaigns")
+        else:
+            deleted_count = products_count
+            logger.info(f"🔍 DRY RUN: Would delete {deleted_count} products from CLOSED campaigns")
+
+        end_time = timezone.now()
+        duration = end_time - start_time
+
+        logger.info(f"✅ CLOSED campaign products cleanup completed in {duration.total_seconds():.2f}s: "
+                   f"{deleted_count} products processed (dry_run={dry_run})")
+
+        return {
+            "closed_campaigns_found": len(closed_campaign_ids),
+            "products_deleted": deleted_count,
+            "dry_run": dry_run,
+            "processing_time": f"{duration.total_seconds():.2f}s",
+            "closed_campaign_ids": closed_campaign_ids[:10],  # Show first 10 for reference
+            "message": f"{'Would delete' if dry_run else 'Deleted'} {deleted_count} products from {len(closed_campaign_ids)} CLOSED campaigns"
+        }
+
+    def cleanup_closed_campaigns(self, dry_run: bool = True) -> Dict[str, Any]:
+        """
+        Clean up CLOSED campaigns from the campaigns table.
+
+        Since CLOSED campaigns are no longer active, they can be removed
+        to keep the database clean and reduce storage overhead.
+
+        Args:
+            dry_run: If True, only show what would be deleted without actually deleting
+
+        Returns:
+            Dict with cleanup results and statistics
+        """
+        logger.info(f"🧹 Starting cleanup of CLOSED campaigns (dry_run={dry_run})")
+        start_time = timezone.now()
+
+        # Get all CLOSED campaigns
+        closed_campaigns = Campaign.objects.filter(status='CLOSED')
+        campaigns_count = closed_campaigns.count()
+
+        if campaigns_count == 0:
+            logger.info("✅ No CLOSED campaigns found - nothing to clean up")
+            return {
+                "campaigns_deleted": 0,
+                "dry_run": dry_run,
+                "message": "No CLOSED campaigns found"
+            }
+
+        # Get some sample data for logging
+        sample_campaigns = list(closed_campaigns.values('campaign_id', 'name', 'campaign_end_time')[:5])
+
+        logger.info(f"🗑️ Found {campaigns_count} CLOSED campaigns to delete")
+        logger.info(f"📋 Sample campaigns to delete: {sample_campaigns}")
+
+        deleted_count = 0
+        if not dry_run:
+            # Actually delete the campaigns
+            with transaction.atomic():
+                deleted_count = closed_campaigns.delete()[0]  # delete() returns (count, {model: count})
+                logger.info(f"✅ Deleted {deleted_count} CLOSED campaigns")
+        else:
+            deleted_count = campaigns_count
+            logger.info(f"🔍 DRY RUN: Would delete {deleted_count} CLOSED campaigns")
+
+        end_time = timezone.now()
+        duration = end_time - start_time
+
+        logger.info(f"✅ CLOSED campaigns cleanup completed in {duration.total_seconds():.2f}s: "
+                   f"{deleted_count} campaigns processed (dry_run={dry_run})")
+
+        return {
+            "campaigns_deleted": deleted_count,
+            "dry_run": dry_run,
+            "processing_time": f"{duration.total_seconds():.2f}s",
+            "sample_campaigns": sample_campaigns,
+            "message": f"{'Would delete' if dry_run else 'Deleted'} {deleted_count} CLOSED campaigns"
         }

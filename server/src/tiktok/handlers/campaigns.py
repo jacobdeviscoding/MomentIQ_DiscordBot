@@ -765,6 +765,168 @@ class CampaignHandler(ResponseMixin):
                 message="Cleanup operation failed"
             )
 
+    def cleanup_closed_campaign_products(self, request):
+        """
+        Clean up campaign products from CLOSED campaigns.
+
+        CLOSED campaigns are no longer active, so their products should be removed
+        to keep the database clean and avoid processing ended campaigns.
+
+        Query Parameters:
+        - dry_run (bool): If true, only show what would be deleted (default: true)
+
+        Returns:
+            Response with cleanup results
+        """
+        logger.info("🧹 Starting CLOSED campaign products cleanup")
+
+        try:
+            # Parse query parameters
+            dry_run = request.GET.get('dry_run', 'true').lower() == 'true'
+
+            logger.info(f"🔧 Cleanup parameters: dry_run={dry_run}")
+
+            # Use the campaign product service for cleanup
+            campaign_service = CampaignProductService()
+            result = campaign_service.cleanup_closed_campaign_products(dry_run=dry_run)
+
+            logger.info(f"✅ CLOSED campaign cleanup completed: {result['products_deleted']} products processed")
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=result,
+                message="CLOSED campaign products cleanup completed successfully"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ CLOSED campaign cleanup failed: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="CLOSED campaign products cleanup failed"
+            )
+
+    def cleanup_closed_campaigns(self, request):
+        """
+        Clean up CLOSED campaigns from the campaigns table.
+
+        CLOSED campaigns are no longer active, so they can be removed
+        to keep the database clean and reduce storage overhead.
+
+        Query Parameters:
+        - dry_run (bool): If true, only show what would be deleted (default: true)
+
+        Returns:
+            Response with cleanup results
+        """
+        logger.info("🧹 Starting CLOSED campaigns cleanup")
+
+        try:
+            # Parse query parameters
+            dry_run = request.GET.get('dry_run', 'true').lower() == 'true'
+
+            logger.info(f"🔧 Cleanup parameters: dry_run={dry_run}")
+
+            # Use the campaign product service for cleanup
+            campaign_service = CampaignProductService()
+            result = campaign_service.cleanup_closed_campaigns(dry_run=dry_run)
+
+            logger.info(f"✅ CLOSED campaigns cleanup completed: {result['campaigns_deleted']} campaigns processed")
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=result,
+                message="CLOSED campaigns cleanup completed successfully"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ CLOSED campaigns cleanup failed: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="CLOSED campaigns cleanup failed"
+            )
+
+    def cleanup_all_closed_data(self, request):
+        """
+        Comprehensive cleanup of all CLOSED campaign data.
+
+        This endpoint performs both:
+        1. CLOSED campaign products cleanup
+        2. CLOSED campaigns cleanup
+
+        Query Parameters:
+        - dry_run (bool): If true, only show what would be deleted (default: true)
+
+        Returns:
+            Response with comprehensive cleanup results
+        """
+        logger.info("🧹 Starting comprehensive CLOSED campaign data cleanup")
+
+        try:
+            # Parse query parameters
+            dry_run = request.GET.get('dry_run', 'true').lower() == 'true'
+
+            logger.info(f"🔧 Cleanup parameters: dry_run={dry_run}")
+
+            # Use the campaign product service for cleanup
+            campaign_service = CampaignProductService()
+
+            # Step 1: Clean up products from CLOSED campaigns
+            logger.info("🔄 Step 1: Cleaning up products from CLOSED campaigns...")
+            products_result = campaign_service.cleanup_closed_campaign_products(dry_run=dry_run)
+
+            # Step 2: Clean up CLOSED campaigns themselves
+            logger.info("🔄 Step 2: Cleaning up CLOSED campaigns...")
+            campaigns_result = campaign_service.cleanup_closed_campaigns(dry_run=dry_run)
+
+            # Combine results
+            total_processing_time = float(products_result['processing_time'].replace('s', '')) + float(campaigns_result['processing_time'].replace('s', ''))
+
+            combined_result = {
+                "products_cleanup": products_result,
+                "campaigns_cleanup": campaigns_result,
+                "summary": {
+                    "total_products_deleted": products_result['products_deleted'],
+                    "total_campaigns_deleted": campaigns_result['campaigns_deleted'],
+                    "dry_run": dry_run,
+                    "total_processing_time": f"{total_processing_time:.2f}s"
+                }
+            }
+
+            logger.info(f"✅ Comprehensive CLOSED cleanup completed: "
+                       f"{products_result['products_deleted']} products + "
+                       f"{campaigns_result['campaigns_deleted']} campaigns processed")
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=combined_result,
+                message="Comprehensive CLOSED campaign data cleanup completed successfully"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Comprehensive CLOSED cleanup failed: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Comprehensive CLOSED campaign data cleanup failed"
+            )
+
     def sync_single_campaign_products(self, request):
         """
         Fetch and save products for a single campaign with detailed debugging information.

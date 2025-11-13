@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, SyncSingleCampaignProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -77,5 +77,20 @@ urlpatterns = [
         "campaigns/products/cleanup-duplicates/",
         CleanupDuplicateCampaignProductsView.as_view(),
         name="partner_cleanup_duplicate_campaign_products",
+    ),
+    path(
+        "campaigns/products/cleanup-closed/",
+        CleanupClosedCampaignProductsView.as_view(),
+        name="partner_cleanup_closed_campaign_products",
+    ),
+    path(
+        "campaigns/cleanup-closed/",
+        CleanupClosedCampaignsView.as_view(),
+        name="partner_cleanup_closed_campaigns",
+    ),
+    path(
+        "campaigns/cleanup-all-closed/",
+        CleanupAllClosedDataView.as_view(),
+        name="partner_cleanup_all_closed_data",
     ),
 ]

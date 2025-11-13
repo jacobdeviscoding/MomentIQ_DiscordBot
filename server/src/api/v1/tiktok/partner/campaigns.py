@@ -1346,6 +1346,310 @@ class CleanupDuplicateCampaignProductsView(APIView):
         return CampaignHandler().cleanup_duplicate_campaign_products(request)
 
 
+class CleanupClosedCampaignProductsView(APIView):
+    """
+    API endpoint to clean up campaign products from CLOSED campaigns.
+
+    CLOSED campaigns are no longer active, so their products should be removed
+    to keep the database clean and avoid processing ended campaigns.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_cleanup_closed_campaign_products",
+        summary="Clean Up CLOSED Campaign Products",
+        description="""
+        Clean up campaign products from CLOSED campaigns.
+
+        CLOSED campaigns are no longer active, so their products should be removed
+        to keep the database clean and avoid processing ended campaigns.
+
+        ### 🎯 **What This Does:**
+        1. **Identifies CLOSED campaigns** in the database
+        2. **Finds all products** associated with those campaigns
+        3. **Removes the products** (or shows what would be removed in dry-run mode)
+        4. **Reports cleanup statistics**
+
+        ### 📊 **Query Parameters:**
+        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
+
+        ### ✅ **Use Cases:**
+        - **Database maintenance**: Remove outdated products from ended campaigns
+        - **Performance optimization**: Reduce database size and query overhead
+        - **Data hygiene**: Keep only active campaign products
+        - **Testing**: Use dry_run=true to preview cleanup results
+
+        ### 🔧 **Examples:**
+        ```bash
+        # Preview what would be cleaned up (safe)
+        POST /v1/tiktok/partner/campaigns/products/cleanup-closed/?dry_run=true
+
+        # Actually perform the cleanup
+        POST /v1/tiktok/partner/campaigns/products/cleanup-closed/?dry_run=false
+        ```
+
+        ### 📈 **Response Data:**
+        - `closed_campaigns_found`: Number of CLOSED campaigns found
+        - `products_deleted`: Number of products removed (or would be removed)
+        - `dry_run`: Whether this was a dry run
+        - `processing_time`: Time taken for the operation
+        - `closed_campaign_ids`: Sample of CLOSED campaign IDs (first 10)
+        """,
+        parameters=[
+            OpenApiParameter(
+                name='dry_run',
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description='If true, only show what would be deleted without actually deleting (default: true)',
+                default=True
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="CLOSED campaign products cleanup completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "closed_campaigns_found": 15,
+                            "products_deleted": 1250,
+                            "dry_run": False,
+                            "processing_time": "2.45s",
+                            "closed_campaign_ids": [
+                                "7493478275915876139",
+                                "7493419715589408555",
+                                "7491987604664436526"
+                            ],
+                            "message": "Deleted 1250 products from 15 CLOSED campaigns"
+                        },
+                        "message": "CLOSED campaign products cleanup completed successfully"
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Cleanup operation failed")
+        }
+    )
+    def post(self, request):
+        """Clean up campaign products from CLOSED campaigns."""
+        return CampaignHandler().cleanup_closed_campaign_products(request)
+
+
+class CleanupClosedCampaignsView(APIView):
+    """
+    API endpoint to clean up CLOSED campaigns from the campaigns table.
+
+    CLOSED campaigns are no longer active, so they can be removed
+    to keep the database clean and reduce storage overhead.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_cleanup_closed_campaigns",
+        summary="Clean Up CLOSED Campaigns",
+        description="""
+        Clean up CLOSED campaigns from the campaigns table.
+
+        CLOSED campaigns are no longer active, so they can be removed
+        to keep the database clean and reduce storage overhead.
+
+        ### 🎯 **What This Does:**
+        1. **Identifies CLOSED campaigns** in the campaigns table
+        2. **Removes the campaign records** (or shows what would be removed in dry-run mode)
+        3. **Reports cleanup statistics**
+
+        ### ⚠️ **Important Notes:**
+        - This removes the campaign records themselves from the campaigns table
+        - Consider running the CLOSED campaign products cleanup first to remove associated products
+        - Use dry_run=true to preview what would be deleted before actual deletion
+
+        ### 📊 **Query Parameters:**
+        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
+
+        ### ✅ **Use Cases:**
+        - **Database maintenance**: Remove outdated campaign records
+        - **Storage optimization**: Reduce database size by removing ended campaigns
+        - **Data hygiene**: Keep only active campaigns in the system
+        - **Testing**: Use dry_run=true to preview cleanup results
+
+        ### 🔧 **Examples:**
+        ```bash
+        # Preview what campaigns would be cleaned up (safe)
+        POST /v1/tiktok/partner/campaigns/cleanup-closed/?dry_run=true
+
+        # Actually perform the cleanup
+        POST /v1/tiktok/partner/campaigns/cleanup-closed/?dry_run=false
+        ```
+
+        ### 📈 **Response Data:**
+        - `campaigns_deleted`: Number of campaigns removed (or would be removed)
+        - `dry_run`: Whether this was a dry run
+        - `processing_time`: Time taken for the operation
+        - `sample_campaigns`: Sample of campaigns that were/would be deleted (first 5)
+
+        ### 🔄 **Recommended Workflow:**
+        1. First run CLOSED campaign products cleanup: `POST /campaigns/products/cleanup-closed/`
+        2. Then run CLOSED campaigns cleanup: `POST /campaigns/cleanup-closed/`
+        """,
+        parameters=[
+            OpenApiParameter(
+                name='dry_run',
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description='If true, only show what would be deleted without actually deleting (default: true)',
+                default=True
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="CLOSED campaigns cleanup completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_deleted": 25,
+                            "dry_run": False,
+                            "processing_time": "1.23s",
+                            "sample_campaigns": [
+                                {
+                                    "campaign_id": "7493478275915876139",
+                                    "name": "Black Friday Electronics Sale",
+                                    "campaign_end_time": 1699142400
+                                },
+                                {
+                                    "campaign_id": "7493419715589408555",
+                                    "name": "Holiday Fashion Campaign",
+                                    "campaign_end_time": 1699228800
+                                }
+                            ],
+                            "message": "Deleted 25 CLOSED campaigns"
+                        },
+                        "message": "CLOSED campaigns cleanup completed successfully"
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Cleanup operation failed")
+        }
+    )
+    def post(self, request):
+        """Clean up CLOSED campaigns from the campaigns table."""
+        return CampaignHandler().cleanup_closed_campaigns(request)
+
+
+class CleanupAllClosedDataView(APIView):
+    """
+    API endpoint for comprehensive cleanup of all CLOSED campaign data.
+
+    This endpoint performs both CLOSED campaign products cleanup and
+    CLOSED campaigns cleanup in a single operation.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_cleanup_all_closed_data",
+        summary="Comprehensive CLOSED Data Cleanup",
+        description="""
+        Comprehensive cleanup of all CLOSED campaign data in a single operation.
+
+        This endpoint performs both:
+        1. **CLOSED campaign products cleanup** - Removes products from CLOSED campaigns
+        2. **CLOSED campaigns cleanup** - Removes the CLOSED campaign records themselves
+
+        ### 🎯 **What This Does:**
+        1. **Step 1**: Identifies and removes all products from CLOSED campaigns
+        2. **Step 2**: Identifies and removes all CLOSED campaign records
+        3. **Reports comprehensive statistics** for both operations
+
+        ### ✅ **Benefits:**
+        - **One-click cleanup**: Handles both products and campaigns in single call
+        - **Proper order**: Products are cleaned up first, then campaigns
+        - **Comprehensive reporting**: Shows results for both operations
+        - **Safe operation**: Dry-run support for testing
+
+        ### 📊 **Query Parameters:**
+        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
+
+        ### 🔧 **Examples:**
+        ```bash
+        # Preview comprehensive cleanup (safe)
+        POST /v1/tiktok/partner/campaigns/cleanup-all-closed/?dry_run=true
+
+        # Perform comprehensive cleanup
+        POST /v1/tiktok/partner/campaigns/cleanup-all-closed/?dry_run=false
+        ```
+
+        ### 📈 **Response Data:**
+        - `products_cleanup`: Results from products cleanup operation
+        - `campaigns_cleanup`: Results from campaigns cleanup operation
+        - `summary`: Combined statistics and totals
+
+        ### 🚀 **Recommended Usage:**
+        Use this endpoint for regular maintenance to keep your database clean by removing
+        all data associated with ended campaigns in a single operation.
+        """,
+        parameters=[
+            OpenApiParameter(
+                name='dry_run',
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description='If true, only show what would be deleted without actually deleting (default: true)',
+                default=True
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Comprehensive CLOSED campaign data cleanup completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "products_cleanup": {
+                                "closed_campaigns_found": 15,
+                                "products_deleted": 1250,
+                                "dry_run": False,
+                                "processing_time": "2.45s"
+                            },
+                            "campaigns_cleanup": {
+                                "campaigns_deleted": 15,
+                                "dry_run": False,
+                                "processing_time": "0.78s"
+                            },
+                            "summary": {
+                                "total_products_deleted": 1250,
+                                "total_campaigns_deleted": 15,
+                                "dry_run": False,
+                                "total_processing_time": "3.23s"
+                            }
+                        },
+                        "message": "Comprehensive CLOSED campaign data cleanup completed successfully"
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Cleanup operation failed")
+        }
+    )
+    def post(self, request):
+        """Perform comprehensive cleanup of all CLOSED campaign data."""
+        return CampaignHandler().cleanup_all_closed_data(request)
+
+
 class SyncSingleCampaignProductsView(APIView):
     permission_classes = [AllowAny]
 
