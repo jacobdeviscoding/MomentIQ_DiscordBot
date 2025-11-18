@@ -8,6 +8,7 @@ TIKTOK_CAMPAIGNS = "TikTok Campaigns"
 TIKTOK_ORDERS = "TikTok Orders"
 TIKTOK_SAMPLE_APPLICATIONS = "TikTok Sample Applications"
 TIKTOK_METRICS = "TikTok Metrics"
+CREATORS = "Creators"
 
 
 class CeleryQueue(Enum):

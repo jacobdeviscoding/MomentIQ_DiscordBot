@@ -1,0 +1,118 @@
+"""
+All Creators API Endpoint
+
+Provides endpoint to fetch all TikTok creators information.
+"""
+
+from rest_framework.views import APIView
+from rest_framework.permissions import AllowAny
+from rest_framework import status
+from drf_spectacular.utils import extend_schema, OpenApiResponse
+from core.responses import Response
+from core.logger import logger
+from core.constants import CREATORS
+from tiktok.models import TTCreator
+
+
+class GetAllCreatorsView(APIView):
+    """
+    Get all TikTok creators information including total count.
+    """
+    permission_classes = [AllowAny]
+    
+    @extend_schema(
+        summary="📋 Get All Creators",
+        description="""
+        Fetch all TikTok creators information from the TTCreator table.
+        
+        Returns:
+        - Total creator count
+        - List of all creators with:
+          - Discord ID
+          - Creator username (TikTok username)
+          - Creator user ID (TikTok user ID)
+          - Avatar URL
+          - Region
+          - Created/Updated timestamps
+        """,
+        responses={
+            200: OpenApiResponse(
+                description="Successfully retrieved all creators",
+                response={
+                    "type": "object",
+                    "properties": {
+                        "success": {"type": "boolean"},
+                        "message": {"type": "string"},
+                        "data": {
+                            "type": "object",
+                            "properties": {
+                                "total_count": {"type": "integer"},
+                                "creators": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "id": {"type": "integer"},
+                                            "discord_id": {"type": "string"},
+                                            "creator_username": {"type": "string"},
+                                            "creator_user_id": {"type": "string"},
+                                            "avatar_url": {"type": "string"},
+                                            "region": {"type": "string"},
+                                            "created_at": {"type": "string", "format": "date-time"},
+                                            "updated_at": {"type": "string", "format": "date-time"}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Internal server error")
+        },
+        tags=[CREATORS]
+    )
+    def get(self, request):
+        """Get all TikTok creators information."""
+        try:
+            # Fetch all creators with related discord user info
+            creators = TTCreator.objects.select_related('discord_id').all()
+            
+            # Get total count
+            total_count = creators.count()
+            
+            # Prepare creators data
+            creators_data = []
+            for creator in creators:
+                creator_data = {
+                    "id": creator.id,
+                    "discord_id": creator.discord_id.discord_id if creator.discord_id else None,
+                    "creator_username": creator.username,
+                    "creator_user_id": creator.creator_user_id,
+                    "avatar_url": creator.avatar_url,
+                    "region": creator.region,
+                    "created_at": creator.created_at.isoformat() if creator.created_at else None,
+                    "updated_at": creator.updated_at.isoformat() if creator.updated_at else None,
+                }
+                creators_data.append(creator_data)
+            
+            logger.info(f"Successfully retrieved {total_count} creators")
+            
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data={
+                    "total_count": total_count,
+                    "creators": creators_data
+                },
+                message=f"Successfully retrieved {total_count} creators"
+            )
+            
+        except Exception as e:
+            logger.error(f"Error retrieving all creators: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Failed to retrieve creators information"
+            )
