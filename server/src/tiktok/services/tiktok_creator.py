@@ -82,6 +82,11 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         creator_user_id = creator_profile.get("data").get("creator_user_id")
         creator_user_name = creator_profile.get("data").get("username")
 
+        # Get Discord username
+        from tiktok.services.discord_username import DiscordUsernameService
+        discord_service = DiscordUsernameService()
+        discord_username = discord_service.get_discord_username(user.discord_id)
+
         # Use update_or_create to atomically update or create the record
         creator, created = TTCreator.objects.update_or_create(
             discord_id=user,
@@ -92,6 +97,7 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
                 "refresh_expiry_time": refresh_expiry,
                 "creator_user_id": creator_user_id,
                 "username": creator_user_name,
+                "discord_username": discord_username,
             },
         )
 

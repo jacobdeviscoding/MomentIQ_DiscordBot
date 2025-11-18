@@ -29,6 +29,7 @@ class GetAllCreatorsView(APIView):
         - Total creator count
         - List of all creators with:
           - Discord ID
+          - Discord username (fetched from Discord API)
           - Creator username (TikTok username)
           - Creator user ID (TikTok user ID)
           - Avatar URL
@@ -54,6 +55,7 @@ class GetAllCreatorsView(APIView):
                                         "properties": {
                                             "id": {"type": "integer"},
                                             "discord_id": {"type": "string"},
+                                            "discord_username": {"type": "string"},
                                             "creator_username": {"type": "string"},
                                             "creator_user_id": {"type": "string"},
                                             "avatar_url": {"type": "string"},
@@ -87,6 +89,7 @@ class GetAllCreatorsView(APIView):
                 creator_data = {
                     "id": creator.id,
                     "discord_id": creator.discord_id.discord_id if creator.discord_id else None,
+                    "discord_username": creator.discord_username,
                     "creator_username": creator.username,
                     "creator_user_id": creator.creator_user_id,
                     "avatar_url": creator.avatar_url,

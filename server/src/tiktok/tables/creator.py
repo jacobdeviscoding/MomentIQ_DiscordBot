@@ -8,6 +8,7 @@ class TTCreator(CreatedAndUpdatedAtMixin):
         US = "us"
 
     username = models.CharField(max_length=255, null=True, blank=True)
+    discord_username = models.CharField(max_length=255, null=True, blank=True, help_text="Discord username fetched from Discord API")
     access_token = models.CharField(max_length=255)
     refresh_token = models.CharField(max_length=255, null=True, blank=True)
     access_expiry_time = models.DateTimeField(null=True, blank=True)
