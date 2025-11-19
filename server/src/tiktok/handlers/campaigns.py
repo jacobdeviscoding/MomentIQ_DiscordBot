@@ -303,8 +303,12 @@ class CampaignHandler(ResponseMixin):
 
         This method will:
         1. Delete all existing campaigns from the database
-        2. Fetch all campaigns from multiple TikTok API sources
-        3. Save the new campaigns to the database
+        2. Reset auto-increment sequence to start from ID 1
+        3. Fetch all campaigns from multiple TikTok API sources
+        4. Save the new campaigns to the database
+
+        Query Parameters:
+        - reset_sequence (optional): If 'true', resets the auto-increment sequence to start from 1
 
         Fetches campaigns from:
         - EXCLUSIVE_TIKTOK_SHOP campaigns with query_type_filter="JOINED" and status="UNSPECIFIED"
@@ -314,17 +318,30 @@ class CampaignHandler(ResponseMixin):
         """
         logger.info("🚀 Starting sync_all_campaigns - clearing and refreshing all campaign data")
 
+        # Check if sequence should be reset
+        reset_sequence = request.GET.get('reset_sequence', 'true').lower() == 'true'  # Default to true for campaigns
+
         try:
             from tiktok.models import Campaign
             from django.utils import timezone
 
             start_time = timezone.now()
 
-            # Step 1: Delete all existing campaigns
-            logger.info("🗑️ Deleting all existing campaigns...")
-            deleted_count = Campaign.objects.count()
-            Campaign.objects.all().delete()
-            logger.info(f"✅ Deleted {deleted_count} existing campaigns")
+            # Step 1: Clear existing campaigns with optional sequence reset
+            logger.info("🗑️ Step 1: Clearing existing campaigns from database...")
+            if reset_sequence:
+                logger.info("� Using sequence reset - new campaigns will start from ID 1")
+                from utils.database_helpers import clear_and_reset_tables
+                deletion_stats = clear_and_reset_tables(Campaign)
+                deleted_count = deletion_stats.get('tiktok_campaigns', 0)
+                sequence_reset_success = True
+                logger.info(f"✅ Deleted {deleted_count} existing campaigns with sequence reset")
+            else:
+                logger.info("🗑️ Using standard deletion - sequence will continue from last ID")
+                deleted_count = Campaign.objects.count()
+                Campaign.objects.all().delete()
+                sequence_reset_success = False
+                logger.info(f"✅ Deleted {deleted_count} existing campaigns")
 
             # Step 2: Fetch campaigns from multiple sources
             all_campaigns = []
@@ -441,7 +458,9 @@ class CampaignHandler(ResponseMixin):
                         "source_results": source_results,
                         "save_errors": save_result.get('errors', []),
                         "duration_seconds": duration.total_seconds(),
-                        "completed_at": end_time.isoformat()
+                        "completed_at": end_time.isoformat(),
+                        "sequence_reset": sequence_reset_success,
+                        "sequence_reset_requested": reset_sequence
                     },
                     message=f"Successfully synced {save_result.get('saved_count', 0)} campaigns from {len(source_results)} sources"
                 )
@@ -459,7 +478,9 @@ class CampaignHandler(ResponseMixin):
                         "source_results": source_results,
                         "save_errors": [],
                         "duration_seconds": duration.total_seconds(),
-                        "completed_at": end_time.isoformat()
+                        "completed_at": end_time.isoformat(),
+                        "sequence_reset": sequence_reset_success,
+                        "sequence_reset_requested": reset_sequence
                     },
                     message="No campaigns found from any source"
                 )
@@ -613,6 +634,98 @@ class CampaignHandler(ResponseMixin):
 
         except Exception as e:
             logger.error(f"❌ Unexpected error in get_blacklisted_campaigns handler: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def clear_all_campaign_products(self, request):
+        """
+        Remove all campaign products from the campaign products table.
+
+        This is a destructive operation that will delete ALL campaign products.
+        Use with extreme caution - typically for data reset or cleanup purposes.
+
+        Query Parameters:
+        - reset_sequence (optional): If 'true', resets the auto-increment sequence to start from 1
+        """
+        try:
+            from tiktok.models import CampaignProduct
+            from django.db import transaction, connection
+
+            # Check if sequence should be reset
+            reset_sequence = request.GET.get('reset_sequence', 'false').lower() == 'true'
+
+            # Get count before deletion for reporting
+            total_products_before = CampaignProduct.objects.count()
+
+            if total_products_before == 0:
+                logger.info("📭 Campaign products table is already empty")
+                return self.success_response(
+                    data={
+                        "products_deleted": 0,
+                        "products_before": 0,
+                        "products_after": 0,
+                        "table_status": "already_empty",
+                        "sequence_reset": False
+                    },
+                    message="Campaign products table was already empty. No action needed."
+                )
+
+            logger.warning(f"🗑️ DESTRUCTIVE OPERATION: About to delete {total_products_before} campaign products")
+            if reset_sequence:
+                logger.warning("🔄 SEQUENCE RESET: Will reset auto-increment sequence to start from 1")
+
+            # Perform deletion in a transaction for safety
+            with transaction.atomic():
+                # Delete all campaign products
+                deleted_count, deleted_details = CampaignProduct.objects.all().delete()
+
+                # Reset auto-increment sequence if requested
+                sequence_reset_success = False
+                if reset_sequence:
+                    try:
+                        with connection.cursor() as cursor:
+                            # Get the table name
+                            table_name = CampaignProduct._meta.db_table
+
+                            # Reset the auto-increment sequence (PostgreSQL syntax)
+                            cursor.execute(f"ALTER SEQUENCE {table_name}_id_seq RESTART WITH 1;")
+                            sequence_reset_success = True
+                            logger.info("✅ Auto-increment sequence reset to start from 1")
+                    except Exception as seq_error:
+                        logger.error(f"⚠️ Failed to reset sequence: {seq_error}")
+                        # Don't fail the entire operation if sequence reset fails
+                        sequence_reset_success = False
+
+                # Get count after deletion to verify
+                total_products_after = CampaignProduct.objects.count()
+
+            logger.info(f"✅ Successfully deleted {deleted_count} campaign products")
+            logger.info(f"📊 Deletion details: {deleted_details}")
+
+            # Prepare response data
+            response_data = {
+                "products_deleted": deleted_count,
+                "products_before": total_products_before,
+                "products_after": total_products_after,
+                "deletion_details": deleted_details,
+                "table_status": "cleared",
+                "operation": "clear_all_campaign_products",
+                "sequence_reset": sequence_reset_success if reset_sequence else False,
+                "sequence_reset_requested": reset_sequence
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully cleared all campaign products. Deleted {deleted_count} products from the database."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in clear_all_campaign_products handler: {type(e).__name__}: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(

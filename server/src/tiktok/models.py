@@ -8,6 +8,7 @@ from .tables.sample_product_matches import SampleProductMatch
 from .tables.affiliate_links import AffiliateLink
 from .tables.showcase_updates import ShowcaseUpdate
 from .tables.daily_metrics import DailyMetric
+from .tables.timeout_campaigns import TimeoutCampaign
 
 __all__ = [
     "TTCreator",
@@ -24,4 +25,5 @@ __all__ = [
     "AffiliateLink",
     "ShowcaseUpdate",
     "DailyMetric",
+    "TimeoutCampaign",
 ]

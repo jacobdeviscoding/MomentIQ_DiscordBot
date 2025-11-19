@@ -41,6 +41,107 @@ class CampaignProductService:
     def __init__(self):
         self.partner_api = PartnerAPI()
 
+    def _track_timeout_campaign(self, campaign_id: str, error_message: str):
+        """
+        Track a campaign that experienced a timeout error in the database.
+
+        Args:
+            campaign_id: Campaign ID that timed out
+            error_message: Full error message from the timeout
+        """
+        try:
+            from tiktok.models import TimeoutCampaign, Campaign
+            from django.utils import timezone
+            import re
+
+            # Extract timeout details from error message
+            timeout_type = 'FIRST_PAGE' if 'page_token=' not in error_message else 'PAGINATION'
+            http_status_code = 504 if '504' in error_message else None
+
+            # Try to extract page number and page size from error message
+            page_number = None
+            page_size = None
+
+            # Look for page information in the error message
+            page_match = re.search(r'page (\d+)', error_message, re.IGNORECASE)
+            if page_match:
+                page_number = int(page_match.group(1))
+
+            size_match = re.search(r'page_size=(\d+)', error_message)
+            if size_match:
+                page_size = int(size_match.group(1))
+
+            # Get campaign name if available
+            campaign_name = None
+            campaign_type = None
+            try:
+                campaign = Campaign.objects.filter(campaign_id=campaign_id).first()
+                if campaign:
+                    campaign_name = campaign.name
+                    campaign_type = campaign.campaign_type
+            except Exception:
+                pass  # Campaign might not exist in database yet
+
+            # Get or create timeout campaign record
+            timeout_campaign, created = TimeoutCampaign.objects.get_or_create(
+                campaign_id=campaign_id,
+                defaults={
+                    'campaign_name': campaign_name,
+                    'timeout_type': timeout_type,
+                    'page_number': page_number,
+                    'page_size': page_size,
+                    'error_message': error_message[:2000],  # Truncate if too long
+                    'http_status_code': http_status_code,
+                    'campaign_type': campaign_type,
+                    'failure_count': 1,
+                    'status': 'ACTIVE'
+                }
+            )
+
+            if not created:
+                # Update existing record
+                timeout_campaign.increment_failure(
+                    error_message=error_message[:2000],
+                    timeout_type=timeout_type,
+                    page_number=page_number,
+                    page_size=page_size,
+                    http_status_code=http_status_code
+                )
+
+            logger.info(f"📊 Tracked timeout for campaign {campaign_id} (failure #{timeout_campaign.failure_count})")
+
+        except Exception as tracking_error:
+            logger.error(f"❌ Failed to track timeout campaign {campaign_id}: {tracking_error}")
+            # Don't let tracking errors break the main sync process
+
+    def _mark_campaign_successful(self, campaign_id: str, product_count: int):
+        """
+        Mark a campaign as successfully synced in the timeout tracking system.
+
+        Args:
+            campaign_id: Campaign ID that was successfully synced
+            product_count: Number of products successfully retrieved
+        """
+        try:
+            from tiktok.models import TimeoutCampaign
+
+            # Check if this campaign was previously tracked as problematic
+            timeout_campaign = TimeoutCampaign.objects.filter(campaign_id=campaign_id).first()
+
+            if timeout_campaign:
+                # Mark as successful and update status
+                timeout_campaign.mark_successful(product_count)
+                logger.info(f"🎉 Campaign {campaign_id} marked as resolved (was problematic with {timeout_campaign.failure_count} failures)")
+
+                # Also remove from in-memory problematic campaigns list
+                if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
+                    del self.PROBLEMATIC_CAMPAIGNS[campaign_id]
+                    logger.info(f"🧹 Removed campaign {campaign_id} from in-memory problematic list")
+
+        except Exception as tracking_error:
+            logger.error(f"❌ Failed to mark campaign {campaign_id} as successful: {tracking_error}")
+            # Don't let tracking errors break the main sync process
+
     def _get_campaign_products_with_small_pages(self, campaign_id: str, initial_page_size: int = 50):
         """
         Get campaign products using consistent small page sizes to avoid timeouts.
@@ -458,7 +559,9 @@ class CampaignProductService:
                     elif failure_count >= 1:  # Use small pages for campaigns that failed before
                         logger.info(f"🔄 Using small page sizes for campaign {campaign_id} (previous failures: {failure_count})")
                         try:
-                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=50)
+                            # Use even smaller page size for campaigns with multiple failures
+                            small_page_size = 30 if failure_count >= 2 else 50
+                            products = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=small_page_size)
                             if products:
                                 logger.info(f"✅ Successfully retrieved {len(products)} products using small pages for campaign {campaign_id}")
                                 save_result = self.save_products_from_api(campaign_id, products)
@@ -519,10 +622,13 @@ class CampaignProductService:
 
                     # For campaigns with previous failures, try with smaller page size first
                     try:
+                        # Use progressively smaller page sizes based on failure count
+                        small_page_size = max(15, 30 - (failure_count * 5))  # 30, 25, 20, 15
+                        logger.info(f"🔄 Using adaptive small page size: {small_page_size} (based on {failure_count} failures)")
                         products_data = retry_tiktok_campaign_products_call(
                             self._get_campaign_products_with_small_pages,
                             campaign_id=campaign_id,
-                            initial_page_size=20
+                            initial_page_size=small_page_size
                         )
                     except Exception as small_page_error:
                         logger.warning(f"⚠️ Small page strategy failed for campaign {campaign_id}: {small_page_error}")
@@ -549,6 +655,10 @@ class CampaignProductService:
                         errors.extend(save_result['errors'])
                     
                     successful_campaigns += 1
+
+                    # Mark campaign as successfully synced in timeout tracking
+                    self._mark_campaign_successful(campaign_id, len(products_data))
+
                     logger.info(f"✅ Campaign {campaign_id}: {save_result['saved_count']} new, {save_result['updated_count']} updated")
                 else:
                     logger.warning(f"⚠️ No products found for campaign {campaign_id}")
@@ -568,6 +678,9 @@ class CampaignProductService:
                 if "504" in error_str and "Gateway Time-out" in error_str:
                     # Track this as a timeout campaign for analysis
                     timeout_campaigns.append(campaign_id)
+
+                    # Save timeout campaign to database for persistent tracking
+                    self._track_timeout_campaign(campaign_id, error_str)
 
                     # Check if this looks like a first-page failure (no page_token in URL)
                     if "page_token=" not in error_str:

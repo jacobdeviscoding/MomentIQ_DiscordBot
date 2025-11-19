@@ -1,5 +1,6 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, SyncSingleCampaignProductsView, SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, CleanupAllClosedDataView, GetBlacklistedCampaignsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView
+# REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
 
@@ -35,20 +36,22 @@ urlpatterns = [
         name="partner_sync_single_campaign_products",
     ),
     path(
-        "campaigns/products/sync-all-async/",
-        SyncAllCampaignProductsAsyncView.as_view(),
-        name="partner_sync_all_campaign_products_async",
+        "campaigns/products/clear-all/",
+        ClearAllCampaignProductsView.as_view(),
+        name="partner_clear_all_campaign_products",
     ),
-    path(
-        "campaigns/task-status/",
-        GetAsyncTaskStatusView.as_view(),
-        name="partner_get_async_task_status",
-    ),
-    path(
-        "campaigns/blacklisted/",
-        GetBlacklistedCampaignsView.as_view(),
-        name="partner_get_blacklisted_campaigns",
-    ),
+    # REMOVED: Async Campaign Products Sync API
+    # path(
+    #     "campaigns/products/sync-all-async/",
+    #     SyncAllCampaignProductsAsyncView.as_view(),
+    #     name="partner_sync_all_campaign_products_async",
+    # ),
+    # REMOVED: Get Async Task Status API
+    # path(
+    #     "campaigns/task-status/",
+    #     GetAsyncTaskStatusView.as_view(),
+    #     name="partner_get_async_task_status",
+    # ),
     path(
         "campaigns/products/match-samples/",
         MatchSampleProductsView.as_view(),
@@ -94,5 +97,15 @@ urlpatterns = [
         "campaigns/cleanup-all-closed/",
         CleanupAllClosedDataView.as_view(),
         name="partner_cleanup_all_closed_data",
+    ),
+    path(
+        "campaigns/timeout-campaigns/",
+        TimeoutCampaignsListView.as_view(),
+        name="partner_timeout_campaigns_list",
+    ),
+    path(
+        "campaigns/timeout-campaigns/retry/",
+        RetryTimeoutCampaignsView.as_view(),
+        name="partner_retry_timeout_campaigns",
     ),
 ]

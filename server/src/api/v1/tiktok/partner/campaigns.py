@@ -9,6 +9,7 @@ from drf_spectacular.openapi import AutoSchema
 from core.logger import logger
 from tiktok.handlers.campaigns import CampaignHandler
 from tiktok.services.affiliate_links import AffiliateLinkService
+from tiktok.models import TimeoutCampaign
 from core.constants import TIKTOK_CAMPAIGNS
 from tiktok.serializers.campaigns import (
     CampaignSearchSerializer,
@@ -241,18 +242,33 @@ class SyncAllCampaignsView(APIView):
 
         **What this endpoint does:**
         1. 🗑️ **Deletes all existing campaigns** from the database
-        2. 📥 **Fetches campaigns from multiple sources:**
+        2. 🔄 **Resets auto-increment sequence** (optional - starts IDs from 1)
+        3. 📥 **Fetches campaigns from multiple sources:**
            - EXCLUSIVE_TIKTOK_SHOP campaigns (JOINED, UNSPECIFIED)
            - MY_CAMPAIGNS (DEFAULT, ONGOING)
            - SELLER_CAMPAIGNS (JOINED, ONGOING)
            - GS_SELLING_CAMPAIGNS (DEFAULT, ONGOING)
-        3. 💾 **Saves all new campaigns** to the database
+        4. 💾 **Saves all new campaigns** to the database
+
+        **Query Parameters:**
+        - **reset_sequence** (optional): Set to 'false' to preserve auto-increment sequence
+          - Default: 'true' (new campaigns start from ID 1)
+          - If 'false': New campaigns continue from last ID
 
         **Use this endpoint to:**
-        - Refresh your entire campaigns catalog
+        - Refresh your entire campaigns catalog with clean IDs
         - Get the latest campaign data from TikTok
         - Clean up old/stale campaign records
         - Ensure your database matches TikTok's current campaigns
+
+        **Example Usage:**
+        ```bash
+        # Sync with sequence reset (default - campaigns start from ID 1)
+        POST /v1/tiktok/partner/campaigns/sync-all/
+
+        # Sync without sequence reset (preserve existing ID sequence)
+        POST /v1/tiktok/partner/campaigns/sync-all/?reset_sequence=false
+        ```
 
         **⚠️ Important:** This will remove ALL existing campaigns and replace them with fresh data from TikTok API.
         """,
@@ -293,7 +309,9 @@ class SyncAllCampaignsView(APIView):
                             ],
                             "save_errors": [],
                             "duration_seconds": 12.5,
-                            "completed_at": "2025-11-09T10:15:30.123456Z"
+                            "completed_at": "2025-11-09T10:15:30.123456Z",
+                            "sequence_reset": True,
+                            "sequence_reset_requested": True
                         },
                         "message": "Successfully synced 50 campaigns from 4 sources"
                     }
@@ -466,6 +484,147 @@ class SyncAllCampaignProductsView(APIView):
         This is the main API to keep your product catalog up-to-date.
         """
         return CampaignHandler().sync_all_campaign_products(request)
+
+
+class ClearAllCampaignProductsView(APIView):
+    """
+    Clear all campaign products from the database.
+
+    ⚠️ DESTRUCTIVE OPERATION - This will delete ALL campaign products.
+    Use with extreme caution and only for data reset or cleanup purposes.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_clear_all_campaign_products",
+        summary="🗑️ Clear All Campaign Products (DESTRUCTIVE)",
+        description="""
+        **⚠️ DESTRUCTIVE OPERATION: Remove all campaign products from the database.**
+
+        ## ⚠️ WARNING - READ CAREFULLY:
+        This endpoint will **PERMANENTLY DELETE ALL CAMPAIGN PRODUCTS** from the database.
+        This action **CANNOT BE UNDONE** without restoring from a backup.
+
+        ## What this API does:
+        1. 🗑️ Deletes ALL records from the campaign_products table
+        2. 🔄 Optionally resets auto-increment sequence to start from ID 1
+        3. 📊 Returns count of deleted products
+        4. ✅ Uses database transaction for safety
+        5. 📝 Logs the destructive operation for audit trail
+
+        ## Query Parameters:
+        - **reset_sequence** (optional): Set to 'true' to reset auto-increment sequence
+          - If 'true': Next inserted product will have ID = 1
+          - If 'false' (default): Next inserted product continues from last ID
+
+        ## Use Cases:
+        - **Data Reset**: Clear all products before a fresh sync
+        - **Cleanup**: Remove all products when changing data structure
+        - **Testing**: Clear test data in development environments
+        - **Migration**: Prepare for data migration or schema changes
+
+        ## Safety Features:
+        - ✅ Transaction-based deletion (atomic operation)
+        - ✅ Pre-deletion count verification
+        - ✅ Post-deletion count verification
+        - ✅ Optional sequence reset for clean restart
+        - ✅ Detailed logging for audit trail
+        - ✅ Returns detailed deletion statistics
+
+        ## Response includes:
+        - Number of products deleted
+        - Before/after counts for verification
+        - Deletion details and operation status
+        - Table status (cleared/already_empty)
+        - Sequence reset status and success
+
+        ## ⚠️ IMPORTANT NOTES:
+        - **Backup First**: Always backup your database before using this endpoint
+        - **Production Warning**: Use extreme caution in production environments
+        - **No Undo**: This operation cannot be reversed
+        - **Audit Trail**: All deletions are logged for compliance
+
+        ## Example Usage:
+        ```bash
+        # Clear all products (keep sequence)
+        DELETE /v1/tiktok/partner/campaigns/products/clear-all/
+
+        # Clear all products and reset sequence to start from ID 1
+        DELETE /v1/tiktok/partner/campaigns/products/clear-all/?reset_sequence=true
+        ```
+
+        ## Example Response:
+        ```json
+        {
+          "success": true,
+          "data": {
+            "products_deleted": 1247,
+            "products_before": 1247,
+            "products_after": 0,
+            "table_status": "cleared",
+            "operation": "clear_all_campaign_products",
+            "sequence_reset": true,
+            "sequence_reset_requested": true
+          },
+          "message": "Successfully cleared all campaign products. Deleted 1247 products from the database."
+        }
+        ```
+        """,
+        responses={
+            200: OpenApiResponse(
+                description="✅ All campaign products cleared successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "products_deleted": 1247,
+                            "products_before": 1247,
+                            "products_after": 0,
+                            "deletion_details": {
+                                "tiktok.CampaignProduct": 1247
+                            },
+                            "table_status": "cleared",
+                            "operation": "clear_all_campaign_products",
+                            "sequence_reset": True,
+                            "sequence_reset_requested": True
+                        },
+                        "message": "Successfully cleared all campaign products. Deleted 1247 products from the database."
+                    }
+                }
+            ),
+            200: OpenApiResponse(
+                description="📭 Table was already empty",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "products_deleted": 0,
+                            "products_before": 0,
+                            "products_after": 0,
+                            "table_status": "already_empty",
+                            "sequence_reset": False
+                        },
+                        "message": "Campaign products table was already empty. No action needed."
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def delete(self, request):
+        """
+        🗑️ Clear All Campaign Products (DESTRUCTIVE)
+
+        ⚠️ WARNING: This will permanently delete ALL campaign products from the database.
+        This action cannot be undone. Use with extreme caution.
+        """
+        return CampaignHandler().clear_all_campaign_products(request)
 
 
 class MatchSampleProductsView(APIView):
@@ -1794,3 +1953,667 @@ class SyncSingleCampaignProductsView(APIView):
         Sync all products for a single campaign with detailed debugging information.
         """
         return CampaignHandler().sync_single_campaign_products(request)
+
+
+class TimeoutCampaignsListView(APIView):
+    """
+    API endpoint to list campaigns that have experienced timeout errors.
+
+    This endpoint helps identify problematic campaigns that need special handling
+    and allows for targeted retry strategies.
+    """
+
+    permission_classes = [AllowAny]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    @extend_schema(
+        summary="📊 List Timeout Campaigns",
+        description="""List campaigns that have experienced timeout errors during product sync.
+
+        **What this endpoint returns:**
+        1. 📋 **All timeout campaigns** with failure details
+        2. 📊 **Statistics** about timeout patterns
+        3. 🎯 **Filtering options** by status, failure count, timeout type
+        4. 📈 **Sorting** by failure count, last timeout date
+
+        **Query Parameters:**
+        - **status** (optional): Filter by status (ACTIVE, RESOLVED, BLACKLISTED, INVESTIGATING)
+        - **min_failures** (optional): Minimum failure count (default: 1)
+        - **timeout_type** (optional): Filter by timeout type (FIRST_PAGE, PAGINATION, CONNECTION, READ_TIMEOUT)
+        - **campaign_type** (optional): Filter by campaign type (e.g., EXCLUSIVE_TIKTOK_SHOP)
+        - **limit** (optional): Number of results to return (default: 50, max: 500)
+        - **offset** (optional): Pagination offset (default: 0)
+
+        **Use this endpoint to:**
+        - Identify campaigns that consistently timeout
+        - Plan targeted retry strategies
+        - Monitor timeout patterns and trends
+        - Generate reports on problematic campaigns
+
+        **Example Usage:**
+        ```bash
+        # Get all active timeout campaigns
+        GET /v1/tiktok/partner/campaigns/timeout-campaigns/
+
+        # Get campaigns with 3+ failures
+        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?min_failures=3
+
+        # Get blacklisted campaigns
+        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?status=BLACKLISTED
+
+        # Get EXCLUSIVE_TIKTOK_SHOP timeout campaigns
+        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?campaign_type=EXCLUSIVE_TIKTOK_SHOP
+        ```
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="status",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by status (ACTIVE, RESOLVED, BLACKLISTED, INVESTIGATING)",
+                required=False,
+                enum=["ACTIVE", "RESOLVED", "BLACKLISTED", "INVESTIGATING"]
+            ),
+            OpenApiParameter(
+                name="min_failures",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Minimum failure count (default: 1)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="timeout_type",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by timeout type",
+                required=False,
+                enum=["FIRST_PAGE", "PAGINATION", "CONNECTION", "READ_TIMEOUT"]
+            ),
+            OpenApiParameter(
+                name="campaign_type",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by campaign type (e.g., EXCLUSIVE_TIKTOK_SHOP)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of results to return (default: 50, max: 500)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="offset",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Pagination offset (default: 0)",
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Timeout campaigns retrieved successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "timeout_campaigns": [
+                                {
+                                    "id": 1,
+                                    "campaign_id": "7493478275915876139",
+                                    "campaign_name": "Black Friday Electronics Sale",
+                                    "timeout_type": "FIRST_PAGE",
+                                    "failure_count": 3,
+                                    "status": "ACTIVE",
+                                    "last_timeout_at": "2025-11-19T10:30:00Z",
+                                    "first_timeout_at": "2025-11-15T08:15:00Z",
+                                    "page_number": 1,
+                                    "page_size": 50,
+                                    "products_retrieved": 0,
+                                    "http_status_code": 504,
+                                    "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                                    "estimated_product_count": 15000,
+                                    "days_since_first_timeout": 4,
+                                    "is_problematic": True
+                                }
+                            ],
+                            "statistics": {
+                                "total_timeout_campaigns": 25,
+                                "active_campaigns": 18,
+                                "resolved_campaigns": 5,
+                                "blacklisted_campaigns": 2,
+                                "by_timeout_type": {
+                                    "FIRST_PAGE": 12,
+                                    "PAGINATION": 13
+                                },
+                                "by_campaign_type": {
+                                    "EXCLUSIVE_TIKTOK_SHOP": 20,
+                                    "MY_CAMPAIGNS": 3,
+                                    "SELLER_CAMPAIGNS": 2
+                                }
+                            },
+                            "pagination": {
+                                "total": 25,
+                                "limit": 50,
+                                "offset": 0,
+                                "has_next": False,
+                                "has_previous": False,
+                                "returned": 25
+                            }
+                        },
+                        "message": "Retrieved 25 timeout campaigns"
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="❌ Invalid request parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": ["Invalid limit value. Must be between 1 and 500."],
+                        "message": "Invalid request parameters"
+                    }
+                }
+            )
+        },
+        tags=["TikTok Campaigns"]
+    )
+    def get(self, request):
+        """
+        List campaigns that have experienced timeout errors.
+        """
+        start_time = timezone.now()
+
+        try:
+            # Get query parameters
+            status_filter = request.GET.get('status')
+            min_failures = int(request.GET.get('min_failures', 1))
+            timeout_type = request.GET.get('timeout_type')
+            campaign_type = request.GET.get('campaign_type')
+            limit = int(request.GET.get('limit', 50))
+            offset = int(request.GET.get('offset', 0))
+
+            # Validate parameters
+            if limit < 1 or limit > 500:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid limit value. Must be between 1 and 500."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if min_failures < 1:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid min_failures value. Must be at least 1."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Build queryset with filters
+            queryset = TimeoutCampaign.objects.all()
+
+            if status_filter:
+                queryset = queryset.filter(status=status_filter)
+
+            if min_failures > 1:
+                queryset = queryset.filter(failure_count__gte=min_failures)
+
+            if timeout_type:
+                queryset = queryset.filter(timeout_type=timeout_type)
+
+            if campaign_type:
+                queryset = queryset.filter(campaign_type=campaign_type)
+
+            # Get total count before pagination
+            total_count = queryset.count()
+
+            # Apply ordering and pagination
+            timeout_campaigns = queryset.order_by('-failure_count', '-last_timeout_at')[offset:offset + limit]
+
+            # Serialize timeout campaigns
+            campaigns_data = []
+            for tc in timeout_campaigns:
+                campaigns_data.append({
+                    "id": tc.id,
+                    "campaign_id": tc.campaign_id,
+                    "campaign_name": tc.campaign_name,
+                    "timeout_type": tc.timeout_type,
+                    "failure_count": tc.failure_count,
+                    "status": tc.status,
+                    "last_timeout_at": tc.last_timeout_at.isoformat() if tc.last_timeout_at else None,
+                    "first_timeout_at": tc.first_timeout_at.isoformat() if tc.first_timeout_at else None,
+                    "page_number": tc.page_number,
+                    "page_size": tc.page_size,
+                    "products_retrieved": tc.products_retrieved,
+                    "http_status_code": tc.http_status_code,
+                    "campaign_type": tc.campaign_type,
+                    "estimated_product_count": tc.estimated_product_count,
+                    "last_successful_sync_at": tc.last_successful_sync_at.isoformat() if tc.last_successful_sync_at else None,
+                    "last_successful_product_count": tc.last_successful_product_count,
+                    "days_since_first_timeout": tc.days_since_first_timeout,
+                    "is_problematic": tc.is_problematic,
+                    "notes": tc.notes,
+                    "error_message": tc.error_message[:200] + "..." if len(tc.error_message) > 200 else tc.error_message
+                })
+
+            # Calculate statistics
+            all_timeout_campaigns = TimeoutCampaign.objects.all()
+            statistics = {
+                "total_timeout_campaigns": all_timeout_campaigns.count(),
+                "active_campaigns": all_timeout_campaigns.filter(status='ACTIVE').count(),
+                "resolved_campaigns": all_timeout_campaigns.filter(status='RESOLVED').count(),
+                "blacklisted_campaigns": all_timeout_campaigns.filter(status='BLACKLISTED').count(),
+                "investigating_campaigns": all_timeout_campaigns.filter(status='INVESTIGATING').count(),
+                "by_timeout_type": {},
+                "by_campaign_type": {},
+                "high_failure_campaigns": all_timeout_campaigns.filter(failure_count__gte=5).count(),
+                "recent_timeouts": all_timeout_campaigns.filter(
+                    last_timeout_at__gte=timezone.now() - timezone.timedelta(days=7)
+                ).count()
+            }
+
+            # Timeout type breakdown
+            for timeout_type_choice in ['FIRST_PAGE', 'PAGINATION', 'CONNECTION', 'READ_TIMEOUT']:
+                count = all_timeout_campaigns.filter(timeout_type=timeout_type_choice).count()
+                if count > 0:
+                    statistics["by_timeout_type"][timeout_type_choice] = count
+
+            # Campaign type breakdown
+            campaign_types = all_timeout_campaigns.values_list('campaign_type', flat=True).distinct()
+            for ct in campaign_types:
+                if ct:
+                    statistics["by_campaign_type"][ct] = all_timeout_campaigns.filter(campaign_type=ct).count()
+
+            # Calculate pagination info
+            has_next = (offset + limit) < total_count
+            has_previous = offset > 0
+
+            end_time = timezone.now()
+            response_time = end_time - start_time
+
+            logger.info(f"📊 Retrieved {len(campaigns_data)} timeout campaigns (total: {total_count}) in {response_time.total_seconds():.2f}s")
+
+            return Response({
+                "success": True,
+                "message": f"Retrieved {len(campaigns_data)} timeout campaigns",
+                "data": {
+                    "timeout_campaigns": campaigns_data,
+                    "statistics": statistics,
+                    "pagination": {
+                        "total": total_count,
+                        "limit": limit,
+                        "offset": offset,
+                        "has_next": has_next,
+                        "has_previous": has_previous,
+                        "returned": len(campaigns_data)
+                    }
+                },
+                "response_time": f"{response_time.total_seconds():.2f}s"
+            }, status=status.HTTP_200_OK)
+
+        except ValueError as ve:
+            logger.error(f"❌ Invalid parameter in timeout campaigns list: {ve}")
+            return Response({
+                "success": False,
+                "errors": [f"Invalid parameter: {str(ve)}"],
+                "message": "Invalid request parameters"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            logger.error(f"❌ Error retrieving timeout campaigns: {e}")
+            return Response({
+                "success": False,
+                "errors": [str(e)],
+                "message": "Failed to retrieve timeout campaigns"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class RetryTimeoutCampaignsView(APIView):
+    """
+    API endpoint to retry syncing products for campaigns that have experienced timeout errors.
+
+    This endpoint allows targeted retry of problematic campaigns with optimized settings.
+    """
+
+    permission_classes = [AllowAny]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    @extend_schema(
+        summary="🔄 Retry Timeout Campaigns",
+        description="""Retry syncing products for campaigns that have experienced timeout errors.
+
+        **What this endpoint does:**
+        1. 🎯 **Targets specific timeout campaigns** based on filters
+        2. 🔧 **Uses optimized settings** (small page sizes, extended timeouts)
+        3. 📊 **Tracks retry results** and updates timeout campaign status
+        4. 🛡️ **Applies safety limits** to prevent overwhelming the API
+
+        **Query Parameters:**
+        - **status** (optional): Only retry campaigns with specific status (default: ACTIVE)
+        - **max_failures** (optional): Only retry campaigns with failures <= this number (default: 10)
+        - **campaign_ids** (optional): Comma-separated list of specific campaign IDs to retry
+        - **limit** (optional): Maximum number of campaigns to retry (default: 10, max: 50)
+        - **force_small_pages** (optional): Force use of small page sizes (default: true)
+
+        **Safety Features:**
+        - Limited to 50 campaigns per request
+        - Uses small page sizes by default
+        - Skips blacklisted campaigns unless explicitly requested
+        - Tracks retry attempts to prevent infinite loops
+
+        **Example Usage:**
+        ```bash
+        # Retry all active timeout campaigns (up to 10)
+        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/
+
+        # Retry specific campaigns
+        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/?campaign_ids=7493478275915876139,7493419715589408555
+
+        # Retry campaigns with low failure counts
+        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/?max_failures=3&limit=20
+        ```
+
+        **⚠️ Important:** This endpoint uses optimized retry strategies but may still experience timeouts for very large campaigns.
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="status",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Only retry campaigns with this status (default: ACTIVE)",
+                required=False,
+                enum=["ACTIVE", "RESOLVED", "BLACKLISTED", "INVESTIGATING"]
+            ),
+            OpenApiParameter(
+                name="max_failures",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Only retry campaigns with failures <= this number (default: 10)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="campaign_ids",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Comma-separated list of specific campaign IDs to retry",
+                required=False
+            ),
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Maximum number of campaigns to retry (default: 10, max: 50)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="force_small_pages",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description="Force use of small page sizes (default: true)",
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Timeout campaigns retry completed",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "retry_summary": {
+                                "campaigns_attempted": 5,
+                                "campaigns_successful": 3,
+                                "campaigns_failed": 2,
+                                "total_products_synced": 1250,
+                                "campaigns_resolved": 2,
+                                "campaigns_still_problematic": 3
+                            },
+                            "campaign_results": [
+                                {
+                                    "campaign_id": "7493478275915876139",
+                                    "status": "SUCCESS",
+                                    "products_synced": 450,
+                                    "previous_failures": 3,
+                                    "retry_strategy": "small_pages_20",
+                                    "duration_seconds": 45.2,
+                                    "now_resolved": True
+                                },
+                                {
+                                    "campaign_id": "7493419715589408555",
+                                    "status": "TIMEOUT",
+                                    "products_synced": 0,
+                                    "previous_failures": 4,
+                                    "retry_strategy": "small_pages_15",
+                                    "error": "504 timeout on page 1",
+                                    "now_resolved": False
+                                }
+                            ],
+                            "recommendations": [
+                                "Campaign 7493419715589408555 should be investigated manually",
+                                "Consider blacklisting campaigns with 5+ consecutive failures"
+                            ]
+                        },
+                        "message": "Retry completed: 3/5 campaigns successful"
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="❌ Invalid request parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": ["Invalid limit value. Must be between 1 and 50."],
+                        "message": "Invalid request parameters"
+                    }
+                }
+            )
+        },
+        tags=["TikTok Campaigns"]
+    )
+    def post(self, request):
+        """
+        Retry syncing products for timeout campaigns.
+        """
+        start_time = timezone.now()
+
+        try:
+            # Get query parameters
+            status_filter = request.GET.get('status', 'ACTIVE')
+            max_failures = int(request.GET.get('max_failures', 10))
+            campaign_ids_param = request.GET.get('campaign_ids')
+            limit = int(request.GET.get('limit', 10))
+            force_small_pages = request.GET.get('force_small_pages', 'true').lower() == 'true'
+
+            # Validate parameters
+            if limit < 1 or limit > 50:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid limit value. Must be between 1 and 50."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Build queryset for timeout campaigns to retry
+            queryset = TimeoutCampaign.objects.all()
+
+            if campaign_ids_param:
+                # Specific campaign IDs requested
+                campaign_ids = [cid.strip() for cid in campaign_ids_param.split(',') if cid.strip()]
+                queryset = queryset.filter(campaign_id__in=campaign_ids)
+            else:
+                # Filter by status and failure count
+                queryset = queryset.filter(status=status_filter)
+                if max_failures > 0:
+                    queryset = queryset.filter(failure_count__lte=max_failures)
+
+            # Get campaigns to retry (ordered by failure count - try easier ones first)
+            timeout_campaigns = queryset.order_by('failure_count', '-last_timeout_at')[:limit]
+
+            if not timeout_campaigns:
+                return Response({
+                    "success": True,
+                    "message": "No timeout campaigns found matching the criteria",
+                    "data": {
+                        "retry_summary": {
+                            "campaigns_attempted": 0,
+                            "campaigns_successful": 0,
+                            "campaigns_failed": 0,
+                            "total_products_synced": 0,
+                            "campaigns_resolved": 0,
+                            "campaigns_still_problematic": 0
+                        },
+                        "campaign_results": [],
+                        "recommendations": ["No campaigns to retry with current filters"]
+                    }
+                }, status=status.HTTP_200_OK)
+
+            # Initialize retry tracking
+            retry_results = {
+                "campaigns_attempted": 0,
+                "campaigns_successful": 0,
+                "campaigns_failed": 0,
+                "total_products_synced": 0,
+                "campaigns_resolved": 0,
+                "campaigns_still_problematic": 0
+            }
+
+            campaign_results = []
+            recommendations = []
+
+            # Import campaign product service for retries
+            from tiktok.services.campaign_products import CampaignProductService
+            campaign_service = CampaignProductService()
+
+            logger.info(f"🔄 Starting retry for {len(timeout_campaigns)} timeout campaigns")
+
+            for timeout_campaign in timeout_campaigns:
+                campaign_id = timeout_campaign.campaign_id
+                retry_results["campaigns_attempted"] += 1
+
+                campaign_start_time = timezone.now()
+
+                try:
+                    # Determine retry strategy based on failure history
+                    if force_small_pages or timeout_campaign.failure_count >= 2:
+                        # Use very small page sizes for problematic campaigns
+                        page_size = max(10, 25 - (timeout_campaign.failure_count * 3))
+                        retry_strategy = f"small_pages_{page_size}"
+
+                        logger.info(f"🔄 Retrying campaign {campaign_id} with small pages (size: {page_size})")
+                        products = campaign_service._get_campaign_products_with_small_pages(
+                            campaign_id,
+                            initial_page_size=page_size
+                        )
+                    else:
+                        # Use normal strategy for campaigns with few failures
+                        retry_strategy = "normal"
+                        logger.info(f"🔄 Retrying campaign {campaign_id} with normal strategy")
+                        products = campaign_service.partner_api.get_campaign_products(campaign_id=campaign_id)
+
+                    # Save products if any were retrieved
+                    products_synced = 0
+                    if products:
+                        save_result = campaign_service.save_products_from_api(campaign_id, products)
+                        products_synced = save_result.get('saved_count', 0) + save_result.get('updated_count', 0)
+
+                        # Mark as successful
+                        timeout_campaign.mark_successful(len(products))
+                        retry_results["campaigns_successful"] += 1
+                        retry_results["campaigns_resolved"] += 1
+                        retry_results["total_products_synced"] += products_synced
+
+                        logger.info(f"✅ Campaign {campaign_id} retry successful: {products_synced} products")
+                    else:
+                        # No products found - still count as successful if no error
+                        timeout_campaign.mark_successful(0)
+                        retry_results["campaigns_successful"] += 1
+                        retry_results["campaigns_resolved"] += 1
+
+                        logger.info(f"✅ Campaign {campaign_id} retry successful: 0 products (empty campaign)")
+
+                    campaign_duration = (timezone.now() - campaign_start_time).total_seconds()
+
+                    campaign_results.append({
+                        "campaign_id": campaign_id,
+                        "status": "SUCCESS",
+                        "products_synced": products_synced,
+                        "previous_failures": timeout_campaign.failure_count,
+                        "retry_strategy": retry_strategy,
+                        "duration_seconds": round(campaign_duration, 2),
+                        "now_resolved": True
+                    })
+
+                except Exception as retry_error:
+                    # Retry failed
+                    error_str = str(retry_error)
+                    retry_results["campaigns_failed"] += 1
+                    retry_results["campaigns_still_problematic"] += 1
+
+                    # Update timeout campaign with new failure
+                    if "504" in error_str:
+                        timeout_campaign.increment_failure(
+                            error_message=error_str,
+                            timeout_type='FIRST_PAGE' if 'page_token=' not in error_str else 'PAGINATION'
+                        )
+
+                    campaign_duration = (timezone.now() - campaign_start_time).total_seconds()
+
+                    campaign_results.append({
+                        "campaign_id": campaign_id,
+                        "status": "TIMEOUT" if "504" in error_str else "ERROR",
+                        "products_synced": 0,
+                        "previous_failures": timeout_campaign.failure_count,
+                        "retry_strategy": retry_strategy,
+                        "error": error_str[:200],
+                        "duration_seconds": round(campaign_duration, 2),
+                        "now_resolved": False
+                    })
+
+                    logger.error(f"❌ Campaign {campaign_id} retry failed: {error_str}")
+
+                    # Add recommendations for problematic campaigns
+                    if timeout_campaign.failure_count >= 5:
+                        recommendations.append(f"Campaign {campaign_id} should be investigated manually (5+ failures)")
+                    elif timeout_campaign.failure_count >= 3:
+                        recommendations.append(f"Campaign {campaign_id} may need blacklisting (3+ failures)")
+
+            # Add general recommendations
+            if retry_results["campaigns_failed"] > retry_results["campaigns_successful"]:
+                recommendations.append("Consider investigating TikTok API performance or campaign sizes")
+
+            if retry_results["campaigns_still_problematic"] >= 3:
+                recommendations.append("Consider blacklisting campaigns with 5+ consecutive failures")
+
+            end_time = timezone.now()
+            total_duration = (end_time - start_time).total_seconds()
+
+            success_rate = (retry_results["campaigns_successful"] / retry_results["campaigns_attempted"] * 100) if retry_results["campaigns_attempted"] > 0 else 0
+
+            logger.info(f"🎉 Timeout campaigns retry completed: {retry_results['campaigns_successful']}/{retry_results['campaigns_attempted']} successful ({success_rate:.1f}%)")
+
+            return Response({
+                "success": True,
+                "message": f"Retry completed: {retry_results['campaigns_successful']}/{retry_results['campaigns_attempted']} campaigns successful",
+                "data": {
+                    "retry_summary": retry_results,
+                    "campaign_results": campaign_results,
+                    "recommendations": recommendations,
+                    "success_rate_percent": round(success_rate, 1),
+                    "total_duration_seconds": round(total_duration, 2)
+                }
+            }, status=status.HTTP_200_OK)
+
+        except ValueError as ve:
+            logger.error(f"❌ Invalid parameter in timeout campaigns retry: {ve}")
+            return Response({
+                "success": False,
+                "errors": [f"Invalid parameter: {str(ve)}"],
+                "message": "Invalid request parameters"
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception as e:
+            logger.error(f"❌ Error during timeout campaigns retry: {e}")
+            return Response({
+                "success": False,
+                "errors": [str(e)],
+                "message": "Failed to retry timeout campaigns"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

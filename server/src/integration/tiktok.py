@@ -1141,17 +1141,32 @@ class PartnerAPI(TikTokAuthMixin):
                     break
 
                 # Build additional parameters for URL
-                # Use progressive page size strategy: start small, then increase
-                if page_count == 1:
-                    page_size = 50  # Conservative first page (increased from 20)
-                elif page_count <= 5:
-                    page_size = 50  # Standard size for early pages
+                # Use adaptive page size strategy: reduce size if we've had failures
+                if consecutive_failures == 0:
+                    # No recent failures - use progressive sizing
+                    if page_count == 1:
+                        page_size = 50  # Conservative first page
+                    elif page_count <= 3:
+                        page_size = 50  # Standard size for early pages
+                    elif page_count <= 6:
+                        page_size = 75  # Moderate increase for mid pages
+                    else:
+                        page_size = 50  # Back to smaller size for later pages (avoid 504s)
                 else:
-                    page_size = 100  # Larger size for later pages (more efficient)
+                    # We've had failures - use smaller pages to avoid timeouts
+                    page_size = max(20, 50 - (consecutive_failures * 10))  # Reduce size with each failure
 
                 additional_params = {
                     "page_size": page_size
                 }
+
+                # Log page strategy for debugging
+                if consecutive_failures > 0:
+                    logger.info(f"📄 Page {page_count}: Using adaptive page_size={page_size} (failures: {consecutive_failures})")
+                elif page_count <= 3:
+                    logger.info(f"📄 Page {page_count}: Using page_size={page_size}")
+                elif page_count % 5 == 0:  # Log every 5th page for large campaigns
+                    logger.info(f"📄 Page {page_count}: Using page_size={page_size} (total products: {len(products)})")
 
                 # Add optional parameters if provided
                 if product_name:
@@ -1212,13 +1227,24 @@ class PartnerAPI(TikTokAuthMixin):
                     logger.error(f"🔍 Response status: {response.status_code}")
                     logger.error(f"🔍 Response text: {response.text[:500]}...")
 
-                    # For 504 errors on later pages, try to continue with partial results
-                    # Be more aggressive about accepting partial results for large campaigns
-                    if response.status_code == 504 and page_count > 1:
-                        logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing with {len(products)} products from previous pages")
-                        logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
-                        logger.info(f"💡 Campaign {campaign_id} appears to be very large - accepting partial results to avoid complete failure")
-                        break  # Exit pagination loop with partial results
+                    # Enhanced 504 timeout handling
+                    if response.status_code == 504:
+                        if page_count > 1:
+                            # We have some products already - accept partial results
+                            logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing with {len(products)} products from previous pages")
+                            logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
+                            logger.info(f"💡 Campaign {campaign_id} appears to be very large - accepting partial results to avoid complete failure")
+
+                            # Try one more time with smaller page size if we haven't exceeded failure limit
+                            if consecutive_failures < max_consecutive_failures and page_size > 20:
+                                logger.info(f"🔄 Attempting retry with smaller page size (current: {page_size} -> new: 20)")
+                                continue  # Retry with smaller page size
+                            else:
+                                break  # Exit pagination loop with partial results
+                        else:
+                            # First page failed - this is more serious
+                            logger.error(f"🚫 First page timed out (504) for campaign {campaign_id} - campaign may be too large")
+                            raise RequestException(f"First page timeout (504): Campaign {campaign_id} may be too large")
                     else:
                         raise RequestException(f"HTTP error: {str(http_error)}")
 
@@ -1226,14 +1252,22 @@ class PartnerAPI(TikTokAuthMixin):
                     consecutive_failures += 1
                     logger.error(f"❌ Request timeout/connection error on page {page_count}: {timeout_error}")
 
-                    # For timeout errors on later pages, try to continue with partial results
-                    # Be more aggressive about accepting partial results for large campaigns
+                    # Enhanced timeout error handling
                     if page_count > 1:
+                        # We have some products already - accept partial results
                         logger.warning(f"⚠️ Page {page_count} timed out, but continuing with {len(products)} products from previous pages")
                         logger.warning(f"🔄 Consecutive failures: {consecutive_failures}/{max_consecutive_failures}")
                         logger.info(f"💡 Campaign {campaign_id} appears to be very large - accepting partial results to avoid complete failure")
-                        break  # Exit pagination loop with partial results
+
+                        # Try one more time with smaller page size if we haven't exceeded failure limit
+                        if consecutive_failures < max_consecutive_failures and page_size > 20:
+                            logger.info(f"🔄 Attempting retry with smaller page size (current: {page_size} -> new: 20)")
+                            continue  # Retry with smaller page size
+                        else:
+                            break  # Exit pagination loop with partial results
                     else:
+                        # First page failed - this is more serious
+                        logger.error(f"🚫 First page timed out for campaign {campaign_id} - campaign may be too large")
                         raise RequestException(f"TikTok API timeout/connection error: {str(timeout_error)}")
 
                 except RequestException:
