@@ -165,3 +165,56 @@ class CampaignService:
         }
         
         return stats
+
+    def update_product_counts(self, campaign_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+        """
+        Update product counts for campaigns.
+
+        Args:
+            campaign_ids: Optional list of specific campaign IDs to update. If None, updates all campaigns.
+
+        Returns:
+            Dictionary with update results
+        """
+        logger.info(f"🔢 Starting product count update for campaigns")
+
+        if campaign_ids:
+            # Update specific campaigns
+            campaigns = Campaign.objects.filter(campaign_id__in=campaign_ids)
+            logger.info(f"📋 Updating product counts for {len(campaign_ids)} specific campaigns")
+        else:
+            # Update all campaigns
+            campaigns = Campaign.objects.all()
+            logger.info(f"📋 Updating product counts for all campaigns")
+
+        updated_count = 0
+        errors = []
+
+        for campaign in campaigns:
+            try:
+                old_count = campaign.product_count
+                new_count = campaign.update_product_count()
+
+                if old_count != new_count:
+                    logger.info(f"🔄 Updated {campaign.name} ({campaign.campaign_id}): {old_count} → {new_count} products")
+                    updated_count += 1
+                else:
+                    logger.debug(f"✅ {campaign.name} ({campaign.campaign_id}): product count unchanged ({new_count})")
+
+            except Exception as e:
+                error_msg = f"Error updating product count for campaign {campaign.campaign_id}: {str(e)}"
+                logger.error(f"❌ {error_msg}")
+                errors.append(error_msg)
+                continue
+
+        result = {
+            "campaigns_processed": campaigns.count(),
+            "campaigns_updated": updated_count,
+            "errors": errors
+        }
+
+        logger.info(f"🔢 Product count update completed: {updated_count} campaigns updated")
+        if errors:
+            logger.warning(f"⚠️ {len(errors)} errors occurred during update")
+
+        return result

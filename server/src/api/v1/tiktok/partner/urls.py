@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, ClearAllCampaignProductsSafeView, TimeoutCampaignsListView, RetryTimeoutCampaignsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -40,10 +40,26 @@ urlpatterns = [
         ClearAllCampaignProductsView.as_view(),
         name="partner_clear_all_campaign_products",
     ),
+    # New campaign-type-specific sync APIs
     path(
-        "campaigns/products/clear-all-safe/",
-        ClearAllCampaignProductsSafeView.as_view(),
-        name="partner_clear_all_campaign_products_safe",
+        "campaigns/products/sync-exclusive-tiktok-shop/",
+        SyncExclusiveTikTokShopProductsView.as_view(),
+        name="partner_sync_exclusive_tiktok_shop_products",
+    ),
+    path(
+        "campaigns/products/sync-seller-campaigns/",
+        SyncSellerCampaignsProductsView.as_view(),
+        name="partner_sync_seller_campaigns_products",
+    ),
+    path(
+        "campaigns/products/sync-gs-selling-campaigns/",
+        SyncGSSellingCampaignsProductsView.as_view(),
+        name="partner_sync_gs_selling_campaigns_products",
+    ),
+    path(
+        "campaigns/products/sync-other-campaign-types/",
+        SyncOtherCampaignTypesProductsView.as_view(),
+        name="partner_sync_other_campaign_types_products",
     ),
     # REMOVED: Async Campaign Products Sync API
     # path(
@@ -112,5 +128,10 @@ urlpatterns = [
         "campaigns/timeout-campaigns/retry/",
         RetryTimeoutCampaignsView.as_view(),
         name="partner_retry_timeout_campaigns",
+    ),
+    path(
+        "campaigns/update-product-counts/",
+        UpdateCampaignProductCountsView.as_view(),
+        name="partner_update_campaign_product_counts",
     ),
 ]

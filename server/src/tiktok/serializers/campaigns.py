@@ -52,6 +52,9 @@ class CampaignSerializer(serializers.Serializer):
     campaign_end_time = serializers.IntegerField(
         help_text="Campaign end time as Unix timestamp"
     )
+    product_count = serializers.IntegerField(
+        help_text="Number of products associated with this campaign"
+    )
 
 
 class CampaignDataSerializer(serializers.Serializer):

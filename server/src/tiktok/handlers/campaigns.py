@@ -142,6 +142,12 @@ class CampaignHandler(ResponseMixin):
                 campaign_type=campaign_type
             )
 
+            # Update product counts for the saved campaigns
+            if campaign_ids:
+                logger.info(f"🔢 Updating product counts for {len(campaign_ids)} campaigns")
+                product_count_result = campaign_service.update_product_counts(campaign_ids)
+                save_result["product_count_update"] = product_count_result
+
             # Prepare response data with extracted IDs and save results
             response_data = {
                 "campaigns": result,  # Complete TikTok API response
@@ -540,6 +546,190 @@ class CampaignHandler(ResponseMixin):
                 errors={"error": str(e)},
             )
 
+    def sync_exclusive_tiktok_shop_products(self, request):
+        """
+        Sync products for EXCLUSIVE_TIKTOK_SHOP campaigns only.
+
+        Uses specific filtering rules:
+        - campaign_type: EXCLUSIVE_TIKTOK_SHOP
+        - query_type_filter: AVAILABLE or JOINED
+        - status: UNSPECIFIED
+        """
+        try:
+            from tiktok.services.campaign_products import CampaignProductService
+
+            campaign_product_service = CampaignProductService()
+
+            # Fetch and save products for EXCLUSIVE_TIKTOK_SHOP campaigns only
+            result = campaign_product_service.fetch_and_save_campaign_products_by_type(
+                campaign_type="EXCLUSIVE_TIKTOK_SHOP",
+                query_type_filters=["AVAILABLE", "JOINED"],
+                status_filters=["UNSPECIFIED"]
+            )
+
+            # Prepare response data
+            response_data = {
+                "campaigns_processed": result.get('total_campaigns', 0),
+                "campaigns_successful": result.get('successful_campaigns', 0),
+                "campaigns_failed": result.get('failed_campaigns', 0),
+                "total_products_saved": result.get('total_products_saved', 0),
+                "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                "query_type_filter": "AVAILABLE,JOINED",
+                "status_filter": "UNSPECIFIED",
+                "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} EXCLUSIVE_TIKTOK_SHOP campaigns"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error in sync_exclusive_tiktok_shop_products: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def sync_seller_campaigns_products(self, request):
+        """
+        Sync products for SELLER_CAMPAIGNS only.
+
+        Uses specific filtering rules:
+        - campaign_type: SELLER_CAMPAIGNS
+        - query_type_filter: MARKETPLACE or JOINED
+        - status: READY, UPCOMING, ONGOING, or CLOSED
+        """
+        try:
+            from tiktok.services.campaign_products import CampaignProductService
+
+            campaign_product_service = CampaignProductService()
+
+            # Fetch and save products for SELLER_CAMPAIGNS only
+            result = campaign_product_service.fetch_and_save_campaign_products_by_type(
+                campaign_type="SELLER_CAMPAIGNS",
+                query_type_filters=["MARKETPLACE", "JOINED"],
+                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+            )
+
+            # Prepare response data
+            response_data = {
+                "campaigns_processed": result.get('total_campaigns', 0),
+                "campaigns_successful": result.get('successful_campaigns', 0),
+                "campaigns_failed": result.get('failed_campaigns', 0),
+                "total_products_saved": result.get('total_products_saved', 0),
+                "campaign_type": "SELLER_CAMPAIGNS",
+                "query_type_filter": "MARKETPLACE,JOINED",
+                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} SELLER_CAMPAIGNS"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error in sync_seller_campaigns_products: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def sync_gs_selling_campaigns_products(self, request):
+        """
+        Sync products for GS_SELLING_CAMPAIGNS only.
+
+        Uses specific filtering rules:
+        - campaign_type: GS_SELLING_CAMPAIGNS
+        - query_type_filter: DEFAULT
+        - status: READY, UPCOMING, ONGOING, or CLOSED
+        """
+        try:
+            from tiktok.services.campaign_products import CampaignProductService
+
+            campaign_product_service = CampaignProductService()
+
+            # Fetch and save products for GS_SELLING_CAMPAIGNS only
+            result = campaign_product_service.fetch_and_save_campaign_products_by_type(
+                campaign_type="GS_SELLING_CAMPAIGNS",
+                query_type_filters=["DEFAULT"],
+                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+            )
+
+            # Prepare response data
+            response_data = {
+                "campaigns_processed": result.get('total_campaigns', 0),
+                "campaigns_successful": result.get('successful_campaigns', 0),
+                "campaigns_failed": result.get('failed_campaigns', 0),
+                "total_products_saved": result.get('total_products_saved', 0),
+                "campaign_type": "GS_SELLING_CAMPAIGNS",
+                "query_type_filter": "DEFAULT",
+                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} GS_SELLING_CAMPAIGNS"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error in sync_gs_selling_campaigns_products: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def sync_other_campaign_types_products(self, request):
+        """
+        Sync products for all other campaign types (not EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, or GS_SELLING_CAMPAIGNS).
+
+        Uses specific filtering rules:
+        - campaign_type: All others
+        - query_type_filter: DEFAULT
+        - status: READY, UPCOMING, ONGOING, or CLOSED
+        """
+        try:
+            from tiktok.services.campaign_products import CampaignProductService
+
+            campaign_product_service = CampaignProductService()
+
+            # Fetch and save products for other campaign types
+            result = campaign_product_service.fetch_and_save_campaign_products_by_type(
+                campaign_type="OTHER",  # Special flag for other types
+                query_type_filters=["DEFAULT"],
+                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+            )
+
+            # Prepare response data
+            response_data = {
+                "campaigns_processed": result.get('total_campaigns', 0),
+                "campaigns_successful": result.get('successful_campaigns', 0),
+                "campaigns_failed": result.get('failed_campaigns', 0),
+                "total_products_saved": result.get('total_products_saved', 0),
+                "campaign_types_processed": result.get('campaign_types_processed', []),
+                "query_type_filter": "DEFAULT",
+                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} other campaign types"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error in sync_other_campaign_types_products: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
     def match_sample_products(self, request):
         """
         Match new sample applications with campaign products.
@@ -691,14 +881,27 @@ class CampaignHandler(ResponseMixin):
 
                     logger.info(f"🗑️ Deleting {actual_count_before} campaign products using efficient bulk deletion...")
 
+                    # Handle foreign key constraints by deleting referencing records first
+                    logger.info("🔗 Checking for foreign key references...")
+
+                    # Delete sample product matches that reference campaign products
+                    try:
+                        cursor.execute("DELETE FROM tiktok_sample_product_matches WHERE campaign_product_record_id IS NOT NULL")
+                        sample_matches_deleted = cursor.rowcount
+                        if sample_matches_deleted > 0:
+                            logger.info(f"🗑️ Deleted {sample_matches_deleted} sample product matches to resolve foreign key constraints")
+                    except Exception as fk_error:
+                        logger.warning(f"⚠️ Could not delete sample product matches: {fk_error}")
+                        # Continue anyway, the main deletion might still work
+
                     # Efficient bulk deletion using TRUNCATE (fastest) or DELETE (safer)
                     if reset_sequence:
                         # Use TRUNCATE for maximum efficiency when resetting sequence
-                        # TRUNCATE is much faster than DELETE for large tables
+                        # TRUNCATE is much faster than DELETE for large tables and handles CASCADE
                         cursor.execute(f"TRUNCATE TABLE {table_name} RESTART IDENTITY CASCADE")
                         deleted_count = actual_count_before
                         sequence_reset_success = True
-                        logger.info(f"✅ Used TRUNCATE for maximum efficiency - deleted {deleted_count} products and reset sequence")
+                        logger.info(f"✅ Used TRUNCATE CASCADE for maximum efficiency - deleted {deleted_count} products and reset sequence")
                     else:
                         # Use DELETE without loading records into memory
                         cursor.execute(f"DELETE FROM {table_name}")
@@ -758,179 +961,6 @@ class CampaignHandler(ResponseMixin):
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(
-                success=False,
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                errors={"error": str(e)},
-            )
-
-    def clear_all_campaign_products_safe(self, request):
-        """
-        Safely remove all campaign products using batch processing.
-
-        This method deletes products in batches to prevent server crashes
-        and provides progress tracking for large datasets.
-
-        Query Parameters:
-        - batch_size (optional): Number of products to delete per batch (default: 1000, max: 5000)
-        - delay_ms (optional): Milliseconds to wait between batches (default: 100)
-        - reset_sequence (optional): If 'true', resets the auto-increment sequence to start from 1
-        """
-        try:
-            import time
-            from tiktok.models import CampaignProduct
-            from django.db import transaction, connection
-
-            # Get and validate parameters
-            try:
-                batch_size = int(request.GET.get('batch_size', 1000))
-                delay_ms = int(request.GET.get('delay_ms', 100))
-                reset_sequence = request.GET.get('reset_sequence', 'false').lower() == 'true'
-            except ValueError as ve:
-                return self.error_response(
-                    message="Invalid parameter values",
-                    success=False,
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors={"parameter_error": str(ve)},
-                )
-
-            # Validate batch_size
-            if batch_size < 100 or batch_size > 5000:
-                return self.error_response(
-                    message="Invalid batch_size",
-                    success=False,
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors={"batch_size": "batch_size must be between 100 and 5000"},
-                )
-
-            # Validate delay_ms
-            if delay_ms < 0 or delay_ms > 5000:
-                return self.error_response(
-                    message="Invalid delay_ms",
-                    success=False,
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors={"delay_ms": "delay_ms must be between 0 and 5000"},
-                )
-
-            # Get initial count
-            total_products_before = CampaignProduct.objects.count()
-
-            if total_products_before == 0:
-                logger.info("📭 Campaign products table is already empty")
-                return self.success_response(
-                    data={
-                        "products_deleted": 0,
-                        "products_before": 0,
-                        "products_after": 0,
-                        "batches_processed": 0,
-                        "table_status": "already_empty",
-                        "sequence_reset": False
-                    },
-                    message="Campaign products table was already empty. No action needed."
-                )
-
-            logger.info(f"🛡️ SAFE BATCH DELETION: Starting deletion of {total_products_before} products in batches of {batch_size}")
-            if reset_sequence:
-                logger.info("🔄 SEQUENCE RESET: Will reset auto-increment sequence after deletion")
-
-            start_time = time.time()
-            total_deleted = 0
-            batch_count = 0
-            batch_times = []
-            total_delay_time = 0
-
-            # Process deletions in batches
-            while True:
-                batch_start_time = time.time()
-
-                with transaction.atomic():
-                    # Get a batch of IDs to delete (more efficient than deleting objects directly)
-                    batch_ids = list(
-                        CampaignProduct.objects.values_list('id', flat=True)[:batch_size]
-                    )
-
-                    if not batch_ids:
-                        # No more products to delete
-                        break
-
-                    # Delete the batch using raw SQL for efficiency
-                    with connection.cursor() as cursor:
-                        table_name = CampaignProduct._meta.db_table
-                        id_list = ','.join(map(str, batch_ids))
-                        cursor.execute(f"DELETE FROM {table_name} WHERE id IN ({id_list})")
-                        batch_deleted = cursor.rowcount
-
-                    total_deleted += batch_deleted
-                    batch_count += 1
-
-                    batch_end_time = time.time()
-                    batch_duration_ms = (batch_end_time - batch_start_time) * 1000
-                    batch_times.append(batch_duration_ms)
-
-                    logger.info(f"🔄 Batch {batch_count}: Deleted {batch_deleted} products in {batch_duration_ms:.1f}ms (total: {total_deleted})")
-
-                # Add delay between batches to prevent server overload
-                if delay_ms > 0:
-                    time.sleep(delay_ms / 1000.0)
-                    total_delay_time += delay_ms
-
-            # Reset auto-increment sequence if requested
-            sequence_reset_success = False
-            if reset_sequence and total_deleted > 0:
-                try:
-                    with connection.cursor() as cursor:
-                        table_name = CampaignProduct._meta.db_table
-                        cursor.execute(f"ALTER SEQUENCE {table_name}_id_seq RESTART WITH 1")
-                        sequence_reset_success = True
-                        logger.info("✅ Auto-increment sequence reset to start from 1")
-                except Exception as seq_error:
-                    logger.error(f"❌ Failed to reset sequence: {seq_error}")
-                    sequence_reset_success = False
-
-            # Get final count to verify
-            total_products_after = CampaignProduct.objects.count()
-            end_time = time.time()
-            total_duration = end_time - start_time
-
-            # Calculate performance statistics
-            performance_stats = {
-                "fastest_batch_ms": min(batch_times) if batch_times else 0,
-                "slowest_batch_ms": max(batch_times) if batch_times else 0,
-                "average_batch_ms": sum(batch_times) / len(batch_times) if batch_times else 0,
-                "total_delay_time_ms": total_delay_time
-            }
-
-            logger.info(f"✅ Safe batch deletion completed: {total_deleted} products deleted in {batch_count} batches")
-            logger.info(f"📊 Total duration: {total_duration:.2f}s, Average batch time: {performance_stats['average_batch_ms']:.1f}ms")
-
-            # Prepare response data
-            response_data = {
-                "products_deleted": total_deleted,
-                "products_before": total_products_before,
-                "products_after": total_products_after,
-                "batches_processed": batch_count,
-                "batch_size": batch_size,
-                "total_duration_seconds": round(total_duration, 2),
-                "average_batch_time_ms": round(performance_stats['average_batch_ms'], 1),
-                "deletion_method": "BATCH_DELETE",
-                "sequence_reset": sequence_reset_success if reset_sequence else False,
-                "sequence_reset_requested": reset_sequence,
-                "performance_optimized": True,
-                "performance_stats": {
-                    "fastest_batch_ms": round(performance_stats['fastest_batch_ms'], 1),
-                    "slowest_batch_ms": round(performance_stats['slowest_batch_ms'], 1),
-                    "total_delay_time_ms": total_delay_time
-                }
-            }
-
-            return self.success_response(
-                data=response_data,
-                message=f"Successfully cleared {total_deleted:,} campaign products in {batch_count} batches"
-            )
-
-        except Exception as e:
-            logger.error(f"❌ Error during safe campaign products deletion: {e}")
-            return self.error_response(
-                message="Failed to clear campaign products safely",
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
@@ -1416,4 +1446,57 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
                 message="Single campaign products sync failed"
+            )
+
+    def update_campaign_product_counts(self, request):
+        """
+        Update product counts for campaigns.
+
+        Args:
+            request: HTTP request with optional campaign_ids parameter
+
+        Returns:
+            Response with update results
+        """
+        logger.info("🔢 Starting campaign product counts update")
+
+        try:
+            # Get campaign IDs from query parameters
+            campaign_ids_param = request.GET.get('campaign_ids')
+            campaign_ids = None
+
+            if campaign_ids_param:
+                campaign_ids = [cid.strip() for cid in campaign_ids_param.split(',') if cid.strip()]
+                logger.info(f"📋 Updating product counts for specific campaigns: {campaign_ids}")
+            else:
+                logger.info("📋 Updating product counts for all campaigns")
+
+            # Update product counts using the campaign service
+            result = self.campaign_service.update_product_counts(campaign_ids)
+
+            # Prepare success message
+            if result["campaigns_updated"] > 0:
+                message = f"Successfully updated product counts for {result['campaigns_updated']} out of {result['campaigns_processed']} campaigns"
+            else:
+                message = f"All {result['campaigns_processed']} campaigns already have correct product counts"
+
+            logger.info(f"✅ {message}")
+
+            return Response(
+                success=True,
+                data=result,
+                message=message,
+                status_code=status.HTTP_200_OK
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error updating campaign product counts: {e}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                errors={"error": str(e)},
+                message="Failed to update campaign product counts",
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
             )

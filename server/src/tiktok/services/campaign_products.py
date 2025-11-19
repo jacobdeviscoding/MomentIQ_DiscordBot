@@ -451,7 +451,21 @@ class CampaignProductService:
             "skipped_count": skipped_count,
             "errors": errors
         }
-        
+
+        # Update product count for the campaign after saving products
+        if saved_count > 0 or updated_count > 0:
+            try:
+                campaign = Campaign.objects.get(campaign_id=campaign_id)
+                new_count = campaign.update_product_count()
+                logger.info(f"🔢 Updated product count for campaign {campaign_id}: {new_count} products")
+                result["product_count_updated"] = new_count
+            except Campaign.DoesNotExist:
+                logger.warning(f"⚠️ Campaign {campaign_id} not found in database, skipping product count update")
+                result["product_count_updated"] = None
+            except Exception as e:
+                logger.error(f"❌ Failed to update product count for campaign {campaign_id}: {e}")
+                result["product_count_updated"] = None
+
         logger.info(f"💾 Campaign {campaign_id} products save result: {result}")
         return result
 
@@ -745,7 +759,138 @@ class CampaignProductService:
 
         logger.info(f"🎉 Completed processing all campaigns: {result}")
         return result
-    
+
+    def fetch_and_save_campaign_products_by_type(self, campaign_type: str, query_type_filters: List[str], status_filters: List[str]) -> Dict[str, Any]:
+        """
+        Fetch products for campaigns of a specific type with specific filtering rules.
+
+        Args:
+            campaign_type: Type of campaigns to process (EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, GS_SELLING_CAMPAIGNS, or OTHER)
+            query_type_filters: List of query_type_filter values to use
+            status_filters: List of status values to include
+
+        Returns:
+            Dict with statistics for this campaign type
+        """
+        logger.info(f"🚀 Starting to fetch products for {campaign_type} campaigns")
+
+        # Get campaigns based on type
+        if campaign_type == "OTHER":
+            # Get campaigns that don't match the 3 specific types
+            campaign_queryset = Campaign.objects.exclude(
+                campaign_type__in=["EXCLUSIVE_TIKTOK_SHOP", "SELLER_CAMPAIGNS", "GS_SELLING_CAMPAIGNS"]
+            ).filter(status__in=status_filters)
+            logger.info(f"📊 Processing OTHER campaign types (excluding EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, GS_SELLING_CAMPAIGNS)")
+        else:
+            # Get campaigns of specific type
+            campaign_queryset = Campaign.objects.filter(
+                campaign_type=campaign_type,
+                status__in=status_filters
+            )
+            logger.info(f"📊 Processing {campaign_type} campaigns with status in {status_filters}")
+
+        # Get campaign IDs and types
+        campaigns_data = list(campaign_queryset.values('campaign_id', 'campaign_type'))
+        campaign_ids = [c['campaign_id'] for c in campaigns_data]
+        campaign_types_processed = list(set(c['campaign_type'] for c in campaigns_data))
+
+        # Log filtering results
+        total_campaigns_in_db = Campaign.objects.count()
+        filtered_campaigns = len(campaign_ids)
+
+        logger.info(f"📊 Campaign filtering results:")
+        logger.info(f"   • Total campaigns in database: {total_campaigns_in_db}")
+        logger.info(f"   • {campaign_type} campaigns to process: {filtered_campaigns}")
+        logger.info(f"   • Campaign types found: {campaign_types_processed}")
+        logger.info(f"   • Query type filters: {query_type_filters}")
+        logger.info(f"   • Status filters: {status_filters}")
+
+        if not campaign_ids:
+            logger.warning(f"📭 No {campaign_type} campaigns found with the specified filters")
+            return {
+                "total_campaigns": 0,
+                "successful_campaigns": 0,
+                "failed_campaigns": 0,
+                "total_products_saved": 0,
+                "total_products_updated": 0,
+                "campaign_types_processed": [],
+                "errors": []
+            }
+
+        # Process campaigns with type-specific rules
+        successful_campaigns = 0
+        failed_campaigns = 0
+        total_products_saved = 0
+        total_products_updated = 0
+        errors = []
+
+        for i, campaign_id in enumerate(campaign_ids, 1):
+            logger.info(f"🔄 Processing campaign {i}/{len(campaign_ids)}: {campaign_id}")
+
+            try:
+                # Determine query_type_filter and status for this campaign type
+                # For now, use the first filter in the list (can be enhanced later)
+                query_type_filter = query_type_filters[0] if query_type_filters else "DEFAULT"
+
+                # Use the TikTok API rules for this campaign type
+                if campaign_type == "EXCLUSIVE_TIKTOK_SHOP":
+                    # Use AVAILABLE or JOINED, status UNSPECIFIED
+                    api_params = {
+                        "query_type_filter": query_type_filter,  # AVAILABLE or JOINED
+                        "status": "UNSPECIFIED"
+                    }
+                elif campaign_type in ["SELLER_CAMPAIGNS", "GS_SELLING_CAMPAIGNS", "OTHER"]:
+                    # Use provided filters
+                    api_params = {
+                        "query_type_filter": query_type_filter,
+                        "status": status_filters[0] if status_filters else "READY"  # Use first status
+                    }
+                else:
+                    # Default parameters
+                    api_params = {
+                        "query_type_filter": "DEFAULT",
+                        "status": "READY"
+                    }
+
+                logger.info(f"🎯 Using API parameters for {campaign_type}: {api_params}")
+
+                # Fetch and save products for this campaign
+                result = self.fetch_and_save_products_for_campaign(campaign_id, **api_params)
+
+                if result["success"]:
+                    successful_campaigns += 1
+                    total_products_saved += result.get("products_saved", 0)
+                    total_products_updated += result.get("products_updated", 0)
+                    logger.info(f"✅ Campaign {campaign_id}: {result.get('products_saved', 0)} saved, {result.get('products_updated', 0)} updated")
+                else:
+                    failed_campaigns += 1
+                    error_msg = f"Campaign {campaign_id}: {result.get('error', 'Unknown error')}"
+                    errors.append(error_msg)
+                    logger.error(f"❌ {error_msg}")
+
+            except Exception as e:
+                failed_campaigns += 1
+                error_msg = f"Campaign {campaign_id}: Exception - {str(e)}"
+                errors.append(error_msg)
+                logger.error(f"💥 {error_msg}")
+
+            # Add small delay between campaigns
+            if i < len(campaign_ids):
+                time.sleep(1)
+
+        result = {
+            "total_campaigns": len(campaign_ids),
+            "successful_campaigns": successful_campaigns,
+            "failed_campaigns": failed_campaigns,
+            "total_products_saved": total_products_saved,
+            "total_products_updated": total_products_updated,
+            "campaign_types_processed": campaign_types_processed,
+            "errors": errors
+        }
+
+        logger.info(f"🎉 Completed processing {campaign_type} campaigns: {result}")
+        return result
+
     def get_products_by_campaign(self, campaign_id: str) -> List[CampaignProduct]:
         """Get all products for a specific campaign"""
         return list(CampaignProduct.objects.filter(campaign_id=campaign_id))

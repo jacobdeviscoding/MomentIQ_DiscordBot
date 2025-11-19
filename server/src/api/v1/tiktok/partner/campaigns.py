@@ -89,22 +89,6 @@ class GetCampaignsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_campaigns",
         summary="Get Campaigns",
-        description="""Retrieve campaigns for TikTok affiliate partner with campaign IDs.
-
-        **Validation Rules:**
-        - For `campaign_type="EXCLUSIVE_TIKTOK_SHOP"`:
-          - `query_type_filter` must be "AVAILABLE" or "JOINED"
-          - `status` must be "UNSPECIFIED"
-        - For `campaign_type="SELLER_CAMPAIGNS"`:
-          - `query_type_filter` must be "MARKETPLACE" or "JOINED"
-          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
-        - For `campaign_type="GS_SELLING_CAMPAIGNS"`:
-          - `query_type_filter` must be "DEFAULT"
-          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
-        - For other campaign types:
-          - `query_type_filter` can be "DEFAULT"
-          - `status` can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
-        """,
         request=CampaignSearchSerializer,
         responses={
             200: OpenApiResponse(
@@ -148,7 +132,6 @@ class GetCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_campaign_products",
         summary="Get Campaign Products",
-        description="Retrieve products for a specific TikTok affiliate partner campaign",
         parameters=[
             OpenApiParameter(
                 name="campaign_id",
@@ -238,40 +221,7 @@ class SyncAllCampaignsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_sync_all_campaigns",
         summary="🔄 Sync All Campaigns",
-        description="""Sync all campaigns from TikTok API by clearing existing data and fetching fresh campaigns.
 
-        **What this endpoint does:**
-        1. 🗑️ **Deletes all existing campaigns** from the database
-        2. 🔄 **Resets auto-increment sequence** (optional - starts IDs from 1)
-        3. 📥 **Fetches campaigns from multiple sources:**
-           - EXCLUSIVE_TIKTOK_SHOP campaigns (JOINED, UNSPECIFIED)
-           - MY_CAMPAIGNS (DEFAULT, ONGOING)
-           - SELLER_CAMPAIGNS (JOINED, ONGOING)
-           - GS_SELLING_CAMPAIGNS (DEFAULT, ONGOING)
-        4. 💾 **Saves all new campaigns** to the database
-
-        **Query Parameters:**
-        - **reset_sequence** (optional): Set to 'false' to preserve auto-increment sequence
-          - Default: 'true' (new campaigns start from ID 1)
-          - If 'false': New campaigns continue from last ID
-
-        **Use this endpoint to:**
-        - Refresh your entire campaigns catalog with clean IDs
-        - Get the latest campaign data from TikTok
-        - Clean up old/stale campaign records
-        - Ensure your database matches TikTok's current campaigns
-
-        **Example Usage:**
-        ```bash
-        # Sync with sequence reset (default - campaigns start from ID 1)
-        POST /v1/tiktok/partner/campaigns/sync-all/
-
-        # Sync without sequence reset (preserve existing ID sequence)
-        POST /v1/tiktok/partner/campaigns/sync-all/?reset_sequence=false
-        ```
-
-        **⚠️ Important:** This will remove ALL existing campaigns and replace them with fresh data from TikTok API.
-        """,
         request=EmptySerializer,
         responses={
             200: OpenApiResponse(
@@ -350,72 +300,7 @@ class SyncAllCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_sync_all_campaign_products",
         summary="🔄 Sync All Campaign Products",
-        description="""
-        **Automatically fetch and store products for ALL campaigns in the database with enhanced error handling.**
 
-        ## What this API does:
-        1. 📋 Gets all campaign IDs from the Campaign table in database
-        2. 🔄 Calls TikTok Partner API for each campaign to get its products (with enhanced retry mechanism)
-        3. 💾 Saves/updates all products in the CampaignProduct table
-        4. 📊 Returns comprehensive statistics about the sync process
-
-        ## 🛡️ Enhanced Error Handling (NEW):
-        - **504 Gateway Timeout**: Automatically retried up to 5 times with exponential backoff
-        - **502/503 Server Errors**: Smart retry with increasing delays (2s→4s→8s→16s)
-        - **Circuit Breaker**: Protects against API overload, preserves existing data during outages
-        - **Data Protection**: Backup-and-restore mechanism prevents data loss during API failures
-
-        ## Use Cases:
-        - **Daily Sync**: Run this daily to keep product data up-to-date (now more reliable!)
-        - **Initial Setup**: First-time sync to populate product database
-        - **Manual Refresh**: Trigger when you need fresh product data
-
-        ## Expected Process:
-        - If you have 53 campaigns in database, this will make 53 API calls
-        - Each campaign may have 1-100+ products
-        - All products will be saved with complete details (pricing, inventory, commissions, etc.)
-        - Duplicate products are automatically handled (update existing)
-
-        ## Response includes:
-        - Total campaigns processed
-        - Success/failure counts
-        - Number of products saved/updated
-        - Detailed error messages if any
-        - Overall success rate percentage
-
-        ## Automation Options:
-
-        ### 🔄 Manual Trigger (This API)
-        - Use this Swagger endpoint for immediate sync
-        - Perfect for testing or one-time updates
-        - Returns detailed results immediately
-
-        ### ⏰ Automated Scheduling (Recommended)
-        **Django Management Command:**
-        ```bash
-        # Daily sync at 2 AM via cron
-        0 2 * * * python manage.py sync_campaign_products
-
-        # Test run (dry run)
-        python manage.py sync_campaign_products --dry-run --verbose
-        ```
-
-        **Docker/Kubernetes:**
-        - Set up CronJob for daily execution
-        - Run during off-peak hours (2-4 AM)
-        - Monitor logs and success rates
-
-        ### 📅 Recommended Schedule:
-        - **Daily**: Best for most use cases (fresh data, manageable load)
-        - **Twice daily**: For high-frequency product updates
-        - **Weekly**: For stable catalogs with infrequent changes
-        - **After campaign sync**: Always run after syncing campaigns
-
-        ⚠️ **Performance Notes**:
-        - Takes 2-10 minutes for 50+ campaigns
-        - TikTok API rate limits may apply
-        - Consider running during off-peak hours
-        """,
         responses={
             200: OpenApiResponse(
                 description="✅ Campaign products sync completed successfully",
@@ -486,6 +371,198 @@ class SyncAllCampaignProductsView(APIView):
         return CampaignHandler().sync_all_campaign_products(request)
 
 
+class SyncExclusiveTikTokShopProductsView(APIView):
+    """
+    Sync products for EXCLUSIVE_TIKTOK_SHOP campaigns only.
+
+    Uses specific rules: query_type_filter="AVAILABLE" or "JOINED", status="UNSPECIFIED"
+    """
+    permission_classes = [AllowAny]
+
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_exclusive_tiktok_shop_products",
+        summary="🏪 Sync EXCLUSIVE_TIKTOK_SHOP Campaign Products",
+
+        responses={
+            200: OpenApiResponse(
+                description="✅ EXCLUSIVE_TIKTOK_SHOP products synced successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_processed": 15,
+                            "campaigns_successful": 14,
+                            "campaigns_failed": 1,
+                            "total_products_saved": 1247,
+                            "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                            "query_type_filter": "AVAILABLE,JOINED",
+                            "status_filter": "UNSPECIFIED",
+                            "success_rate": "93.3%"
+                        },
+                        "message": "Successfully synced products for 14 out of 15 EXCLUSIVE_TIKTOK_SHOP campaigns"
+                    }
+                }
+            )
+        }
+    )
+    def post(self, request):
+        """
+        🏪 Sync EXCLUSIVE_TIKTOK_SHOP Campaign Products
+
+        Processes only EXCLUSIVE_TIKTOK_SHOP campaigns with specific filtering rules.
+        """
+        return CampaignHandler().sync_exclusive_tiktok_shop_products(request)
+
+
+class SyncSellerCampaignsProductsView(APIView):
+    """
+    Sync products for SELLER_CAMPAIGNS only.
+
+    Uses specific rules: query_type_filter="MARKETPLACE" or "JOINED", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    """
+    permission_classes = [AllowAny]
+
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_seller_campaigns_products",
+        summary="🛍️ Sync SELLER_CAMPAIGNS Products",
+
+        responses={
+            200: OpenApiResponse(
+                description="✅ SELLER_CAMPAIGNS products synced successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_processed": 28,
+                            "campaigns_successful": 26,
+                            "campaigns_failed": 2,
+                            "total_products_saved": 2156,
+                            "campaign_type": "SELLER_CAMPAIGNS",
+                            "query_type_filter": "MARKETPLACE,JOINED",
+                            "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                            "success_rate": "92.9%"
+                        },
+                        "message": "Successfully synced products for 26 out of 28 SELLER_CAMPAIGNS"
+                    }
+                }
+            )
+        }
+    )
+    def post(self, request):
+        """
+        🛍️ Sync SELLER_CAMPAIGNS Products
+
+        Processes only SELLER_CAMPAIGNS with marketplace-specific filtering rules.
+        """
+        return CampaignHandler().sync_seller_campaigns_products(request)
+
+
+class SyncGSSellingCampaignsProductsView(APIView):
+    """
+    Sync products for GS_SELLING_CAMPAIGNS only.
+
+    Uses specific rules: query_type_filter="DEFAULT", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    """
+    permission_classes = [AllowAny]
+
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_gs_selling_campaigns_products",
+        summary="🌟 Sync GS_SELLING_CAMPAIGNS Products",
+
+        responses={
+            200: OpenApiResponse(
+                description="✅ GS_SELLING_CAMPAIGNS products synced successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_processed": 12,
+                            "campaigns_successful": 11,
+                            "campaigns_failed": 1,
+                            "total_products_saved": 856,
+                            "campaign_type": "GS_SELLING_CAMPAIGNS",
+                            "query_type_filter": "DEFAULT",
+                            "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                            "success_rate": "91.7%"
+                        },
+                        "message": "Successfully synced products for 11 out of 12 GS_SELLING_CAMPAIGNS"
+                    }
+                }
+            )
+        }
+    )
+    def post(self, request):
+        """
+        🌟 Sync GS_SELLING_CAMPAIGNS Products
+
+        Processes only GS_SELLING_CAMPAIGNS with default filtering rules.
+        """
+        return CampaignHandler().sync_gs_selling_campaigns_products(request)
+
+
+class SyncOtherCampaignTypesProductsView(APIView):
+    """
+    Sync products for all other campaign types.
+
+    Uses specific rules: query_type_filter="DEFAULT", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    """
+    permission_classes = [AllowAny]
+
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_other_campaign_types_products",
+        summary="🔄 Sync Other Campaign Types Products",
+
+        responses={
+            200: OpenApiResponse(
+                description="✅ Other campaign types products synced successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_processed": 8,
+                            "campaigns_successful": 7,
+                            "campaigns_failed": 1,
+                            "total_products_saved": 423,
+                            "campaign_types_processed": ["BRAND_CAMPAIGNS", "INFLUENCER_CAMPAIGNS"],
+                            "query_type_filter": "DEFAULT",
+                            "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                            "success_rate": "87.5%"
+                        },
+                        "message": "Successfully synced products for 7 out of 8 other campaign types"
+                    }
+                }
+            )
+        }
+    )
+    def post(self, request):
+        """
+        🔄 Sync Other Campaign Types Products
+
+        Processes all campaign types not covered by the other 3 specific APIs.
+        """
+        return CampaignHandler().sync_other_campaign_types_products(request)
+
+
 class ClearAllCampaignProductsView(APIView):
     """
     Clear all campaign products from the database.
@@ -504,78 +581,7 @@ class ClearAllCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_clear_all_campaign_products",
         summary="🗑️ Clear All Campaign Products (DESTRUCTIVE)",
-        description="""
-        **⚠️ DESTRUCTIVE OPERATION: Remove all campaign products from the database.**
 
-        ## ⚠️ WARNING - READ CAREFULLY:
-        This endpoint will **PERMANENTLY DELETE ALL CAMPAIGN PRODUCTS** from the database.
-        This action **CANNOT BE UNDONE** without restoring from a backup.
-
-        ## What this API does:
-        1. 🗑️ Deletes ALL records from the campaign_products table
-        2. 🔄 Optionally resets auto-increment sequence to start from ID 1
-        3. 📊 Returns count of deleted products
-        4. ✅ Uses database transaction for safety
-        5. 📝 Logs the destructive operation for audit trail
-
-        ## Query Parameters:
-        - **reset_sequence** (optional): Set to 'true' to reset auto-increment sequence
-          - If 'true': Next inserted product will have ID = 1
-          - If 'false' (default): Next inserted product continues from last ID
-
-        ## Use Cases:
-        - **Data Reset**: Clear all products before a fresh sync
-        - **Cleanup**: Remove all products when changing data structure
-        - **Testing**: Clear test data in development environments
-        - **Migration**: Prepare for data migration or schema changes
-
-        ## Safety Features:
-        - ✅ Transaction-based deletion (atomic operation)
-        - ✅ Pre-deletion count verification
-        - ✅ Post-deletion count verification
-        - ✅ Optional sequence reset for clean restart
-        - ✅ Detailed logging for audit trail
-        - ✅ Returns detailed deletion statistics
-
-        ## Response includes:
-        - Number of products deleted
-        - Before/after counts for verification
-        - Deletion details and operation status
-        - Table status (cleared/already_empty)
-        - Sequence reset status and success
-
-        ## ⚠️ IMPORTANT NOTES:
-        - **Backup First**: Always backup your database before using this endpoint
-        - **Production Warning**: Use extreme caution in production environments
-        - **No Undo**: This operation cannot be reversed
-        - **Audit Trail**: All deletions are logged for compliance
-
-        ## Example Usage:
-        ```bash
-        # Clear all products (keep sequence)
-        DELETE /v1/tiktok/partner/campaigns/products/clear-all/
-
-        # Clear all products and reset sequence to start from ID 1
-        DELETE /v1/tiktok/partner/campaigns/products/clear-all/?reset_sequence=true
-        ```
-
-        ## Example Response:
-        ```json
-        {
-          "success": true,
-          "data": {
-            "products_deleted": 1247,
-            "products_before": 1247,
-            "products_after": 0,
-            "table_status": "cleared",
-            "operation": "clear_all_campaign_products",
-            "sequence_reset": true,
-            "sequence_reset_requested": true
-          },
-          "message": "Successfully cleared all campaign products. Deleted 1247 products from the database."
-        }
-        ```
-        """,
         responses={
             200: OpenApiResponse(
                 description="✅ All campaign products cleared successfully",
@@ -627,137 +633,6 @@ class ClearAllCampaignProductsView(APIView):
         return CampaignHandler().clear_all_campaign_products(request)
 
 
-class ClearAllCampaignProductsSafeView(APIView):
-    """
-    Safely clear all campaign products from the database using batch deletion.
-
-    This is a safer alternative to the regular clear-all API that processes
-    deletions in batches to avoid overwhelming the server.
-    """
-    permission_classes = [AllowAny]
-
-    # Add empty serializer to fix drf-spectacular warning
-    class EmptySerializer(serializers.Serializer):
-        pass
-    serializer_class = EmptySerializer
-
-    @extend_schema(
-        tags=[TIKTOK_CAMPAIGNS],
-        operation_id="tt_partner_clear_all_campaign_products_safe",
-        summary="🛡️ Safely Clear All Campaign Products (Batch Processing)",
-        description="""
-        **🛡️ SAFE BATCH DELETION: Remove all campaign products using batch processing.**
-
-        ## 🛡️ Why Use This Safe Version:
-        - **Prevents server crashes** by processing deletions in small batches
-        - **Lower CPU usage** compared to bulk deletion
-        - **Progress tracking** with real-time status updates
-        - **Interruptible** - can be stopped if needed
-        - **Memory efficient** - doesn't load all records at once
-
-        ## How It Works:
-        1. 📊 Counts total products to delete
-        2. 🔄 Deletes products in batches (default: 1000 per batch)
-        3. 📈 Reports progress after each batch
-        4. 🛡️ Uses small delays between batches to prevent server overload
-        5. ✅ Optionally resets sequence after all batches complete
-
-        ## Query Parameters:
-        - **batch_size** (optional): Number of products to delete per batch (default: 1000, max: 5000)
-        - **delay_ms** (optional): Milliseconds to wait between batches (default: 100)
-        - **reset_sequence** (optional): Set to 'true' to reset auto-increment sequence
-
-        ## Use Cases:
-        - **Large datasets** (>100K products) that crash the regular API
-        - **Production environments** where server stability is critical
-        - **Gradual cleanup** without impacting other operations
-        - **Monitored deletion** with progress tracking
-
-        ## Example Usage:
-        ```bash
-        # Safe deletion with default settings
-        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/
-
-        # Custom batch size and delay
-        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/?batch_size=500&delay_ms=200
-
-        # Safe deletion with sequence reset
-        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/?reset_sequence=true
-        ```
-
-        **⚠️ Note:** This method is slower but much safer for large datasets.
-        """,
-        parameters=[
-            OpenApiParameter(
-                name="batch_size",
-                type=int,
-                location=OpenApiParameter.QUERY,
-                description="Number of products to delete per batch (default: 1000, max: 5000)",
-                required=False
-            ),
-            OpenApiParameter(
-                name="delay_ms",
-                type=int,
-                location=OpenApiParameter.QUERY,
-                description="Milliseconds to wait between batches (default: 100)",
-                required=False
-            ),
-            OpenApiParameter(
-                name="reset_sequence",
-                type=str,
-                location=OpenApiParameter.QUERY,
-                description="Set to 'true' to reset auto-increment sequence",
-                required=False,
-                enum=["true", "false"]
-            ),
-        ],
-        responses={
-            200: OpenApiResponse(
-                description="✅ All campaign products cleared safely",
-                examples={
-                    "application/json": {
-                        "success": True,
-                        "data": {
-                            "products_deleted": 125000,
-                            "products_before": 125000,
-                            "products_after": 0,
-                            "batches_processed": 125,
-                            "batch_size": 1000,
-                            "total_duration_seconds": 45.2,
-                            "average_batch_time_ms": 361,
-                            "deletion_method": "BATCH_DELETE",
-                            "sequence_reset": True,
-                            "performance_stats": {
-                                "fastest_batch_ms": 280,
-                                "slowest_batch_ms": 450,
-                                "total_delay_time_ms": 12500
-                            }
-                        },
-                        "message": "Successfully cleared 125,000 campaign products in 125 batches"
-                    }
-                }
-            ),
-            400: OpenApiResponse(
-                description="❌ Invalid parameters",
-                examples={
-                    "application/json": {
-                        "success": False,
-                        "errors": ["batch_size must be between 100 and 5000"],
-                        "message": "Invalid request parameters"
-                    }
-                }
-            )
-        }
-    )
-    def delete(self, request):
-        """
-        🛡️ Safely Clear All Campaign Products using batch processing.
-
-        This method processes deletions in batches to prevent server crashes.
-        """
-        return CampaignHandler().clear_all_campaign_products_safe(request)
-
-
 class MatchSampleProductsView(APIView):
     permission_classes = [AllowAny]
 
@@ -770,47 +645,7 @@ class MatchSampleProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_match_sample_products",
         summary="🔍 Match Sample Applications with Campaign Products",
-        description="""
-        **Match new sample applications with campaign products based on product IDs.**
 
-        ## What this API does:
-        1. 📋 Gets new sample applications from the database
-        2. 🔍 Searches campaign products for matching product IDs (sample_product_id = product_id)
-        3. 💾 Creates SampleProductMatch records with creator info, commission rates, and product details
-        4. 📊 Returns comprehensive matching statistics
-
-        ## Matching Process:
-        - For each sample application, searches campaign products by product ID
-        - If match found, creates/updates SampleProductMatch record with:
-          - Creator information (username, Discord ID)
-          - Sample application data (commission rates, sample product ID)
-          - Campaign product data (pricing, inventory, category, etc.)
-          - Match metadata (status, date, references)
-
-        ## Use Cases:
-        - **Daily Processing**: Run after getting new sample applications
-        - **Batch Matching**: Process multiple sample applications at once
-        - **Creator Tracking**: Track which creators requested which products
-        - **Commission Analysis**: Compare sample vs campaign commission rates
-
-        ## Query Parameters:
-        - `limit` (optional): Limit number of sample applications to process (for testing)
-
-        ## Response includes:
-        - Total sample applications processed
-        - Number of matches found/created/updated
-        - Applications with no matches
-        - Overall statistics about all matches in database
-        - Detailed error messages if any
-
-        ## Expected Workflow:
-        1. **Get sample applications** (daily sync)
-        2. **Sync campaign products** (daily sync)
-        3. **Run this matching API** (after both syncs complete)
-        4. **Use matched data** for creator notifications, commission tracking, etc.
-
-        ⚠️ **Note**: Requires both sample applications and campaign products to be synced first.
-        """,
         parameters=[
             OpenApiParameter(
                 name='limit',
@@ -916,34 +751,7 @@ class SyncAllCampaignProductsAsyncView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_sync_all_campaign_products_async",
         summary="🚀 Sync All Campaign Products (Async)",
-        description="""
-        **Start asynchronous sync of campaign products to avoid timeout issues.**
 
-        ## What this API does:
-        1. 🚀 Starts a background Celery task to sync all campaign products
-        2. ⚡ Returns immediately with a task ID (no waiting for completion)
-        3. 📋 Use the task ID to check status and get results later
-
-        ## Why use this instead of the regular sync?
-        - **No timeout issues**: Nginx 10-minute timeout won't affect this
-        - **Background processing**: Task runs in Celery worker, not web server
-        - **Better monitoring**: Can check progress and get detailed results
-        - **Scalable**: Multiple sync tasks can run simultaneously
-
-        ## How to use:
-        1. **Start sync**: Call this endpoint to get a task ID
-        2. **Check status**: Use the task ID with the status endpoint
-        3. **Get results**: Task result includes all sync statistics
-
-        ## Response includes:
-        - Task ID for status checking
-        - Confirmation that task started
-        - Instructions for checking status
-
-        ## Next steps:
-        Use the task ID with `GET /v1/tiktok/partner/campaigns/task-status/?task_id=<task_id>`
-        to check progress and get final results.
-        """,
         responses={
             200: OpenApiResponse(
                 description="✅ Async sync task started successfully",
@@ -983,30 +791,7 @@ class GetAsyncTaskStatusView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_async_task_status",
         summary="📊 Get Async Task Status",
-        description="""
-        **Check the status and results of a background task.**
 
-        ## What this API does:
-        1. 📋 Takes a task ID from the async sync endpoint
-        2. 🔍 Checks the current status of the background task
-        3. 📊 Returns results when task is complete
-
-        ## Task Status Values:
-        - **PENDING**: Task is waiting to start
-        - **STARTED**: Task is currently running
-        - **SUCCESS**: Task completed successfully
-        - **FAILURE**: Task failed with an error
-        - **RETRY**: Task is being retried
-
-        ## Response includes:
-        - Current task status
-        - Whether task is ready (completed)
-        - Full results when task is successful
-        - Error details if task failed
-
-        ## Usage:
-        Poll this endpoint every 30-60 seconds until `ready: true`
-        """,
         parameters=[
             OpenApiParameter(
                 name="task_id",
@@ -1068,16 +853,7 @@ class GetBlacklistedCampaignsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_blacklisted_campaigns",
         summary="Get Blacklisted Campaigns",
-        description="""Get campaigns that have been blacklisted due to consistent first-page failures.
 
-        This endpoint returns:
-        - List of blacklisted campaigns with failure counts
-        - Total number of blacklisted campaigns
-        - Number of campaigns that will be skipped (failure count >= 3)
-
-        Campaigns are automatically blacklisted after 3 consecutive first-page 504 timeout failures
-        to improve overall sync performance by avoiding campaigns that consistently fail.
-        """,
         responses={
             200: OpenApiResponse(
                 description="Blacklisted campaigns retrieved successfully",
@@ -1118,32 +894,7 @@ class GenerateAffiliateLinkView(APIView):
         tags=["🔗 Affiliate Links"],
         operation_id="generate_affiliate_link",
         summary="🔗 Generate Affiliate Link",
-        description="""
-        Generate a TikTok affiliate partner campaign product promotion link.
 
-        **Use Cases:**
-        - Test affiliate link generation with specific commission rates
-        - Generate links manually for testing
-        - Test API integration with TikTok Partner API
-
-        **Commission Rate Format:**
-        - Use integers (e.g., 1000 = 10.00%, 2200 = 22.00%, 2500 = 25.00%)
-        - Higher rates provide better creator earnings
-
-        **Requirements:**
-        - Valid campaign_id and product_id from TikTok
-        - Partner authentication must be configured
-        - Creator matchmaking cipher must be available
-
-        **Example Request:**
-        ```json
-        {
-          "campaign_id": "7373988288167036678",
-          "product_id": "1730064726487763199",
-          "creator_commission_rate": 2500
-        }
-        ```
-        """,
         request=GenerateAffiliateLinkSerializer,
         responses={
             200: OpenApiResponse(description="Affiliate link generated successfully"),
@@ -1247,18 +998,7 @@ class GetAllCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_get_all_campaign_products",
         summary="Get All Campaign Products",
-        description="""Get all campaign products stored in the database.
 
-        This endpoint returns all products from the campaign_products table with optional filtering.
-        Products include pricing, commission rates, inventory, and complete product details.
-
-        **Features:**
-        - Pagination support (limit/offset)
-        - Filtering by campaign_id, shop_name, review_status, category_id
-        - Search by product name
-        - Commission rates displayed as percentages
-        - Formatted pricing information
-        """,
         parameters=[
             OpenApiParameter(
                 name="limit",
@@ -1552,33 +1292,6 @@ class CleanupDuplicateCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_cleanup_duplicate_campaign_products",
         summary="🧹 Clean Up Duplicate Campaign Products",
-        description="""
-        Clean up duplicate campaign products in the database.
-
-        **Logic:**
-        1. **Group by product_id** - Find products with the same product ID across different campaigns
-        2. **Keep most recent** - Prioritize records with latest `last_synced_at` timestamp
-        3. **Keep higher commission rates** - When commission rates differ, keep the higher calculated commission rate
-        4. **Remove duplicates** - Delete lower commission rate and older duplicate records
-
-        **Example:**
-        ```
-        Before cleanup:
-        - Product 1729424049650962861 in Campaign A: 27% commission (Nov 6, 7:21 AM)
-        - Product 1729424049650962861 in Campaign B: 19% commission (Nov 6, 7:15 AM)
-        - Product 1729424049650962861 in Campaign C: 23% commission (Nov 3, 12:37 AM)
-
-        After cleanup:
-        - Product 1729424049650962861 in Campaign A: 27% commission (Nov 6, 7:21 AM) ✅ KEPT
-        - Product 1729424049650962861 in Campaign B: 19% commission (Nov 6, 7:15 AM) ✅ KEPT
-        - Product 1729424049650962861 in Campaign C: 23% commission (Nov 3, 12:37 AM) ❌ REMOVED
-        ```
-
-        **Safety:**
-        - Dry run mode available with `?dry_run=true`
-        - Detailed logging of all operations
-        - Backup recommendations before cleanup
-        """,
         parameters=[
             OpenApiParameter(
                 name="dry_run",
@@ -1654,43 +1367,6 @@ class CleanupClosedCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_cleanup_closed_campaign_products",
         summary="Clean Up CLOSED Campaign Products",
-        description="""
-        Clean up campaign products from CLOSED campaigns.
-
-        CLOSED campaigns are no longer active, so their products should be removed
-        to keep the database clean and avoid processing ended campaigns.
-
-        ### 🎯 **What This Does:**
-        1. **Identifies CLOSED campaigns** in the database
-        2. **Finds all products** associated with those campaigns
-        3. **Removes the products** (or shows what would be removed in dry-run mode)
-        4. **Reports cleanup statistics**
-
-        ### 📊 **Query Parameters:**
-        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
-
-        ### ✅ **Use Cases:**
-        - **Database maintenance**: Remove outdated products from ended campaigns
-        - **Performance optimization**: Reduce database size and query overhead
-        - **Data hygiene**: Keep only active campaign products
-        - **Testing**: Use dry_run=true to preview cleanup results
-
-        ### 🔧 **Examples:**
-        ```bash
-        # Preview what would be cleaned up (safe)
-        POST /v1/tiktok/partner/campaigns/products/cleanup-closed/?dry_run=true
-
-        # Actually perform the cleanup
-        POST /v1/tiktok/partner/campaigns/products/cleanup-closed/?dry_run=false
-        ```
-
-        ### 📈 **Response Data:**
-        - `closed_campaigns_found`: Number of CLOSED campaigns found
-        - `products_deleted`: Number of products removed (or would be removed)
-        - `dry_run`: Whether this was a dry run
-        - `processing_time`: Time taken for the operation
-        - `closed_campaign_ids`: Sample of CLOSED campaign IDs (first 10)
-        """,
         parameters=[
             OpenApiParameter(
                 name='dry_run',
@@ -1748,50 +1424,6 @@ class CleanupClosedCampaignsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_cleanup_closed_campaigns",
         summary="Clean Up CLOSED Campaigns",
-        description="""
-        Clean up CLOSED campaigns from the campaigns table.
-
-        CLOSED campaigns are no longer active, so they can be removed
-        to keep the database clean and reduce storage overhead.
-
-        ### 🎯 **What This Does:**
-        1. **Identifies CLOSED campaigns** in the campaigns table
-        2. **Removes the campaign records** (or shows what would be removed in dry-run mode)
-        3. **Reports cleanup statistics**
-
-        ### ⚠️ **Important Notes:**
-        - This removes the campaign records themselves from the campaigns table
-        - Consider running the CLOSED campaign products cleanup first to remove associated products
-        - Use dry_run=true to preview what would be deleted before actual deletion
-
-        ### 📊 **Query Parameters:**
-        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
-
-        ### ✅ **Use Cases:**
-        - **Database maintenance**: Remove outdated campaign records
-        - **Storage optimization**: Reduce database size by removing ended campaigns
-        - **Data hygiene**: Keep only active campaigns in the system
-        - **Testing**: Use dry_run=true to preview cleanup results
-
-        ### 🔧 **Examples:**
-        ```bash
-        # Preview what campaigns would be cleaned up (safe)
-        POST /v1/tiktok/partner/campaigns/cleanup-closed/?dry_run=true
-
-        # Actually perform the cleanup
-        POST /v1/tiktok/partner/campaigns/cleanup-closed/?dry_run=false
-        ```
-
-        ### 📈 **Response Data:**
-        - `campaigns_deleted`: Number of campaigns removed (or would be removed)
-        - `dry_run`: Whether this was a dry run
-        - `processing_time`: Time taken for the operation
-        - `sample_campaigns`: Sample of campaigns that were/would be deleted (first 5)
-
-        ### 🔄 **Recommended Workflow:**
-        1. First run CLOSED campaign products cleanup: `POST /campaigns/products/cleanup-closed/`
-        2. Then run CLOSED campaigns cleanup: `POST /campaigns/cleanup-closed/`
-        """,
         parameters=[
             OpenApiParameter(
                 name='dry_run',
@@ -1855,45 +1487,6 @@ class CleanupAllClosedDataView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_cleanup_all_closed_data",
         summary="Comprehensive CLOSED Data Cleanup",
-        description="""
-        Comprehensive cleanup of all CLOSED campaign data in a single operation.
-
-        This endpoint performs both:
-        1. **CLOSED campaign products cleanup** - Removes products from CLOSED campaigns
-        2. **CLOSED campaigns cleanup** - Removes the CLOSED campaign records themselves
-
-        ### 🎯 **What This Does:**
-        1. **Step 1**: Identifies and removes all products from CLOSED campaigns
-        2. **Step 2**: Identifies and removes all CLOSED campaign records
-        3. **Reports comprehensive statistics** for both operations
-
-        ### ✅ **Benefits:**
-        - **One-click cleanup**: Handles both products and campaigns in single call
-        - **Proper order**: Products are cleaned up first, then campaigns
-        - **Comprehensive reporting**: Shows results for both operations
-        - **Safe operation**: Dry-run support for testing
-
-        ### 📊 **Query Parameters:**
-        - `dry_run` (bool): If true, only show what would be deleted without actually deleting (default: true)
-
-        ### 🔧 **Examples:**
-        ```bash
-        # Preview comprehensive cleanup (safe)
-        POST /v1/tiktok/partner/campaigns/cleanup-all-closed/?dry_run=true
-
-        # Perform comprehensive cleanup
-        POST /v1/tiktok/partner/campaigns/cleanup-all-closed/?dry_run=false
-        ```
-
-        ### 📈 **Response Data:**
-        - `products_cleanup`: Results from products cleanup operation
-        - `campaigns_cleanup`: Results from campaigns cleanup operation
-        - `summary`: Combined statistics and totals
-
-        ### 🚀 **Recommended Usage:**
-        Use this endpoint for regular maintenance to keep your database clean by removing
-        all data associated with ended campaigns in a single operation.
-        """,
         parameters=[
             OpenApiParameter(
                 name='dry_run',
@@ -1952,48 +1545,6 @@ class SyncSingleCampaignProductsView(APIView):
         tags=[TIKTOK_CAMPAIGNS],
         operation_id="tt_partner_sync_single_campaign_products",
         summary="🔄 Sync Single Campaign Products (All Pages)",
-        description="""
-        **Fetch and store ALL products for a specific campaign with detailed debugging information.**
-
-        ## What this API does:
-        1. 📋 Takes a campaign ID as parameter
-        2. 🔄 Calls TikTok Partner API to get ALL pages of products for that campaign
-        3. 💾 Saves/updates all products in the CampaignProduct table
-        4. 📊 Returns detailed statistics and product information
-
-        ## 🛡️ Enhanced Features:
-        - **Complete Pagination**: Gets ALL pages, not just the first page
-        - **Detailed Logging**: Shows exactly what products were found and saved
-        - **Error Handling**: Handles timeouts and API errors gracefully
-        - **Progress Tracking**: Shows pagination progress and timing
-        - **Debugging Info**: Returns product details for verification
-
-        ## Use Cases:
-        - **Debug Individual Campaigns**: Test specific campaigns that are failing
-        - **Verify Pagination**: Ensure all pages of products are being fetched
-        - **Product Analysis**: See exactly what products exist for a campaign
-        - **Testing**: Test the sync logic on a single campaign before running bulk sync
-
-        ## Expected Process:
-        - API will fetch page 1, then page 2, then page 3, etc. until all products are retrieved
-        - Each product will be saved with complete details (pricing, inventory, commissions, etc.)
-        - Duplicate products are automatically handled (update existing)
-        - Returns detailed breakdown of what was found and saved
-
-        ## Response includes:
-        - Campaign information
-        - Total pages processed
-        - Number of products found per page
-        - Products saved vs updated counts
-        - Detailed product information (first 10 products)
-        - Processing time and pagination details
-        - Any errors encountered
-
-        ## Parameters:
-        - **campaign_id**: Required - The TikTok campaign ID to sync products for
-        - **include_products**: Optional - Include detailed product info in response (default: true)
-        - **max_pages**: Optional - Limit number of pages to process (for testing, default: unlimited)
-        """,
         parameters=[
             OpenApiParameter(
                 name="campaign_id",
@@ -2099,43 +1650,6 @@ class TimeoutCampaignsListView(APIView):
 
     @extend_schema(
         summary="📊 List Timeout Campaigns",
-        description="""List campaigns that have experienced timeout errors during product sync.
-
-        **What this endpoint returns:**
-        1. 📋 **All timeout campaigns** with failure details
-        2. 📊 **Statistics** about timeout patterns
-        3. 🎯 **Filtering options** by status, failure count, timeout type
-        4. 📈 **Sorting** by failure count, last timeout date
-
-        **Query Parameters:**
-        - **status** (optional): Filter by status (ACTIVE, RESOLVED, BLACKLISTED, INVESTIGATING)
-        - **min_failures** (optional): Minimum failure count (default: 1)
-        - **timeout_type** (optional): Filter by timeout type (FIRST_PAGE, PAGINATION, CONNECTION, READ_TIMEOUT)
-        - **campaign_type** (optional): Filter by campaign type (e.g., EXCLUSIVE_TIKTOK_SHOP)
-        - **limit** (optional): Number of results to return (default: 50, max: 500)
-        - **offset** (optional): Pagination offset (default: 0)
-
-        **Use this endpoint to:**
-        - Identify campaigns that consistently timeout
-        - Plan targeted retry strategies
-        - Monitor timeout patterns and trends
-        - Generate reports on problematic campaigns
-
-        **Example Usage:**
-        ```bash
-        # Get all active timeout campaigns
-        GET /v1/tiktok/partner/campaigns/timeout-campaigns/
-
-        # Get campaigns with 3+ failures
-        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?min_failures=3
-
-        # Get blacklisted campaigns
-        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?status=BLACKLISTED
-
-        # Get EXCLUSIVE_TIKTOK_SHOP timeout campaigns
-        GET /v1/tiktok/partner/campaigns/timeout-campaigns/?campaign_type=EXCLUSIVE_TIKTOK_SHOP
-        ```
-        """,
         parameters=[
             OpenApiParameter(
                 name="status",
@@ -2411,41 +1925,6 @@ class RetryTimeoutCampaignsView(APIView):
 
     @extend_schema(
         summary="🔄 Retry Timeout Campaigns",
-        description="""Retry syncing products for campaigns that have experienced timeout errors.
-
-        **What this endpoint does:**
-        1. 🎯 **Targets specific timeout campaigns** based on filters
-        2. 🔧 **Uses optimized settings** (small page sizes, extended timeouts)
-        3. 📊 **Tracks retry results** and updates timeout campaign status
-        4. 🛡️ **Applies safety limits** to prevent overwhelming the API
-
-        **Query Parameters:**
-        - **status** (optional): Only retry campaigns with specific status (default: ACTIVE)
-        - **max_failures** (optional): Only retry campaigns with failures <= this number (default: 10)
-        - **campaign_ids** (optional): Comma-separated list of specific campaign IDs to retry
-        - **limit** (optional): Maximum number of campaigns to retry (default: 10, max: 50)
-        - **force_small_pages** (optional): Force use of small page sizes (default: true)
-
-        **Safety Features:**
-        - Limited to 50 campaigns per request
-        - Uses small page sizes by default
-        - Skips blacklisted campaigns unless explicitly requested
-        - Tracks retry attempts to prevent infinite loops
-
-        **Example Usage:**
-        ```bash
-        # Retry all active timeout campaigns (up to 10)
-        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/
-
-        # Retry specific campaigns
-        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/?campaign_ids=7493478275915876139,7493419715589408555
-
-        # Retry campaigns with low failure counts
-        POST /v1/tiktok/partner/campaigns/timeout-campaigns/retry/?max_failures=3&limit=20
-        ```
-
-        **⚠️ Important:** This endpoint uses optimized retry strategies but may still experience timeouts for very large campaigns.
-        """,
         parameters=[
             OpenApiParameter(
                 name="status",
@@ -2748,3 +2227,43 @@ class RetryTimeoutCampaignsView(APIView):
                 "errors": [str(e)],
                 "message": "Failed to retry timeout campaigns"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class UpdateCampaignProductCountsView(APIView):
+    permission_classes = [AllowAny]
+    parser_classes = [JSONParser, FormParser, MultiPartParser]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_update_campaign_product_counts",
+        summary="🔢 Update Campaign Product Counts",
+        parameters=[
+            OpenApiParameter(
+                name="campaign_ids",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Comma-separated list of specific campaign IDs to update. If not provided, updates all campaigns.",
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ Campaign product counts updated successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "campaigns_processed": 25,
+                            "campaigns_updated": 18,
+                            "errors": []
+                        },
+                        "message": "Successfully updated product counts for 18 out of 25 campaigns"
+                    }
+                }
+            ),
+            500: OpenApiResponse(description="Internal server error")
+        }
+    )
+    def post(self, request):
+        """Update product counts for campaigns"""
+        return CampaignHandler().update_campaign_product_counts(request)

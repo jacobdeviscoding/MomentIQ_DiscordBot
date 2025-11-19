@@ -70,6 +70,12 @@ class Campaign(CreatedAndUpdatedAtMixin):
         auto_now=True,
         help_text="When this campaign data was last synced from TikTok API"
     )
+
+    # Product count (calculated field)
+    product_count = models.IntegerField(
+        default=0,
+        help_text="Number of products associated with this campaign"
+    )
     
     class Meta:
         db_table = 'tiktok_campaigns'
@@ -80,6 +86,7 @@ class Campaign(CreatedAndUpdatedAtMixin):
             models.Index(fields=['campaign_start_time']),
             models.Index(fields=['campaign_end_time']),
             models.Index(fields=['last_synced_at']),
+            models.Index(fields=['product_count']),
         ]
     
     def __str__(self):
@@ -116,6 +123,34 @@ class Campaign(CreatedAndUpdatedAtMixin):
             from datetime import datetime
             return datetime.fromtimestamp(self.campaign_end_time)
         return None
+
+    def update_product_count(self):
+        """Update the product_count field based on associated CampaignProduct records."""
+        from .campaign_products import CampaignProduct
+        count = CampaignProduct.objects.filter(campaign_id=self.campaign_id).count()
+        self.product_count = count
+        self.save(update_fields=['product_count'])
+        return count
+
+    @classmethod
+    def update_all_product_counts(cls):
+        """Update product counts for all campaigns."""
+        from .campaign_products import CampaignProduct
+        from django.db import connection
+
+        with connection.cursor() as cursor:
+            # Use raw SQL for efficient bulk update
+            cursor.execute("""
+                UPDATE tiktok_campaigns
+                SET product_count = (
+                    SELECT COUNT(*)
+                    FROM tiktok_campaign_products
+                    WHERE tiktok_campaign_products.campaign_id = tiktok_campaigns.campaign_id
+                )
+            """)
+            updated_count = cursor.rowcount
+
+        return updated_count
     
     def is_registration_open(self):
         """Check if campaign registration is currently open."""
