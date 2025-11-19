@@ -552,7 +552,7 @@ class CampaignHandler(ResponseMixin):
 
         Uses specific filtering rules:
         - campaign_type: EXCLUSIVE_TIKTOK_SHOP
-        - query_type_filter: AVAILABLE or JOINED
+        - query_type_filter: JOINED
         - status: UNSPECIFIED
         """
         try:
@@ -563,7 +563,7 @@ class CampaignHandler(ResponseMixin):
             # Fetch and save products for EXCLUSIVE_TIKTOK_SHOP campaigns only
             result = campaign_product_service.fetch_and_save_campaign_products_by_type(
                 campaign_type="EXCLUSIVE_TIKTOK_SHOP",
-                query_type_filters=["AVAILABLE", "JOINED"],
+                query_type_filters=["JOINED"],  # Only JOINED, not AVAILABLE
                 status_filters=["UNSPECIFIED"]
             )
 
@@ -574,7 +574,7 @@ class CampaignHandler(ResponseMixin):
                 "campaigns_failed": result.get('failed_campaigns', 0),
                 "total_products_saved": result.get('total_products_saved', 0),
                 "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
-                "query_type_filter": "AVAILABLE,JOINED",
+                "query_type_filter": "JOINED",  # Only JOINED
                 "status_filter": "UNSPECIFIED",
                 "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
             }
@@ -598,8 +598,8 @@ class CampaignHandler(ResponseMixin):
 
         Uses specific filtering rules:
         - campaign_type: SELLER_CAMPAIGNS
-        - query_type_filter: MARKETPLACE or JOINED
-        - status: READY, UPCOMING, ONGOING, or CLOSED
+        - query_type_filter: JOINED
+        - status: ONGOING
         """
         try:
             from tiktok.services.campaign_products import CampaignProductService
@@ -609,8 +609,8 @@ class CampaignHandler(ResponseMixin):
             # Fetch and save products for SELLER_CAMPAIGNS only
             result = campaign_product_service.fetch_and_save_campaign_products_by_type(
                 campaign_type="SELLER_CAMPAIGNS",
-                query_type_filters=["MARKETPLACE", "JOINED"],
-                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+                query_type_filters=["JOINED"],  # Only JOINED, not MARKETPLACE
+                status_filters=["ONGOING"]  # Only ONGOING status
             )
 
             # Prepare response data
@@ -620,8 +620,8 @@ class CampaignHandler(ResponseMixin):
                 "campaigns_failed": result.get('failed_campaigns', 0),
                 "total_products_saved": result.get('total_products_saved', 0),
                 "campaign_type": "SELLER_CAMPAIGNS",
-                "query_type_filter": "MARKETPLACE,JOINED",
-                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "query_type_filter": "JOINED",  # Only JOINED
+                "status_filter": "ONGOING",  # Only ONGOING
                 "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
             }
 
@@ -645,7 +645,7 @@ class CampaignHandler(ResponseMixin):
         Uses specific filtering rules:
         - campaign_type: GS_SELLING_CAMPAIGNS
         - query_type_filter: DEFAULT
-        - status: READY, UPCOMING, ONGOING, or CLOSED
+        - status: ONGOING
         """
         try:
             from tiktok.services.campaign_products import CampaignProductService
@@ -656,7 +656,7 @@ class CampaignHandler(ResponseMixin):
             result = campaign_product_service.fetch_and_save_campaign_products_by_type(
                 campaign_type="GS_SELLING_CAMPAIGNS",
                 query_type_filters=["DEFAULT"],
-                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+                status_filters=["ONGOING"]  # Only ONGOING status
             )
 
             # Prepare response data
@@ -667,7 +667,7 @@ class CampaignHandler(ResponseMixin):
                 "total_products_saved": result.get('total_products_saved', 0),
                 "campaign_type": "GS_SELLING_CAMPAIGNS",
                 "query_type_filter": "DEFAULT",
-                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "status_filter": "ONGOING",  # Only ONGOING
                 "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
             }
 
@@ -686,23 +686,23 @@ class CampaignHandler(ResponseMixin):
 
     def sync_other_campaign_types_products(self, request):
         """
-        Sync products for all other campaign types (not EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, or GS_SELLING_CAMPAIGNS).
+        Sync products for MY_CAMPAIGNS campaign type.
 
         Uses specific filtering rules:
-        - campaign_type: All others
+        - campaign_type: MY_CAMPAIGNS
         - query_type_filter: DEFAULT
-        - status: READY, UPCOMING, ONGOING, or CLOSED
+        - status: ONGOING
         """
         try:
             from tiktok.services.campaign_products import CampaignProductService
 
             campaign_product_service = CampaignProductService()
 
-            # Fetch and save products for other campaign types
+            # Fetch and save products for MY_CAMPAIGNS only
             result = campaign_product_service.fetch_and_save_campaign_products_by_type(
-                campaign_type="OTHER",  # Special flag for other types
+                campaign_type="MY_CAMPAIGNS",  # Specifically MY_CAMPAIGNS
                 query_type_filters=["DEFAULT"],
-                status_filters=["READY", "UPCOMING", "ONGOING", "CLOSED"]
+                status_filters=["ONGOING"]  # Only ONGOING status for MY_CAMPAIGNS
             )
 
             # Prepare response data
@@ -713,13 +713,13 @@ class CampaignHandler(ResponseMixin):
                 "total_products_saved": result.get('total_products_saved', 0),
                 "campaign_types_processed": result.get('campaign_types_processed', []),
                 "query_type_filter": "DEFAULT",
-                "status_filter": "READY,UPCOMING,ONGOING,CLOSED",
+                "status_filter": "ONGOING",  # Only ONGOING for MY_CAMPAIGNS
                 "success_rate": f"{(result.get('successful_campaigns', 0) / max(result.get('total_campaigns', 1), 1) * 100):.1f}%"
             }
 
             return self.success_response(
                 data=response_data,
-                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} other campaign types"
+                message=f"Successfully synced products for {result.get('successful_campaigns', 0)} out of {result.get('total_campaigns', 0)} MY_CAMPAIGNS"
             )
 
         except Exception as e:

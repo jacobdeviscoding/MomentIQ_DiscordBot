@@ -776,11 +776,11 @@ class CampaignProductService:
 
         # Get campaigns based on type
         if campaign_type == "OTHER":
-            # Get campaigns that don't match the 3 specific types
+            # Get campaigns that don't match the 4 main types (including MY_CAMPAIGNS)
             campaign_queryset = Campaign.objects.exclude(
-                campaign_type__in=["EXCLUSIVE_TIKTOK_SHOP", "SELLER_CAMPAIGNS", "GS_SELLING_CAMPAIGNS"]
+                campaign_type__in=["EXCLUSIVE_TIKTOK_SHOP", "SELLER_CAMPAIGNS", "GS_SELLING_CAMPAIGNS", "MY_CAMPAIGNS"]
             ).filter(status__in=status_filters)
-            logger.info(f"📊 Processing OTHER campaign types (excluding EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, GS_SELLING_CAMPAIGNS)")
+            logger.info(f"📊 Processing OTHER campaign types (excluding EXCLUSIVE_TIKTOK_SHOP, SELLER_CAMPAIGNS, GS_SELLING_CAMPAIGNS, MY_CAMPAIGNS)")
         else:
             # Get campaigns of specific type
             campaign_queryset = Campaign.objects.filter(
@@ -832,18 +832,36 @@ class CampaignProductService:
                 # For now, use the first filter in the list (can be enhanced later)
                 query_type_filter = query_type_filters[0] if query_type_filters else "DEFAULT"
 
-                # Use the TikTok API rules for this campaign type
+                # Use the TikTok API rules for this campaign type (matching sync_all_campaigns)
                 if campaign_type == "EXCLUSIVE_TIKTOK_SHOP":
-                    # Use AVAILABLE or JOINED, status UNSPECIFIED
+                    # EXCLUSIVE_TIKTOK_SHOP: JOINED + UNSPECIFIED
                     api_params = {
-                        "query_type_filter": query_type_filter,  # AVAILABLE or JOINED
+                        "query_type_filter": "JOINED",
                         "status": "UNSPECIFIED"
                     }
-                elif campaign_type in ["SELLER_CAMPAIGNS", "GS_SELLING_CAMPAIGNS", "OTHER"]:
-                    # Use provided filters
+                elif campaign_type == "MY_CAMPAIGNS":
+                    # MY_CAMPAIGNS: DEFAULT + ONGOING
+                    api_params = {
+                        "query_type_filter": "DEFAULT",
+                        "status": "ONGOING"
+                    }
+                elif campaign_type == "SELLER_CAMPAIGNS":
+                    # SELLER_CAMPAIGNS: JOINED + ONGOING
+                    api_params = {
+                        "query_type_filter": "JOINED",
+                        "status": "ONGOING"
+                    }
+                elif campaign_type == "GS_SELLING_CAMPAIGNS":
+                    # GS_SELLING_CAMPAIGNS: DEFAULT + ONGOING
+                    api_params = {
+                        "query_type_filter": "DEFAULT",
+                        "status": "ONGOING"
+                    }
+                elif campaign_type == "OTHER":
+                    # Use provided filters for truly other types
                     api_params = {
                         "query_type_filter": query_type_filter,
-                        "status": status_filters[0] if status_filters else "READY"  # Use first status
+                        "status": status_filters[0] if status_filters else "READY"
                     }
                 else:
                     # Default parameters

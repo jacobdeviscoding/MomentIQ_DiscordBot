@@ -375,7 +375,7 @@ class SyncExclusiveTikTokShopProductsView(APIView):
     """
     Sync products for EXCLUSIVE_TIKTOK_SHOP campaigns only.
 
-    Uses specific rules: query_type_filter="AVAILABLE" or "JOINED", status="UNSPECIFIED"
+    Uses specific rules: query_type_filter="JOINED", status="UNSPECIFIED"
     """
     permission_classes = [AllowAny]
 
@@ -423,7 +423,7 @@ class SyncSellerCampaignsProductsView(APIView):
     """
     Sync products for SELLER_CAMPAIGNS only.
 
-    Uses specific rules: query_type_filter="MARKETPLACE" or "JOINED", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    Uses specific rules: query_type_filter="JOINED", status="ONGOING"
     """
     permission_classes = [AllowAny]
 
@@ -471,7 +471,7 @@ class SyncGSSellingCampaignsProductsView(APIView):
     """
     Sync products for GS_SELLING_CAMPAIGNS only.
 
-    Uses specific rules: query_type_filter="DEFAULT", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    Uses specific rules: query_type_filter="DEFAULT", status="ONGOING"
     """
     permission_classes = [AllowAny]
 
@@ -517,9 +517,9 @@ class SyncGSSellingCampaignsProductsView(APIView):
 
 class SyncOtherCampaignTypesProductsView(APIView):
     """
-    Sync products for all other campaign types.
+    Sync products for MY_CAMPAIGNS campaign type.
 
-    Uses specific rules: query_type_filter="DEFAULT", status can be "READY", "UPCOMING", "ONGOING", or "CLOSED"
+    Uses specific rules: query_type_filter="DEFAULT", status="ONGOING"
     """
     permission_classes = [AllowAny]
 
@@ -529,12 +529,12 @@ class SyncOtherCampaignTypesProductsView(APIView):
 
     @extend_schema(
         tags=[TIKTOK_CAMPAIGNS],
-        operation_id="tt_partner_sync_other_campaign_types_products",
-        summary="🔄 Sync Other Campaign Types Products",
+        operation_id="tt_partner_sync_my_campaigns_products",
+        summary="🔄 Sync MY_CAMPAIGNS Products",
 
         responses={
             200: OpenApiResponse(
-                description="✅ Other campaign types products synced successfully",
+                description="✅ MY_CAMPAIGNS products synced successfully",
                 examples={
                     "application/json": {
                         "success": True,
