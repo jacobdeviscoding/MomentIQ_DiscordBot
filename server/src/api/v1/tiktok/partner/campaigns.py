@@ -1038,6 +1038,13 @@ class GetAllCampaignProductsView(APIView):
                 required=False
             ),
             OpenApiParameter(
+                name="product_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by product ID",
+                required=False
+            ),
+            OpenApiParameter(
                 name="is_available",
                 type=bool,
                 location=OpenApiParameter.QUERY,
@@ -1048,40 +1055,61 @@ class GetAllCampaignProductsView(APIView):
         responses={
             200: OpenApiResponse(
                 description="Campaign products retrieved successfully",
-                examples={
-                    "application/json": {
-                        "success": True,
-                        "message": "Campaign products retrieved successfully",
-                        "data": {
-                            "products": [
-                                {
-                                    "id": 1,
-                                    "product_id": "1730064726487763199",
-                                    "campaign_id": "7373988288167036678",
-                                    "name": "Sample Product Name",
-                                    "shop_name": "Sample Shop",
-                                    "main_image_url": "https://example.com/image.jpg",
-                                    "category_name": "Electronics",
-                                    "review_status": "APPROVED",
-                                    "is_available": True,
-                                    "lowest_price_formatted": "USD 25.99",
-                                    "inventory": 100,
-                                    "total_commission_rate": 22.0,
-                                    "calculated_commission_rate": 19.0,
-                                    "created_at": "2024-11-05T10:30:00Z"
-                                }
-                            ],
-                            "pagination": {
-                                "total": 150,
+                examples=[
+                    OpenApiExample(
+                        "All Products",
+                        value={
+                            "success": True,
+                            "message": "Campaign products retrieved successfully",
+                            "data": {
+                                "products": [
+                                    {
+                                        "id": 1,
+                                        "product_id": "1730064726487763199",
+                                        "campaign_id": "7373988288167036678",
+                                        "name": "Sample Product Name",
+                                        "shop_name": "Sample Shop",
+                                        "review_status": "APPROVED",
+                                        "is_available": True,
+                                        "lowest_price_formatted": "USD 25.99"
+                                    }
+                                ],
+                                "total_count": 1247,
                                 "limit": 50,
                                 "offset": 0,
-                                "has_next": True,
-                                "has_previous": False
+                                "has_more": True
                             }
-                        },
-                        "response_time": "0.15s"
-                    }
-                }
+                        }
+                    ),
+                    OpenApiExample(
+                        "Search by Product ID",
+                        value={
+                            "success": True,
+                            "message": "Campaign products retrieved successfully",
+                            "data": {
+                                "products": [
+                                    {
+                                        "id": 1,
+                                        "product_id": "1730064726487763199",
+                                        "campaign_id": "7373988288167036678",
+                                        "name": "iPhone 15 Pro",
+                                        "shop_name": "Apple Store",
+                                        "review_status": "APPROVED",
+                                        "is_available": True,
+                                        "lowest_price_formatted": "USD 999.00"
+                                    }
+                                ],
+                                "total_count": 1,
+                                "limit": 50,
+                                "offset": 0,
+                                "has_more": False,
+                                "filters_applied": {
+                                    "product_id": "1730064726487763199"
+                                }
+                            }
+                        }
+                    )
+                ]
             ),
             400: OpenApiResponse(
                 description="Invalid parameters",
@@ -1122,7 +1150,7 @@ class GetAllCampaignProductsView(APIView):
             offset = int(request.GET.get('offset', 0))
             campaign_id = request.GET.get('campaign_id')
             shop_name = request.GET.get('shop_name')
-
+            product_id = request.GET.get('product_id')
             category_id = request.GET.get('category_id')
             search = request.GET.get('search')
             is_available = request.GET.get('is_available')
@@ -1151,6 +1179,9 @@ class GetAllCampaignProductsView(APIView):
 
             if shop_name:
                 queryset = queryset.filter(shop_name__icontains=shop_name)
+
+            if product_id:
+                queryset = queryset.filter(product_id=product_id)
 
             # Note: Only APPROVED products are stored in the database
 
