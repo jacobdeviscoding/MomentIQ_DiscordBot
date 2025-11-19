@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, GetAllCampaignsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -14,6 +14,11 @@ urlpatterns = [
         "campaigns/sync-all/",
         SyncAllCampaignsView.as_view(),
         name="partner_sync_all_campaigns",
+    ),
+    path(
+        "campaigns/all/",
+        GetAllCampaignsView.as_view(),
+        name="partner_get_all_campaigns",
     ),
     path(
         "campaigns/products/",

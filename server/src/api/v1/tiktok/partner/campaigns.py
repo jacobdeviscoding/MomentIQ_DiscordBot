@@ -981,6 +981,215 @@ class GenerateAffiliateLinkView(APIView):
             )
 
 
+class GetAllCampaignsView(APIView):
+    """
+    API endpoint to get all campaigns from the database.
+    Returns campaigns with filtering by campaign type.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_get_all_campaigns",
+        summary="🏢 Get All Campaigns",
+        parameters=[
+            OpenApiParameter(
+                name="campaign_type",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by campaign type (all, EXCLUSIVE_TIKTOK_SHOP, GS_SELLING_CAMPAIGNS, SELLER_CAMPAIGNS, MY_CAMPAIGNS)",
+                required=False,
+                enum=["all", "EXCLUSIVE_TIKTOK_SHOP", "GS_SELLING_CAMPAIGNS", "SELLER_CAMPAIGNS", "MY_CAMPAIGNS"]
+            ),
+            OpenApiParameter(
+                name="limit",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of campaigns to return (default: 50, max: 1000)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="offset",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of campaigns to skip (default: 0)",
+                required=False
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Campaigns retrieved successfully",
+                examples=[
+                    OpenApiExample(
+                        "All Campaigns",
+                        value={
+                            "success": True,
+                            "message": "Campaigns retrieved successfully",
+                            "data": {
+                                "campaigns": [
+                                    {
+                                        "campaign_id": "7373988288167036678",
+                                        "name": "Black Friday Sale",
+                                        "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                                        "status": "ONGOING",
+                                        "product_count": 156,
+                                        "campaign_start_time": 1712941200,
+                                        "campaign_end_time": 1715878799,
+                                        "campaign_start_date": "2024-04-12",
+                                        "campaign_end_date": "2024-05-16"
+                                    }
+                                ],
+                                "total_count": 63,
+                                "limit": 100,
+                                "offset": 0,
+                                "has_more": True,
+                                "campaign_type_filter": "all"
+                            }
+                        }
+                    ),
+                    OpenApiExample(
+                        "Filtered by Campaign Type",
+                        value={
+                            "success": True,
+                            "message": "Campaigns retrieved successfully",
+                            "data": {
+                                "campaigns": [
+                                    {
+                                        "campaign_id": "7373988288167036678",
+                                        "name": "Exclusive Shop Campaign",
+                                        "campaign_type": "EXCLUSIVE_TIKTOK_SHOP",
+                                        "status": "ONGOING",
+                                        "product_count": 89,
+                                        "campaign_start_time": 1712941200,
+                                        "campaign_end_time": 1715878799,
+                                        "campaign_start_date": "2024-04-12",
+                                        "campaign_end_date": "2024-05-16"
+                                    }
+                                ],
+                                "total_count": 15,
+                                "limit": 100,
+                                "offset": 0,
+                                "has_more": False,
+                                "campaign_type_filter": "EXCLUSIVE_TIKTOK_SHOP"
+                            }
+                        }
+                    )
+                ]
+            ),
+            400: OpenApiResponse(description="Invalid parameters"),
+            500: OpenApiResponse(description="Internal server error")
+        }
+    )
+    def get(self, request):
+        try:
+            from tiktok.tables.campaigns import Campaign
+            from datetime import datetime
+
+            # Get parameters
+            limit = int(request.GET.get('limit', 100))
+            offset = int(request.GET.get('offset', 0))
+            campaign_type = request.GET.get('campaign_type', 'all')
+
+            # Validate parameters
+            if limit < 1 or limit > 1000:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid limit value. Must be between 1 and 1000."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if offset < 0:
+                return Response({
+                    "success": False,
+                    "errors": ["Invalid offset value. Must be 0 or greater."],
+                    "message": "Invalid request parameters"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Build query
+            queryset = Campaign.objects.all()
+
+            # Apply campaign type filter
+            if campaign_type and campaign_type != 'all':
+                # Handle different campaign type names
+                if campaign_type == 'EXCLUSIVE TIKTOK SHOP':
+                    campaign_type = 'EXCLUSIVE_TIKTOK_SHOP'
+                elif campaign_type == 'GS SELLING CAMPAIGNS':
+                    campaign_type = 'GS_SELLING_CAMPAIGNS'
+
+                queryset = queryset.filter(campaign_type=campaign_type)
+
+            # Get total count before pagination
+            total_count = queryset.count()
+
+            # Apply pagination and ordering
+            campaigns = queryset.order_by('-campaign_start_time', '-created_at')[offset:offset + limit]
+
+            # Serialize campaigns
+            campaigns_data = []
+            for campaign in campaigns:
+                # Convert timestamps to readable dates
+                def timestamp_to_date(timestamp):
+                    if timestamp:
+                        try:
+                            return datetime.fromtimestamp(timestamp).strftime('%Y-%m-%d')
+                        except (ValueError, TypeError):
+                            return None
+                    return None
+
+                campaign_data = {
+                    "campaign_id": campaign.campaign_id,
+                    "name": campaign.name,
+                    "campaign_type": campaign.campaign_type,
+                    "status": campaign.status,
+                    "product_count": campaign.product_count,
+                    "campaign_start_time": campaign.campaign_start_time,
+                    "campaign_end_time": campaign.campaign_end_time,
+                    "campaign_start_date": timestamp_to_date(campaign.campaign_start_time),
+                    "campaign_end_date": timestamp_to_date(campaign.campaign_end_time),
+                    "registration_start_time": campaign.registration_start_time,
+                    "registration_end_time": campaign.registration_end_time,
+                    "last_synced_at": campaign.last_synced_at.isoformat() if campaign.last_synced_at else None,
+                    "created_at": campaign.created_at.isoformat(),
+                    "updated_at": campaign.updated_at.isoformat()
+                }
+                campaigns_data.append(campaign_data)
+
+            # Calculate pagination info
+            has_more = (offset + limit) < total_count
+
+            response_data = {
+                "campaigns": campaigns_data,
+                "total_count": total_count,
+                "limit": limit,
+                "offset": offset,
+                "has_more": has_more,
+                "campaign_type_filter": campaign_type,
+                "campaign_types_available": ["all", "EXCLUSIVE_TIKTOK_SHOP", "GS_SELLING_CAMPAIGNS", "SELLER_CAMPAIGNS", "MY_CAMPAIGNS"]
+            }
+
+            return Response({
+                "success": True,
+                "message": "Campaigns retrieved successfully",
+                "data": response_data
+            }, status=status.HTTP_200_OK)
+
+        except ValueError as e:
+            return Response({
+                "success": False,
+                "errors": [f"Invalid parameter value: {str(e)}"],
+                "message": "Invalid request parameters"
+            }, status=status.HTTP_400_BAD_REQUEST)
+        except Exception as e:
+            logger.error(f"❌ Error in get_all_campaigns: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            return Response({
+                "success": False,
+                "errors": [f"Internal server error: {str(e)}"],
+                "message": "Failed to retrieve campaigns"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 class GetAllCampaignProductsView(APIView):
     """
     API endpoint to get all campaign products from the database.
