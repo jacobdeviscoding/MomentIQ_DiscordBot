@@ -681,12 +681,40 @@ class CampaignHandler(ResponseMixin):
 
             # Perform deletion in a transaction for safety
             with transaction.atomic():
-                # Delete all campaign products
-                deleted_count, deleted_details = CampaignProduct.objects.all().delete()
+                # Use raw SQL for efficient bulk deletion without loading records into memory
+                with connection.cursor() as cursor:
+                    table_name = CampaignProduct._meta.db_table
 
-                # Reset auto-increment sequence if requested
-                sequence_reset_success = False
-                if reset_sequence:
+                    # Get exact count before deletion using raw SQL (more efficient)
+                    cursor.execute(f"SELECT COUNT(*) FROM {table_name}")
+                    actual_count_before = cursor.fetchone()[0]
+
+                    logger.info(f"🗑️ Deleting {actual_count_before} campaign products using efficient bulk deletion...")
+
+                    # Efficient bulk deletion using TRUNCATE (fastest) or DELETE (safer)
+                    if reset_sequence:
+                        # Use TRUNCATE for maximum efficiency when resetting sequence
+                        # TRUNCATE is much faster than DELETE for large tables
+                        cursor.execute(f"TRUNCATE TABLE {table_name} RESTART IDENTITY CASCADE")
+                        deleted_count = actual_count_before
+                        sequence_reset_success = True
+                        logger.info(f"✅ Used TRUNCATE for maximum efficiency - deleted {deleted_count} products and reset sequence")
+                    else:
+                        # Use DELETE without loading records into memory
+                        cursor.execute(f"DELETE FROM {table_name}")
+                        deleted_count = cursor.rowcount
+                        sequence_reset_success = False
+                        logger.info(f"✅ Used bulk DELETE - deleted {deleted_count} products")
+
+                    # Verify deletion
+                    cursor.execute(f"SELECT COUNT(*) FROM {table_name}")
+                    actual_count_after = cursor.fetchone()[0]
+
+                    if actual_count_after > 0:
+                        raise Exception(f"Deletion failed: {actual_count_after} products still remain")
+
+                # Reset auto-increment sequence if requested and not already done by TRUNCATE
+                if reset_sequence and not sequence_reset_success:
                     try:
                         with connection.cursor() as cursor:
                             # Get the table name
@@ -705,18 +733,19 @@ class CampaignHandler(ResponseMixin):
                 total_products_after = CampaignProduct.objects.count()
 
             logger.info(f"✅ Successfully deleted {deleted_count} campaign products")
-            logger.info(f"📊 Deletion details: {deleted_details}")
+            logger.info(f"📊 Deletion method: {'TRUNCATE' if sequence_reset_success else 'DELETE'}")
 
             # Prepare response data
             response_data = {
                 "products_deleted": deleted_count,
                 "products_before": total_products_before,
                 "products_after": total_products_after,
-                "deletion_details": deleted_details,
+                "deletion_method": "TRUNCATE" if sequence_reset_success else "DELETE",
                 "table_status": "cleared",
                 "operation": "clear_all_campaign_products",
                 "sequence_reset": sequence_reset_success if reset_sequence else False,
-                "sequence_reset_requested": reset_sequence
+                "sequence_reset_requested": reset_sequence,
+                "performance_optimized": True
             }
 
             return self.success_response(
@@ -729,6 +758,179 @@ class CampaignHandler(ResponseMixin):
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def clear_all_campaign_products_safe(self, request):
+        """
+        Safely remove all campaign products using batch processing.
+
+        This method deletes products in batches to prevent server crashes
+        and provides progress tracking for large datasets.
+
+        Query Parameters:
+        - batch_size (optional): Number of products to delete per batch (default: 1000, max: 5000)
+        - delay_ms (optional): Milliseconds to wait between batches (default: 100)
+        - reset_sequence (optional): If 'true', resets the auto-increment sequence to start from 1
+        """
+        try:
+            import time
+            from tiktok.models import CampaignProduct
+            from django.db import transaction, connection
+
+            # Get and validate parameters
+            try:
+                batch_size = int(request.GET.get('batch_size', 1000))
+                delay_ms = int(request.GET.get('delay_ms', 100))
+                reset_sequence = request.GET.get('reset_sequence', 'false').lower() == 'true'
+            except ValueError as ve:
+                return self.error_response(
+                    message="Invalid parameter values",
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"parameter_error": str(ve)},
+                )
+
+            # Validate batch_size
+            if batch_size < 100 or batch_size > 5000:
+                return self.error_response(
+                    message="Invalid batch_size",
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"batch_size": "batch_size must be between 100 and 5000"},
+                )
+
+            # Validate delay_ms
+            if delay_ms < 0 or delay_ms > 5000:
+                return self.error_response(
+                    message="Invalid delay_ms",
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"delay_ms": "delay_ms must be between 0 and 5000"},
+                )
+
+            # Get initial count
+            total_products_before = CampaignProduct.objects.count()
+
+            if total_products_before == 0:
+                logger.info("📭 Campaign products table is already empty")
+                return self.success_response(
+                    data={
+                        "products_deleted": 0,
+                        "products_before": 0,
+                        "products_after": 0,
+                        "batches_processed": 0,
+                        "table_status": "already_empty",
+                        "sequence_reset": False
+                    },
+                    message="Campaign products table was already empty. No action needed."
+                )
+
+            logger.info(f"🛡️ SAFE BATCH DELETION: Starting deletion of {total_products_before} products in batches of {batch_size}")
+            if reset_sequence:
+                logger.info("🔄 SEQUENCE RESET: Will reset auto-increment sequence after deletion")
+
+            start_time = time.time()
+            total_deleted = 0
+            batch_count = 0
+            batch_times = []
+            total_delay_time = 0
+
+            # Process deletions in batches
+            while True:
+                batch_start_time = time.time()
+
+                with transaction.atomic():
+                    # Get a batch of IDs to delete (more efficient than deleting objects directly)
+                    batch_ids = list(
+                        CampaignProduct.objects.values_list('id', flat=True)[:batch_size]
+                    )
+
+                    if not batch_ids:
+                        # No more products to delete
+                        break
+
+                    # Delete the batch using raw SQL for efficiency
+                    with connection.cursor() as cursor:
+                        table_name = CampaignProduct._meta.db_table
+                        id_list = ','.join(map(str, batch_ids))
+                        cursor.execute(f"DELETE FROM {table_name} WHERE id IN ({id_list})")
+                        batch_deleted = cursor.rowcount
+
+                    total_deleted += batch_deleted
+                    batch_count += 1
+
+                    batch_end_time = time.time()
+                    batch_duration_ms = (batch_end_time - batch_start_time) * 1000
+                    batch_times.append(batch_duration_ms)
+
+                    logger.info(f"🔄 Batch {batch_count}: Deleted {batch_deleted} products in {batch_duration_ms:.1f}ms (total: {total_deleted})")
+
+                # Add delay between batches to prevent server overload
+                if delay_ms > 0:
+                    time.sleep(delay_ms / 1000.0)
+                    total_delay_time += delay_ms
+
+            # Reset auto-increment sequence if requested
+            sequence_reset_success = False
+            if reset_sequence and total_deleted > 0:
+                try:
+                    with connection.cursor() as cursor:
+                        table_name = CampaignProduct._meta.db_table
+                        cursor.execute(f"ALTER SEQUENCE {table_name}_id_seq RESTART WITH 1")
+                        sequence_reset_success = True
+                        logger.info("✅ Auto-increment sequence reset to start from 1")
+                except Exception as seq_error:
+                    logger.error(f"❌ Failed to reset sequence: {seq_error}")
+                    sequence_reset_success = False
+
+            # Get final count to verify
+            total_products_after = CampaignProduct.objects.count()
+            end_time = time.time()
+            total_duration = end_time - start_time
+
+            # Calculate performance statistics
+            performance_stats = {
+                "fastest_batch_ms": min(batch_times) if batch_times else 0,
+                "slowest_batch_ms": max(batch_times) if batch_times else 0,
+                "average_batch_ms": sum(batch_times) / len(batch_times) if batch_times else 0,
+                "total_delay_time_ms": total_delay_time
+            }
+
+            logger.info(f"✅ Safe batch deletion completed: {total_deleted} products deleted in {batch_count} batches")
+            logger.info(f"📊 Total duration: {total_duration:.2f}s, Average batch time: {performance_stats['average_batch_ms']:.1f}ms")
+
+            # Prepare response data
+            response_data = {
+                "products_deleted": total_deleted,
+                "products_before": total_products_before,
+                "products_after": total_products_after,
+                "batches_processed": batch_count,
+                "batch_size": batch_size,
+                "total_duration_seconds": round(total_duration, 2),
+                "average_batch_time_ms": round(performance_stats['average_batch_ms'], 1),
+                "deletion_method": "BATCH_DELETE",
+                "sequence_reset": sequence_reset_success if reset_sequence else False,
+                "sequence_reset_requested": reset_sequence,
+                "performance_optimized": True,
+                "performance_stats": {
+                    "fastest_batch_ms": round(performance_stats['fastest_batch_ms'], 1),
+                    "slowest_batch_ms": round(performance_stats['slowest_batch_ms'], 1),
+                    "total_delay_time_ms": total_delay_time
+                }
+            }
+
+            return self.success_response(
+                data=response_data,
+                message=f"Successfully cleared {total_deleted:,} campaign products in {batch_count} batches"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error during safe campaign products deletion: {e}")
+            return self.error_response(
+                message="Failed to clear campaign products safely",
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},

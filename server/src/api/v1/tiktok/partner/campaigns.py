@@ -627,6 +627,137 @@ class ClearAllCampaignProductsView(APIView):
         return CampaignHandler().clear_all_campaign_products(request)
 
 
+class ClearAllCampaignProductsSafeView(APIView):
+    """
+    Safely clear all campaign products from the database using batch deletion.
+
+    This is a safer alternative to the regular clear-all API that processes
+    deletions in batches to avoid overwhelming the server.
+    """
+    permission_classes = [AllowAny]
+
+    # Add empty serializer to fix drf-spectacular warning
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_clear_all_campaign_products_safe",
+        summary="🛡️ Safely Clear All Campaign Products (Batch Processing)",
+        description="""
+        **🛡️ SAFE BATCH DELETION: Remove all campaign products using batch processing.**
+
+        ## 🛡️ Why Use This Safe Version:
+        - **Prevents server crashes** by processing deletions in small batches
+        - **Lower CPU usage** compared to bulk deletion
+        - **Progress tracking** with real-time status updates
+        - **Interruptible** - can be stopped if needed
+        - **Memory efficient** - doesn't load all records at once
+
+        ## How It Works:
+        1. 📊 Counts total products to delete
+        2. 🔄 Deletes products in batches (default: 1000 per batch)
+        3. 📈 Reports progress after each batch
+        4. 🛡️ Uses small delays between batches to prevent server overload
+        5. ✅ Optionally resets sequence after all batches complete
+
+        ## Query Parameters:
+        - **batch_size** (optional): Number of products to delete per batch (default: 1000, max: 5000)
+        - **delay_ms** (optional): Milliseconds to wait between batches (default: 100)
+        - **reset_sequence** (optional): Set to 'true' to reset auto-increment sequence
+
+        ## Use Cases:
+        - **Large datasets** (>100K products) that crash the regular API
+        - **Production environments** where server stability is critical
+        - **Gradual cleanup** without impacting other operations
+        - **Monitored deletion** with progress tracking
+
+        ## Example Usage:
+        ```bash
+        # Safe deletion with default settings
+        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/
+
+        # Custom batch size and delay
+        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/?batch_size=500&delay_ms=200
+
+        # Safe deletion with sequence reset
+        DELETE /v1/tiktok/partner/campaigns/products/clear-all-safe/?reset_sequence=true
+        ```
+
+        **⚠️ Note:** This method is slower but much safer for large datasets.
+        """,
+        parameters=[
+            OpenApiParameter(
+                name="batch_size",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Number of products to delete per batch (default: 1000, max: 5000)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="delay_ms",
+                type=int,
+                location=OpenApiParameter.QUERY,
+                description="Milliseconds to wait between batches (default: 100)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="reset_sequence",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Set to 'true' to reset auto-increment sequence",
+                required=False,
+                enum=["true", "false"]
+            ),
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="✅ All campaign products cleared safely",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "products_deleted": 125000,
+                            "products_before": 125000,
+                            "products_after": 0,
+                            "batches_processed": 125,
+                            "batch_size": 1000,
+                            "total_duration_seconds": 45.2,
+                            "average_batch_time_ms": 361,
+                            "deletion_method": "BATCH_DELETE",
+                            "sequence_reset": True,
+                            "performance_stats": {
+                                "fastest_batch_ms": 280,
+                                "slowest_batch_ms": 450,
+                                "total_delay_time_ms": 12500
+                            }
+                        },
+                        "message": "Successfully cleared 125,000 campaign products in 125 batches"
+                    }
+                }
+            ),
+            400: OpenApiResponse(
+                description="❌ Invalid parameters",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": ["batch_size must be between 100 and 5000"],
+                        "message": "Invalid request parameters"
+                    }
+                }
+            )
+        }
+    )
+    def delete(self, request):
+        """
+        🛡️ Safely Clear All Campaign Products using batch processing.
+
+        This method processes deletions in batches to prevent server crashes.
+        """
+        return CampaignHandler().clear_all_campaign_products_safe(request)
+
+
 class MatchSampleProductsView(APIView):
     permission_classes = [AllowAny]
 

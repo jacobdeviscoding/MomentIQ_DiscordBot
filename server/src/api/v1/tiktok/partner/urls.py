@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, ClearAllCampaignProductsSafeView, TimeoutCampaignsListView, RetryTimeoutCampaignsView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -39,6 +39,11 @@ urlpatterns = [
         "campaigns/products/clear-all/",
         ClearAllCampaignProductsView.as_view(),
         name="partner_clear_all_campaign_products",
+    ),
+    path(
+        "campaigns/products/clear-all-safe/",
+        ClearAllCampaignProductsSafeView.as_view(),
+        name="partner_clear_all_campaign_products_safe",
     ),
     # REMOVED: Async Campaign Products Sync API
     # path(
