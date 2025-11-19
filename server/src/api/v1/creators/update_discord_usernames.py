@@ -71,38 +71,43 @@ class UpdateDiscordUsernamesView(APIView):
                 success = discord_service.update_creator_discord_username_by_discord_id(discord_id)
                 
                 if success:
-                    return Response.success(
+                    return Response(
                         message=f"Successfully updated Discord username for Discord ID: {discord_id}",
                         data={
                             "total_creators": 1,
                             "updated_count": 1,
                             "skipped_count": 0,
                             "error_count": 0
-                        }
+                        },
+                        success=True
                     )
                 else:
-                    return Response.success(
+                    return Response(
                         message=f"No update needed for Discord ID: {discord_id}",
                         data={
                             "total_creators": 1,
                             "updated_count": 0,
                             "skipped_count": 1,
                             "error_count": 0
-                        }
+                        },
+                        success=True
                     )
             else:
                 # Update all creators
                 logger.info("Starting bulk Discord username update for all creators")
                 results = discord_service.update_all_creators_discord_usernames()
                 
-                return Response.success(
+                return Response(
                     message=f"Discord username update completed. Updated: {results['updated_count']}, Skipped: {results['skipped_count']}, Errors: {results['error_count']}",
-                    data=results
+                    data=results,
+                    success=True
                 )
-                
+
         except Exception as e:
             logger.error(f"Error updating Discord usernames: {e}")
-            return Response.error(
+            return Response(
                 message="Failed to update Discord usernames",
-                error=str(e)
+                errors={"error": str(e)},
+                success=False,
+                status_code=500
             )
