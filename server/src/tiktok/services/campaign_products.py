@@ -772,15 +772,18 @@ class CampaignProductService:
             Dict with success status, products_saved, products_updated, and error info
         """
         try:
-            logger.info(f"🎯 Fetching products for campaign {campaign_id} with params: {api_params}")
+            logger.info(f"🎯 Fetching products for campaign {campaign_id}")
+            logger.info(f"📋 Campaign filtering was done with params: {api_params} (these don't affect product fetching)")
 
-            # Use the TikTok API to get campaign products with specific parameters
+            # Use the TikTok API to get campaign products
+            # Note: get_campaign_products only accepts campaign_id and product filters
+            # The query_type_filter and status parameters are for campaigns API, not products API
             from utils.api_retry import retry_tiktok_campaign_products_call
 
             products_data = retry_tiktok_campaign_products_call(
                 self.partner_api.get_campaign_products,
-                campaign_id=campaign_id,
-                **api_params
+                campaign_id=campaign_id
+                # Don't pass api_params here - they're not valid for get_campaign_products
             )
 
             if products_data:
