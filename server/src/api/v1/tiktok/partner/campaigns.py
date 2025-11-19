@@ -1574,12 +1574,11 @@ class SyncSingleCampaignProductsView(APIView):
                                 "total_products_found": 156,
                                 "products_saved": 23,
                                 "products_updated": 133,
-                                "processing_time_seconds": 45.2,
-                                "pages_details": [
-                                    {"page": 1, "products_count": 20, "processing_time": 3.1},
-                                    {"page": 2, "products_count": 20, "processing_time": 2.8},
-                                    "..."
-                                ]
+                                "processing_time_seconds": 45.2
+                            },
+                            "tiktok_api_info": {
+                                "request_id": "202203070749000101890810281E8C70B7",
+                                "total_pages": 8
                             },
                             "products_sample": [
                                 {

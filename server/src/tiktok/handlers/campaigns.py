@@ -1323,11 +1323,17 @@ class CampaignHandler(ResponseMixin):
                     failure_count = campaign_product_service.PROBLEMATIC_CAMPAIGNS[campaign_id]
                     logger.info(f"🔄 Campaign {campaign_id} is in problematic list (failures: {failure_count}) - using small page strategy")
                     products_data = campaign_product_service._get_campaign_products_with_small_pages(campaign_id, initial_page_size=50)
+                    # For small page strategy, we don't have request_id tracking yet
+                    api_request_id = "N/A (small page strategy)"
+                    total_pages = "N/A"
                 else:
-                    # Use the normal method
-                    products_data = campaign_product_service.partner_api.get_campaign_products(
+                    # Use the new method that returns request_id
+                    result = campaign_product_service.partner_api.get_campaign_products_with_request_id(
                         campaign_id=campaign_id
                     )
+                    products_data = result["products"]
+                    api_request_id = result["request_id"]
+                    total_pages = result["total_pages"]
 
                 processing_time = time.time() - start_time
 
@@ -1348,7 +1354,12 @@ class CampaignHandler(ResponseMixin):
                             "products_updated": save_result['updated_count'],
                             "products_skipped": save_result.get('skipped_count', 0),
                             "processing_time_seconds": round(processing_time, 2),
+                            "total_pages_processed": total_pages,
                             "errors": save_result.get('errors', [])
+                        },
+                        "tiktok_api_info": {
+                            "request_id": api_request_id,
+                            "total_pages": total_pages
                         }
                     }
 
@@ -1406,7 +1417,12 @@ class CampaignHandler(ResponseMixin):
                             "products_updated": 0,
                             "products_skipped": 0,
                             "processing_time_seconds": round(processing_time, 2),
+                            "total_pages_processed": total_pages,
                             "errors": []
+                        },
+                        "tiktok_api_info": {
+                            "request_id": api_request_id,
+                            "total_pages": total_pages
                         }
                     }
 

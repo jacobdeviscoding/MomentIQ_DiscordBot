@@ -1294,9 +1294,10 @@ class PartnerAPI(TikTokAuthMixin):
                 # Check for TikTok API error response
                 api_code = json_response.get("code")
                 api_message = json_response.get("message", "No message provided")
+                request_id = json_response.get("request_id", "")
 
                 if api_code is not None and api_code != 0:
-                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}")
+                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}, Request ID: {request_id}")
                     logger.error(f"🔍 Full API response: {json_response}")
                     raise RequestException(f"TikTok API error (code {api_code}): {api_message}")
 
@@ -1309,13 +1310,16 @@ class PartnerAPI(TikTokAuthMixin):
 
                 products.extend(page_products)
 
+                # Store the request_id from the last successful page
+                last_request_id = request_id
+
                 # Log pagination progress for large campaigns
                 if page_count % 5 == 0 or len(page_products) > 0:
-                    logger.info(f"📄 Page {page_count}: +{len(page_products)} products (total: {len(products)}) - Campaign {campaign_id}")
+                    logger.info(f"📄 Page {page_count}: +{len(page_products)} products (total: {len(products)}) - Campaign {campaign_id} [Request ID: {request_id}]")
 
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":
-                    logger.info(f"🏁 Pagination complete for campaign {campaign_id} - no more pages")
+                    logger.info(f"🏁 Pagination complete for campaign {campaign_id} - no more pages [Last Request ID: {last_request_id}]")
                     break
 
             # Log final results
@@ -1331,6 +1335,220 @@ class PartnerAPI(TikTokAuthMixin):
             raise
         except Exception as e:
             logger.error(f"❌ Unexpected error in get_campaign_products: {type(e).__name__}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+            raise
+
+    def get_campaign_products_with_request_id(
+        self,
+        campaign_id: str,
+        product_name: Optional[str] = None,
+        product_id: Optional[str] = None,
+        shop_name: Optional[str] = None,
+        review_status: Optional[str] = None,
+        category_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Get products for a specific TikTok affiliate partner campaign with request_id.
+
+        This method is identical to get_campaign_products but returns both products
+        and the request_id from the TikTok API response.
+
+        Args:
+            campaign_id: The campaign ID to get products for
+            product_name: Optional product name filter
+            product_id: Optional product ID filter
+            shop_name: Optional shop name filter
+            review_status: Optional review status filter (PENDING, APPROVED, REJECTED)
+            category_id: Optional category ID filter
+
+        Returns:
+            Dict containing:
+            - products: List of campaign products
+            - request_id: TikTok API request ID from the last successful page
+            - total_pages: Number of pages processed
+        """
+        try:
+            products = []
+            next_page_token = None
+            page_count = 0
+            max_pages = 500  # Increased limit to handle very large campaigns (was 100)
+            consecutive_failures = 0
+            max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
+            products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
+            last_request_id = ""
+
+            # Validate partner auth info
+            try:
+                partner_auth = self.partner_auth_info
+                if not partner_auth.access_token:
+                    raise RequestException("Partner access token is missing")
+            except Exception as auth_error:
+                logger.error(f"❌ Partner authentication error: {auth_error}")
+                raise RequestException(f"Partner authentication error: {str(auth_error)}")
+
+            # Get category asset cipher from the partner service (not from partner_auth)
+            from tiktok.services.partner import PartnerService
+            partner_service = PartnerService()
+            category_assets = partner_service.get_category_assets()
+
+            if not category_assets:
+                logger.error("❌ No category assets found. Please fetch category assets first.")
+                raise RequestException("No category assets found. Please fetch category assets first.")
+
+            # Use the first category asset cipher for "Creator matchmaking"
+            creator_matchmaking_cipher = None
+            for asset in category_assets:
+                if asset.category == "Creator matchmaking":
+                    creator_matchmaking_cipher = asset.cipher
+                    break
+
+            if not creator_matchmaking_cipher:
+                logger.error("❌ No 'Creator matchmaking' category asset found")
+                raise RequestException("No 'Creator matchmaking' category asset found")
+
+            logger.info(f"🔍 Fetching products for campaign {campaign_id} with request_id tracking")
+
+            while page_count < max_pages:
+                page_count += 1
+
+                # Build query parameters
+                additional_params = {
+                    "page_size": 100,  # Use consistent page size
+                    "category_asset_cipher": creator_matchmaking_cipher,
+                }
+
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+
+                # Add optional filters
+                if product_name:
+                    additional_params["product_name"] = product_name
+                if product_id:
+                    additional_params["product_id"] = product_id
+                if shop_name:
+                    additional_params["shop_name"] = shop_name
+                if review_status:
+                    additional_params["review_status"] = review_status
+                if category_id:
+                    additional_params["category_id"] = category_id
+
+                try:
+                    # Generate signed URL
+                    signed_url = self.get_signed_url(
+                        base_url=products_url,
+                        additional_params=additional_params,
+                        shop=False,  # Partner APIs don't use shop ciphers
+                    )
+
+                    headers = {
+                        "x-tts-access-token": partner_auth.access_token,
+                        "Content-Type": "application/json",
+                    }
+
+                    # Make the request
+                    response = self._make_request(
+                        method="get",
+                        url=signed_url,
+                        headers=headers,
+                        timeout=120  # Longer timeout for campaign products
+                    )
+                    response.raise_for_status()
+
+                except requests.exceptions.HTTPError as http_error:
+                    status_code = http_error.response.status_code if http_error.response else None
+
+                    if status_code == 504:
+                        consecutive_failures += 1
+                        logger.error(f"❌ HTTP error on page {page_count}: {http_error}")
+
+                        if consecutive_failures >= max_consecutive_failures:
+                            logger.warning(f"⚠️ Page {page_count} timed out (504), stopping after {consecutive_failures} consecutive failures")
+                            break
+                        else:
+                            logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing ({consecutive_failures}/{max_consecutive_failures} failures)")
+                            continue
+                    else:
+                        logger.error(f"❌ HTTP error on page {page_count}: {http_error}")
+                        raise RequestException(f"HTTP error: {str(http_error)}")
+
+                except requests.exceptions.Timeout as timeout_error:
+                    consecutive_failures += 1
+                    logger.error(f"⏱️ Timeout on page {page_count}: {timeout_error}")
+
+                    if consecutive_failures >= max_consecutive_failures:
+                        logger.warning(f"⚠️ Page {page_count} timed out, stopping after {consecutive_failures} consecutive failures")
+                        break
+                    else:
+                        logger.warning(f"⚠️ Page {page_count} timed out, but continuing ({consecutive_failures}/{max_consecutive_failures} failures)")
+                        continue
+
+                except Exception as other_error:
+                    logger.error(f"❌ Unexpected error on page {page_count}: {other_error}")
+                    raise RequestException(f"Unexpected error: {str(other_error)}")
+
+                # Parse JSON response
+                try:
+                    json_response = response.json()
+                except Exception as json_error:
+                    logger.error(f"❌ Failed to parse JSON response: {json_error}")
+                    logger.error(f"🔍 Response content type: {response.headers.get('content-type', 'unknown')}")
+                    logger.error(f"🔍 Response text (first 1000 chars): {response.text[:1000]}")
+                    raise RequestException(f"Invalid JSON response from TikTok API: {json_error}")
+
+                if json_response is None:
+                    logger.error("❌ JSON response is None")
+                    raise RequestException("TikTok API returned null response")
+
+                # Check for TikTok API error response
+                api_code = json_response.get("code")
+                api_message = json_response.get("message", "No message provided")
+                request_id = json_response.get("request_id", "")
+
+                if api_code is not None and api_code != 0:
+                    logger.error(f"❌ TikTok API error - Code: {api_code}, Message: {api_message}, Request ID: {request_id}")
+                    logger.error(f"🔍 Full API response: {json_response}")
+                    raise RequestException(f"TikTok API error (code {api_code}): {api_message}")
+
+                response_data = json_response.get("data", {})
+                if not response_data:
+                    logger.warning(f"⚠️ No 'data' field in response: {json_response}")
+
+                next_page_token = response_data.get("next_page_token", None)
+                page_products = response_data.get("products", [])
+
+                products.extend(page_products)
+
+                # Store the request_id from the last successful page
+                last_request_id = request_id
+                consecutive_failures = 0  # Reset consecutive failures on success
+
+                # Log pagination progress for large campaigns
+                if page_count % 5 == 0 or len(page_products) > 0:
+                    logger.info(f"📄 Page {page_count}: +{len(page_products)} products (total: {len(products)}) - Campaign {campaign_id} [Request ID: {request_id}]")
+
+                # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
+                if not next_page_token or next_page_token == "0":
+                    logger.info(f"🏁 Pagination complete for campaign {campaign_id} - no more pages [Last Request ID: {last_request_id}]")
+                    break
+
+            # Log final results
+            if consecutive_failures > 0:
+                logger.info(f"⚠️ Partially fetched {len(products)} products for campaign {campaign_id} across {page_count} pages (some pages failed)")
+            else:
+                logger.info(f"✅ Successfully fetched {len(products)} products for campaign {campaign_id} across {page_count} pages")
+
+            return {
+                "products": products,
+                "request_id": last_request_id,
+                "total_pages": page_count
+            }
+
+        except RequestException:
+            # Re-raise RequestException as-is (already logged above)
+            raise
+        except Exception as e:
+            logger.error(f"❌ Unexpected error in get_campaign_products_with_request_id: {type(e).__name__}: {str(e)}")
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             raise
