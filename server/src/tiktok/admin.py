@@ -369,6 +369,7 @@ class CampaignAdmin(admin.ModelAdmin):
         "name",
         "status",
         "campaign_type",
+        "product_count_display",
         "campaign_start_datetime_display",
         "campaign_end_datetime_display",
         "registration_status_display",
@@ -391,6 +392,7 @@ class CampaignAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
         "last_synced_at",
+        "product_count_display",
         "campaign_start_datetime_display",
         "campaign_end_datetime_display",
         "registration_start_datetime_display",
@@ -410,6 +412,7 @@ class CampaignAdmin(admin.ModelAdmin):
                 "name",
                 "status",
                 "campaign_type",
+                "product_count_display",
             )
         }),
         ("Time Information", {
@@ -438,6 +441,20 @@ class CampaignAdmin(admin.ModelAdmin):
             )
         }),
     )
+
+    def product_count_display(self, obj):
+        """Display the number of products associated with this campaign."""
+        count = obj.product_count
+        if count == 0:
+            return "📭 0 products"
+        elif count < 100:
+            return f"📦 {count} products"
+        elif count < 1000:
+            return f"📦 {count} products"
+        else:
+            return f"📦 {count:,} products"
+    product_count_display.short_description = "Product Count"
+    product_count_display.admin_order_field = "product_count"
 
     def campaign_start_datetime_display(self, obj):
         """Display campaign start time as readable datetime."""
@@ -480,7 +497,7 @@ class CampaignAdmin(admin.ModelAdmin):
     campaign_status_display.short_description = "Campaign Status"
 
     # Add custom actions
-    actions = ['sync_campaigns', 'mark_as_synced']
+    actions = ['sync_campaigns', 'mark_as_synced', 'update_product_counts']
 
     def sync_campaigns(self, request, queryset):
         """Trigger a sync for selected campaigns (placeholder for future implementation)."""
@@ -494,6 +511,37 @@ class CampaignAdmin(admin.ModelAdmin):
         updated = queryset.update(last_synced_at=timezone.now())
         self.message_user(request, f'{updated} campaigns marked as synced.')
     mark_as_synced.short_description = "Mark selected as synced"
+
+    def update_product_counts(self, request, queryset):
+        """Update product counts for selected campaigns."""
+        from tiktok.services.campaigns import CampaignService
+
+        campaign_service = CampaignService()
+        campaign_ids = list(queryset.values_list('campaign_id', flat=True))
+
+        try:
+            result = campaign_service.update_product_counts(campaign_ids)
+
+            if result["campaigns_updated"] > 0:
+                self.message_user(
+                    request,
+                    f'Successfully updated product counts for {result["campaigns_updated"]} out of {result["campaigns_processed"]} campaigns.'
+                )
+            else:
+                self.message_user(
+                    request,
+                    f'All {result["campaigns_processed"]} campaigns already have correct product counts.'
+                )
+
+            if result["errors"]:
+                for error in result["errors"][:3]:  # Show first 3 errors
+                    self.message_user(request, f'Error: {error}', level='ERROR')
+                if len(result["errors"]) > 3:
+                    self.message_user(request, f'... and {len(result["errors"]) - 3} more errors', level='WARNING')
+
+        except Exception as e:
+            self.message_user(request, f'Failed to update product counts: {str(e)}', level='ERROR')
+    update_product_counts.short_description = "🔢 Update product counts for selected campaigns"
 
 
 admin.site.register(Campaign, CampaignAdmin)
