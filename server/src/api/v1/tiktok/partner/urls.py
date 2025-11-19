@@ -1,6 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView
-# REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, SyncAllCampaignsView, SyncAllCampaignProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, SyncSingleCampaignProductsView, SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
 
@@ -35,18 +34,21 @@ urlpatterns = [
         SyncSingleCampaignProductsView.as_view(),
         name="partner_sync_single_campaign_products",
     ),
-    # REMOVED: Async Campaign Products Sync API
-    # path(
-    #     "campaigns/products/sync-all-async/",
-    #     SyncAllCampaignProductsAsyncView.as_view(),
-    #     name="partner_sync_all_campaign_products_async",
-    # ),
-    # REMOVED: Get Async Task Status API
-    # path(
-    #     "campaigns/task-status/",
-    #     GetAsyncTaskStatusView.as_view(),
-    #     name="partner_get_async_task_status",
-    # ),
+    path(
+        "campaigns/products/sync-all-async/",
+        SyncAllCampaignProductsAsyncView.as_view(),
+        name="partner_sync_all_campaign_products_async",
+    ),
+    path(
+        "campaigns/task-status/",
+        GetAsyncTaskStatusView.as_view(),
+        name="partner_get_async_task_status",
+    ),
+    path(
+        "campaigns/blacklisted/",
+        GetBlacklistedCampaignsView.as_view(),
+        name="partner_get_blacklisted_campaigns",
+    ),
     path(
         "campaigns/products/match-samples/",
         MatchSampleProductsView.as_view(),
