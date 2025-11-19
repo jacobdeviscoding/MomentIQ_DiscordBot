@@ -21,11 +21,87 @@ class TTCreatorAdmin(admin.ModelAdmin):
     list_display = (
         "id",
         "discord_id",
+        "discord_username_display",
         "username",
         "region",
         "creator_user_id",
+        "discord_username_status",
     )
-    search_fields = ("username", "discord_id")
+    search_fields = ("username", "discord_id", "discord_username")
+    list_filter = ("region", "created_at", "updated_at")
+    readonly_fields = ("created_at", "updated_at", "discord_username_status")
+
+    fieldsets = (
+        ("Creator Information", {
+            "fields": ("username", "creator_user_id", "avatar_url", "region")
+        }),
+        ("Discord Information", {
+            "fields": ("discord_id", "discord_username", "discord_username_status")
+        }),
+        ("Authentication", {
+            "fields": ("access_token", "refresh_token", "access_expiry_time", "refresh_expiry_time"),
+            "classes": ("collapse",)
+        }),
+        ("Timestamps", {
+            "fields": ("created_at", "updated_at")
+        }),
+    )
+
+    actions = ["update_discord_usernames", "refresh_creator_info"]
+
+    def discord_username_display(self, obj):
+        """Display Discord username with status indicator."""
+        if obj.discord_username:
+            if obj.discord_username.startswith("User-"):
+                return f"⚠️ {obj.discord_username}"
+            else:
+                return f"✅ {obj.discord_username}"
+        return "❌ Not set"
+    discord_username_display.short_description = "Discord Username"
+    discord_username_display.admin_order_field = "discord_username"
+
+    def discord_username_status(self, obj):
+        """Show status of Discord username."""
+        if not obj.discord_username:
+            return "❌ Not fetched"
+        elif obj.discord_username.startswith("User-"):
+            return "⚠️ Fallback (API failed)"
+        elif obj.discord_username.startswith("@"):
+            return "✅ New format"
+        elif "#" in obj.discord_username:
+            return "✅ Legacy format"
+        else:
+            return "❓ Unknown format"
+    discord_username_status.short_description = "Username Status"
+
+    def update_discord_usernames(self, request, queryset):
+        """Update Discord usernames for selected creators."""
+        from tiktok.services.discord_username import DiscordUsernameService
+
+        discord_service = DiscordUsernameService()
+        updated_count = 0
+        error_count = 0
+
+        for creator in queryset:
+            try:
+                success = discord_service.update_creator_discord_username(creator)
+                if success:
+                    updated_count += 1
+            except Exception as e:
+                error_count += 1
+                self.message_user(request, f'Error updating creator {creator.id}: {str(e)}', level='ERROR')
+
+        if updated_count > 0:
+            self.message_user(request, f'Successfully updated Discord usernames for {updated_count} creators.')
+        if error_count > 0:
+            self.message_user(request, f'{error_count} creators had errors during update.', level='WARNING')
+    update_discord_usernames.short_description = "Update Discord usernames for selected creators"
+
+    def refresh_creator_info(self, request, queryset):
+        """Refresh creator information from TikTok API."""
+        count = queryset.count()
+        self.message_user(request, f'Refresh triggered for {count} creators. (Feature to be implemented)')
+    refresh_creator_info.short_description = "Refresh creator info from TikTok API"
 
 
 admin.site.register(TTCreator, TTCreatorAdmin)
