@@ -1054,22 +1054,22 @@ class PartnerAPI(TikTokAuthMixin):
         product_name: Optional[str] = None,
         product_id: Optional[str] = None,
         shop_name: Optional[str] = None,
-        review_status: Optional[str] = None,
         category_id: Optional[str] = None
     ) -> List[Dict[str, Any]]:
         """
         Get products for a specific TikTok affiliate partner campaign.
+
+        Note: This method automatically filters for APPROVED products only.
 
         Args:
             campaign_id: The campaign ID to get products for
             product_name: Optional product name filter
             product_id: Optional product ID filter
             shop_name: Optional shop name filter
-            review_status: Optional review status filter (PENDING, APPROVED, REJECTED)
             category_id: Optional category ID filter
 
         Returns:
-            List containing the campaign products
+            List containing the APPROVED campaign products
 
         Raises:
             RequestException: If the API request fails
@@ -1175,8 +1175,6 @@ class PartnerAPI(TikTokAuthMixin):
                     additional_params["product_id"] = product_id
                 if shop_name:
                     additional_params["shop_name"] = shop_name
-                if review_status:
-                    additional_params["review_status"] = review_status
                 if category_id:
                     additional_params["category_id"] = category_id
 
@@ -1186,6 +1184,8 @@ class PartnerAPI(TikTokAuthMixin):
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
 
+                additional_params["review_status"] = "APPROVED"
+                
                 # Partner APIs don't use shop ciphers, so use shop=False
                 try:
                     signed_url = self.get_signed_url(
@@ -1345,7 +1345,6 @@ class PartnerAPI(TikTokAuthMixin):
         product_name: Optional[str] = None,
         product_id: Optional[str] = None,
         shop_name: Optional[str] = None,
-        review_status: Optional[str] = None,
         category_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
@@ -1354,17 +1353,18 @@ class PartnerAPI(TikTokAuthMixin):
         This method is identical to get_campaign_products but returns both products
         and the request_id from the TikTok API response.
 
+        Note: This method automatically filters for APPROVED products only.
+
         Args:
             campaign_id: The campaign ID to get products for
             product_name: Optional product name filter
             product_id: Optional product ID filter
             shop_name: Optional shop name filter
-            review_status: Optional review status filter (PENDING, APPROVED, REJECTED)
             category_id: Optional category ID filter
 
         Returns:
             Dict containing:
-            - products: List of campaign products
+            - products: List of APPROVED campaign products
             - request_id: TikTok API request ID from the last successful page
             - total_pages: Number of pages processed
         """
@@ -1428,10 +1428,11 @@ class PartnerAPI(TikTokAuthMixin):
                     additional_params["product_id"] = product_id
                 if shop_name:
                     additional_params["shop_name"] = shop_name
-                if review_status:
-                    additional_params["review_status"] = review_status
                 if category_id:
                     additional_params["category_id"] = category_id
+
+                # Always force APPROVED products only for all APIs
+                additional_params["review_status"] = "APPROVED"
 
                 try:
                     # Generate signed URL

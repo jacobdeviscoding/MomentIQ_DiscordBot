@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.parsers import JSONParser, FormParser, MultiPartParser
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, OpenApiExample, extend_schema
 from drf_spectacular.openapi import AutoSchema
 from core.logger import logger
 from tiktok.handlers.campaigns import CampaignHandler
@@ -34,7 +34,7 @@ class CampaignProductSerializer(serializers.Serializer):
     category_name = serializers.CharField(required=False, help_text="Category name")
 
     # Status and availability
-    review_status = serializers.CharField(help_text="Review status (PENDING, APPROVED, REJECTED)")
+    review_status = serializers.CharField(help_text="Review status (Always APPROVED - only approved products are stored)")
     is_available = serializers.BooleanField(help_text="Product availability")
 
     # Pricing information
@@ -161,13 +161,7 @@ class GetCampaignProductsView(APIView):
                 type=str,
                 location=OpenApiParameter.QUERY
             ),
-            OpenApiParameter(
-                name="review_status",
-                description="Filter by review status (PENDING, APPROVED, REJECTED)",
-                required=False,
-                type=str,
-                location=OpenApiParameter.QUERY
-            ),
+
             OpenApiParameter(
                 name="category_id",
                 description="Filter by category ID",
@@ -1028,13 +1022,7 @@ class GetAllCampaignProductsView(APIView):
                 description="Filter by shop name",
                 required=False
             ),
-            OpenApiParameter(
-                name="review_status",
-                type=str,
-                location=OpenApiParameter.QUERY,
-                description="Filter by review status (PENDING, APPROVED, REJECTED)",
-                required=False
-            ),
+
             OpenApiParameter(
                 name="category_id",
                 type=str,
@@ -1134,7 +1122,7 @@ class GetAllCampaignProductsView(APIView):
             offset = int(request.GET.get('offset', 0))
             campaign_id = request.GET.get('campaign_id')
             shop_name = request.GET.get('shop_name')
-            review_status = request.GET.get('review_status')
+
             category_id = request.GET.get('category_id')
             search = request.GET.get('search')
             is_available = request.GET.get('is_available')
@@ -1164,14 +1152,7 @@ class GetAllCampaignProductsView(APIView):
             if shop_name:
                 queryset = queryset.filter(shop_name__icontains=shop_name)
 
-            if review_status:
-                if review_status.upper() not in ['PENDING', 'APPROVED', 'REJECTED']:
-                    return Response({
-                        "success": False,
-                        "errors": ["Invalid review_status. Must be PENDING, APPROVED, or REJECTED."],
-                        "message": "Invalid request parameters"
-                    }, status=status.HTTP_400_BAD_REQUEST)
-                queryset = queryset.filter(review_status=review_status.upper())
+            # Note: Only APPROVED products are stored in the database
 
             if category_id:
                 queryset = queryset.filter(category_id=category_id)
@@ -2296,3 +2277,56 @@ class CircuitBreakerResetView(APIView):
     def post(self, request):
         """Reset circuit breaker"""
         return CampaignHandler().reset_circuit_breaker(request)
+
+
+class CleanupNonApprovedProductsView(APIView):
+    """Clean up campaign products that are not APPROVED"""
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_cleanup_non_approved_products",
+        summary="🧹 Clean Up Non-APPROVED Products",
+        parameters=[
+            OpenApiParameter(
+                name="dry_run",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="If 'true', shows what would be deleted without deleting (default: true)",
+                examples=[
+                    OpenApiExample("Dry Run", value="true"),
+                    OpenApiExample("Actual Delete", value="false")
+                ]
+            )
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Non-APPROVED products cleanup completed successfully",
+                examples=[
+                    OpenApiExample(
+                        "Cleanup Results",
+                        value={
+                            "success": True,
+                            "message": "Cleanup completed: 1247 non-APPROVED products deleted",
+                            "data": {
+                                "total_products": 5432,
+                                "approved_products": 4185,
+                                "non_approved_products": 1247,
+                                "products_deleted": 1247,
+                                "status_breakdown": [
+                                    {"status": "PENDING", "count": 856},
+                                    {"status": "REJECTED", "count": 234},
+                                    {"status": "PENDING_CLOSED", "count": 157}
+                                ],
+                                "dry_run": False,
+                                "processing_time": "2.34s"
+                            }
+                        }
+                    )
+                ]
+            )
+        }
+    )
+    def delete(self, request):
+        handler = CampaignHandler()
+        return handler.cleanup_non_approved_products(request)

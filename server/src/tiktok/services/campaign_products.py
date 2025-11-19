@@ -214,7 +214,8 @@ class CampaignProductService:
             # Build parameters with consistent small page size
             additional_params = {
                 "page_size": initial_page_size,  # Use consistent page size for all pages
-                "category_asset_cipher": category_asset_cipher
+                "category_asset_cipher": category_asset_cipher,
+                "review_status": "APPROVED"  # Only fetch APPROVED products
             }
 
             if next_page_token and next_page_token != "0":
@@ -1337,4 +1338,107 @@ class CampaignProductService:
             "processing_time": f"{duration.total_seconds():.2f}s",
             "sample_campaigns": sample_campaigns,
             "message": f"{'Would delete' if dry_run else 'Deleted'} {deleted_count} CLOSED campaigns"
+        }
+
+    def cleanup_non_approved_products(self, dry_run: bool = True) -> Dict[str, Any]:
+        """
+        Remove all campaign products that are not APPROVED.
+
+        This removes products with review_status: PENDING, REJECTED, PENDING_CLOSED, CLOSED, etc.
+        Only keeps products with review_status: APPROVED.
+
+        Args:
+            dry_run: If True, only show what would be deleted without deleting
+
+        Returns:
+            Dict with cleanup results and statistics
+        """
+        from django.db import transaction
+
+        logger.info(f"🧹 Starting cleanup of non-APPROVED campaign products (dry_run={dry_run})")
+        start_time = timezone.now()
+
+        # Get all products that are NOT approved
+        non_approved_products = CampaignProduct.objects.exclude(review_status='APPROVED')
+
+        # Get statistics by review_status
+        from django.db.models import Count
+        status_counts = (
+            non_approved_products
+            .values('review_status')
+            .annotate(count=Count('id'))
+            .order_by('-count')
+        )
+
+        total_non_approved = non_approved_products.count()
+        total_approved = CampaignProduct.objects.filter(review_status='APPROVED').count()
+        total_products = CampaignProduct.objects.count()
+
+        logger.info(f"📊 Found {total_non_approved} non-APPROVED products out of {total_products} total products")
+        logger.info(f"📊 APPROVED products: {total_approved}")
+
+        # Log breakdown by status
+        status_breakdown = []
+        for status_info in status_counts:
+            status = status_info['review_status']
+            count = status_info['count']
+            status_breakdown.append({"status": status, "count": count})
+            logger.info(f"   - {status}: {count} products")
+
+        if total_non_approved == 0:
+            return {
+                "total_products": total_products,
+                "approved_products": total_approved,
+                "non_approved_products": 0,
+                "products_deleted": 0,
+                "status_breakdown": [],
+                "dry_run": dry_run,
+                "processing_time_seconds": 0,
+                "message": "No non-APPROVED products found. All products are already APPROVED."
+            }
+
+        # Get some sample data for logging
+        sample_products = list(
+            non_approved_products.values('campaign_id', 'product_id', 'name', 'review_status')[:5]
+        )
+
+        logger.info(f"📋 Sample non-APPROVED products to delete: {sample_products}")
+
+        deleted_count = 0
+        if not dry_run:
+            # Actually delete the non-approved products
+            with transaction.atomic():
+                # First, handle foreign key constraints by deleting referencing records
+                from tiktok.models import SampleProductMatch
+
+                # Get product_ids that will be deleted
+                product_ids_to_delete = list(non_approved_products.values_list('product_id', flat=True))
+
+                # Delete referencing sample product matches
+                referencing_matches = SampleProductMatch.objects.filter(product_id__in=product_ids_to_delete)
+                referencing_matches_count = referencing_matches.count()
+
+                if referencing_matches_count > 0:
+                    logger.info(f"🔗 Deleting {referencing_matches_count} referencing sample product matches first")
+                    referencing_matches.delete()
+
+                # Now delete the non-approved products
+                deleted_count = non_approved_products.delete()[0]  # delete() returns (count, {model: count})
+                logger.info(f"✅ Deleted {deleted_count} non-APPROVED products")
+        else:
+            deleted_count = total_non_approved
+            logger.info(f"🔍 DRY RUN: Would delete {deleted_count} non-APPROVED products")
+
+        end_time = timezone.now()
+        duration = end_time - start_time
+
+        return {
+            "total_products": total_products,
+            "approved_products": total_approved,
+            "non_approved_products": total_non_approved,
+            "products_deleted": deleted_count,
+            "status_breakdown": status_breakdown,
+            "dry_run": dry_run,
+            "processing_time": f"{duration.total_seconds():.2f}s",
+            "message": f"Cleanup completed: {deleted_count} non-APPROVED products {'would be' if dry_run else ''} deleted"
         }

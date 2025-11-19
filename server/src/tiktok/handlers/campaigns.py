@@ -204,17 +204,9 @@ class CampaignHandler(ResponseMixin):
             product_name = request.query_params.get('product_name')
             product_id = request.query_params.get('product_id')
             shop_name = request.query_params.get('shop_name')
-            review_status = request.query_params.get('review_status')
             category_id = request.query_params.get('category_id')
 
-            # Validate review_status if provided
-            valid_review_statuses = ['PENDING', 'APPROVED', 'REJECTED']
-            if review_status and review_status not in valid_review_statuses:
-                return Response(
-                    success=False,
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors={"review_status": f"Invalid review status. Must be one of: {', '.join(valid_review_statuses)}"},
-                )
+            # Note: review_status is automatically set to APPROVED for all requests
 
             # Log circuit breaker status before API call
             cb_status = get_circuit_breaker_status()
@@ -228,7 +220,6 @@ class CampaignHandler(ResponseMixin):
                     product_name=product_name,
                     product_id=product_id,
                     shop_name=shop_name,
-                    review_status=review_status,
                     category_id=category_id
                 )
 
@@ -243,7 +234,7 @@ class CampaignHandler(ResponseMixin):
 
             except Exception as api_error:
                 logger.error(f"❌ PartnerAPI.get_campaign_products failed: {type(api_error).__name__}: {str(api_error)}")
-                logger.error(f"🔍 API call context - campaign_id: {campaign_id}, filters: product_name={product_name}, product_id={product_id}, shop_name={shop_name}, review_status={review_status}, category_id={category_id}")
+                logger.error(f"🔍 API call context - campaign_id: {campaign_id}, filters: product_name={product_name}, product_id={product_id}, shop_name={shop_name}, review_status=APPROVED, category_id={category_id}")
                 import traceback
                 logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
                 raise  # Re-raise to be caught by outer exception handler
@@ -276,7 +267,7 @@ class CampaignHandler(ResponseMixin):
                     "product_name": product_name,
                     "product_id": product_id,
                     "shop_name": shop_name,
-                    "review_status": review_status,
+                    "review_status": "APPROVED",
                     "category_id": category_id
                 }
             }
@@ -1602,4 +1593,44 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors={"error": str(e)},
                 message="Failed to get circuit breaker status"
+            )
+
+    def cleanup_non_approved_products(self, request):
+        """
+        Clean up campaign products that are not APPROVED.
+
+        This removes products with review_status: PENDING, REJECTED, PENDING_CLOSED, CLOSED, etc.
+        Only keeps products with review_status: APPROVED.
+
+        Query Parameters:
+        - dry_run (optional): If 'true', shows what would be deleted without deleting (default: true)
+        """
+        try:
+            # Parse query parameters
+            dry_run = request.GET.get('dry_run', 'true').lower() == 'true'
+
+            logger.info(f"🧹 Starting non-APPROVED products cleanup (dry_run={dry_run})")
+
+            # Use the campaign product service for cleanup
+            campaign_service = CampaignProductService()
+            result = campaign_service.cleanup_non_approved_products(dry_run=dry_run)
+
+            logger.info(f"✅ Non-APPROVED products cleanup completed: {result['products_deleted']} products processed")
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=result,
+                message=result['message']
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error during non-APPROVED products cleanup: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                message=f"Failed to cleanup non-APPROVED products: {str(e)}"
             )
