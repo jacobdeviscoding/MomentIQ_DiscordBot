@@ -883,9 +883,34 @@ class CampaignProductService:
         errors = []
 
         for i, campaign_id in enumerate(campaign_ids, 1):
-            logger.info(f"🔄 Processing campaign {i}/{len(campaign_ids)}: {campaign_id}")
-
             try:
+                logger.info(f"🔄 Processing campaign {i}/{len(campaign_ids)}: {campaign_id}")
+
+                # Log circuit breaker status before API call
+                from utils.api_retry import get_circuit_breaker_status
+                cb_status = get_circuit_breaker_status()
+                logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+                # If circuit breaker is open, try to reset it if we've had some successes
+                if cb_status['state'] == 'OPEN':
+                    if successful_campaigns >= 5:  # If we've had some successes, try to reset
+                        logger.info(f"🔄 Circuit breaker is OPEN but we've had {successful_campaigns} successes - attempting reset")
+                        from utils.api_retry import reset_circuit_breaker
+                        reset_circuit_breaker()
+                        logger.info("✅ Circuit breaker reset attempted")
+                    else:
+                        logger.warning(f"🚨 Circuit breaker is OPEN - skipping remaining {len(campaign_ids) - i + 1} campaigns")
+                        remaining_campaigns = len(campaign_ids) - i + 1
+                        failed_campaigns += remaining_campaigns
+                        errors.append(f"Skipped {remaining_campaigns} campaigns due to circuit breaker protection")
+                        break
+
+                # Add progressive delay between campaigns to reduce API load
+                if i > 1:  # Skip delay for first campaign
+                    delay = min(1 + (failed_campaigns * 0.3), 5)  # 1s base + 0.3s per failure, max 5s
+                    logger.info(f"⏱️ Waiting {delay:.1f}s before next campaign (API load management)")
+                    time.sleep(delay)
+
                 # Determine query_type_filter and status for this campaign type
                 # For now, use the first filter in the list (can be enhanced later)
                 query_type_filter = query_type_filters[0] if query_type_filters else "DEFAULT"
@@ -945,14 +970,24 @@ class CampaignProductService:
                     logger.error(f"❌ {error_msg}")
 
             except Exception as e:
-                failed_campaigns += 1
-                error_msg = f"Campaign {campaign_id}: Exception - {str(e)}"
-                errors.append(error_msg)
-                logger.error(f"💥 {error_msg}")
+                from utils.api_retry import CircuitBreakerError
 
-            # Add small delay between campaigns
-            if i < len(campaign_ids):
-                time.sleep(1)
+                if isinstance(e, CircuitBreakerError):
+                    error_msg = f"Circuit breaker protection activated for campaign {campaign_id}: {str(e)}"
+                    logger.error(f"🚨 {error_msg}")
+                    errors.append(error_msg)
+                    failed_campaigns += 1
+                    # Circuit breaker is open, stop processing more campaigns
+                    logger.warning("⚠️ Circuit breaker is open - stopping batch processing")
+                    remaining_campaigns = len(campaign_ids) - i
+                    failed_campaigns += remaining_campaigns
+                    errors.append(f"Skipped {remaining_campaigns} remaining campaigns due to circuit breaker protection")
+                    break
+                else:
+                    failed_campaigns += 1
+                    error_msg = f"Campaign {campaign_id}: Exception - {str(e)}"
+                    errors.append(error_msg)
+                    logger.error(f"💥 {error_msg}")
 
         result = {
             "total_campaigns": len(campaign_ids),
