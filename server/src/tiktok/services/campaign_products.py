@@ -760,6 +760,64 @@ class CampaignProductService:
         logger.info(f"🎉 Completed processing all campaigns: {result}")
         return result
 
+    def fetch_and_save_products_for_campaign(self, campaign_id: str, **api_params) -> Dict[str, Any]:
+        """
+        Fetch and save products for a single campaign with specific API parameters.
+
+        Args:
+            campaign_id: The campaign ID to fetch products for
+            **api_params: API parameters like query_type_filter, status, etc.
+
+        Returns:
+            Dict with success status, products_saved, products_updated, and error info
+        """
+        try:
+            logger.info(f"🎯 Fetching products for campaign {campaign_id} with params: {api_params}")
+
+            # Use the TikTok API to get campaign products with specific parameters
+            from utils.api_retry import retry_tiktok_campaign_products_call
+
+            products_data = retry_tiktok_campaign_products_call(
+                self.partner_api.get_campaign_products,
+                campaign_id=campaign_id,
+                **api_params
+            )
+
+            if products_data:
+                # Save products to database
+                save_result = self.save_products_from_api(campaign_id, products_data)
+
+                logger.info(f"✅ Campaign {campaign_id}: {save_result['saved_count']} new, {save_result['updated_count']} updated")
+
+                return {
+                    "success": True,
+                    "products_saved": save_result['saved_count'],
+                    "products_updated": save_result['updated_count'],
+                    "total_products": len(products_data),
+                    "errors": save_result.get('errors', [])
+                }
+            else:
+                logger.warning(f"⚠️ No products found for campaign {campaign_id}")
+                return {
+                    "success": True,  # Still count as successful
+                    "products_saved": 0,
+                    "products_updated": 0,
+                    "total_products": 0,
+                    "errors": []
+                }
+
+        except Exception as e:
+            error_msg = f"Failed to fetch products for campaign {campaign_id}: {str(e)}"
+            logger.error(f"❌ {error_msg}")
+            return {
+                "success": False,
+                "products_saved": 0,
+                "products_updated": 0,
+                "total_products": 0,
+                "error": error_msg,
+                "errors": [error_msg]
+            }
+
     def fetch_and_save_campaign_products_by_type(self, campaign_type: str, query_type_filters: List[str], status_filters: List[str]) -> Dict[str, Any]:
         """
         Fetch products for campaigns of a specific type with specific filtering rules.
