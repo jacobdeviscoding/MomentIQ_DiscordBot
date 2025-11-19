@@ -1500,3 +1500,90 @@ class CampaignHandler(ResponseMixin):
                 message="Failed to update campaign product counts",
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+    def reset_circuit_breaker(self, request):
+        """
+        Manually reset the circuit breaker to CLOSED state.
+
+        This can be used when the circuit breaker is OPEN due to previous failures
+        and you want to immediately retry API calls without waiting for the timeout.
+        """
+        try:
+            from utils.api_retry import reset_circuit_breaker, get_circuit_breaker_status
+
+            # Get status before reset
+            status_before = get_circuit_breaker_status()
+            logger.info(f"🔍 Circuit breaker status before reset: {status_before}")
+
+            # Reset the circuit breaker
+            reset_circuit_breaker()
+
+            # Get status after reset
+            status_after = get_circuit_breaker_status()
+            logger.info(f"✅ Circuit breaker status after reset: {status_after}")
+
+            return self.success_response(
+                data={
+                    "status_before": status_before,
+                    "status_after": status_after,
+                    "reset_successful": True,
+                    "message": "Circuit breaker has been manually reset to CLOSED state"
+                },
+                message="Circuit breaker successfully reset. You can now retry API calls."
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error resetting circuit breaker: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Failed to reset circuit breaker"
+            )
+
+    def get_circuit_breaker_status(self, request):
+        """
+        Get the current circuit breaker status for monitoring.
+
+        Returns information about the circuit breaker state, failure count,
+        and when it will automatically reset.
+        """
+        try:
+            from utils.api_retry import get_circuit_breaker_status
+
+            status_info = get_circuit_breaker_status()
+
+            # Calculate time remaining if circuit breaker is OPEN
+            time_remaining = None
+            if status_info['state'] == 'OPEN' and status_info.get('last_failure_time'):
+                from datetime import datetime
+                try:
+                    last_failure = datetime.fromisoformat(status_info['last_failure_time'])
+                    timeout_seconds = status_info.get('timeout', 600)
+                    elapsed = (datetime.now() - last_failure).total_seconds()
+                    time_remaining = max(0, timeout_seconds - elapsed)
+                except:
+                    time_remaining = None
+
+            response_data = {
+                **status_info,
+                "time_remaining_seconds": time_remaining,
+                "time_remaining_minutes": time_remaining / 60 if time_remaining else None,
+                "can_reset_now": time_remaining is None or time_remaining <= 0
+            }
+
+            logger.info(f"📊 Circuit breaker status requested: {response_data}")
+
+            return self.success_response(
+                data=response_data,
+                message=f"Circuit breaker is currently {status_info['state']}"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error getting circuit breaker status: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Failed to get circuit breaker status"
+            )

@@ -2267,3 +2267,33 @@ class UpdateCampaignProductCountsView(APIView):
     def post(self, request):
         """Update product counts for campaigns"""
         return CampaignHandler().update_campaign_product_counts(request)
+
+
+class CircuitBreakerStatusView(APIView):
+    """Get the current circuit breaker status for monitoring."""
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_circuit_breaker_status",
+        summary="📊 Get Circuit Breaker Status",
+        responses={200: OpenApiResponse(description="Circuit breaker status retrieved")}
+    )
+    def get(self, request):
+        """Get circuit breaker status"""
+        return CampaignHandler().get_circuit_breaker_status(request)
+
+
+class CircuitBreakerResetView(APIView):
+    """Manually reset the circuit breaker to CLOSED state."""
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_circuit_breaker_reset",
+        summary="🔄 Reset Circuit Breaker",
+        responses={200: OpenApiResponse(description="Circuit breaker reset successfully")}
+    )
+    def post(self, request):
+        """Reset circuit breaker"""
+        return CampaignHandler().reset_circuit_breaker(request)
