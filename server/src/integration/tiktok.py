@@ -1399,13 +1399,25 @@ class PartnerAPI(TikTokAuthMixin):
             # Use the first category asset cipher for "Creator matchmaking"
             creator_matchmaking_cipher = None
             for asset in category_assets:
-                if asset.category == "Creator matchmaking":
+                if hasattr(asset, 'category_name') and 'Creator matchmaking' in asset.category_name:
                     creator_matchmaking_cipher = asset.cipher
                     break
 
+            # If not found by name, look for category_id 839312
             if not creator_matchmaking_cipher:
-                logger.error("❌ No 'Creator matchmaking' category asset found")
-                raise RequestException("No 'Creator matchmaking' category asset found")
+                for asset in category_assets:
+                    if hasattr(asset, 'category_id') and str(asset.category_id) == '839312':
+                        creator_matchmaking_cipher = asset.cipher
+                        break
+
+            # Fallback to first cipher if specific one not found
+            if not creator_matchmaking_cipher and category_assets:
+                creator_matchmaking_cipher = category_assets[0].cipher
+                logger.warning("⚠️ Creator matchmaking cipher not found, using first available cipher")
+
+            if not creator_matchmaking_cipher:
+                logger.error("❌ No category asset ciphers found")
+                raise RequestException("No category asset ciphers found")
 
             logger.info(f"🔍 Fetching products for campaign {campaign_id} with request_id tracking")
 
