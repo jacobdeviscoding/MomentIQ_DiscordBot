@@ -2603,10 +2603,14 @@ class ProductCommissionRateSerializer(serializers.Serializer):
     )
 
     # Affiliate link information
+    affiliate_link = serializers.URLField(
+        required=False,
+        help_text="Primary affiliate link URL (first available link)"
+    )
     affiliate_links = serializers.ListField(
         child=serializers.DictField(),
         required=False,
-        help_text="Available affiliate links for this product"
+        help_text="All available affiliate links for this product"
     )
 
 
@@ -2705,6 +2709,7 @@ class BulkCommissionRateCalculationView(APIView):
                                 "calculated_commission_rate": 16.0,
                                 "partner_commission_rate": 17.0,
                                 "open_collaboration_commission_rate": 10.0,
+                                "affiliate_link": "https://affiliate-us.tiktok.com/api/v1/share/AJDpwg0qY8yP",
                                 "affiliate_links": [
                                     {
                                         "creator": "creator_username",
@@ -2808,9 +2813,15 @@ class BulkCommissionRateCalculationView(APIView):
 
                 # Add affiliate links if available
                 if product.product_id in affiliate_links_dict:
-                    data["affiliate_links"] = affiliate_links_dict[product.product_id]
+                    product_affiliate_links = affiliate_links_dict[product.product_id]
+                    data["affiliate_links"] = product_affiliate_links
+
+                    # Add primary affiliate link (first one) for easy access
+                    if product_affiliate_links:
+                        data["affiliate_link"] = product_affiliate_links[0]["affiliate_link"]
                 else:
                     data["affiliate_links"] = []
+                    # No affiliate_link field if no links available
 
                 product_data.append(data)
 
