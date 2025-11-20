@@ -1080,7 +1080,7 @@ class PartnerAPI(TikTokAuthMixin):
             products = []
             next_page_token = None
             page_count = 0
-            max_pages = 500  # Increased limit to handle very large campaigns (was 100)
+            max_pages = 1000  # Increased limit to handle very large campaigns (up to 50,000 products with 50 per page)
             consecutive_failures = 0
             max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
             products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
@@ -1137,7 +1137,7 @@ class PartnerAPI(TikTokAuthMixin):
                 # Safety check to prevent excessive pagination
                 if page_count > max_pages:
                     logger.warning(f"⚠️ Reached maximum page limit ({max_pages}) for campaign {campaign_id}. Retrieved {len(products)} products so far.")
-                    logger.warning(f"💡 If this campaign has more products, consider increasing max_pages limit or investigating campaign size")
+                    logger.warning(f"💡 This campaign appears to have more than 50,000 products - consider investigating campaign size or implementing streaming approach")
                     break
 
                 # Build additional parameters for URL
@@ -1380,7 +1380,7 @@ class PartnerAPI(TikTokAuthMixin):
             products = []
             next_page_token = None
             page_count = 0
-            max_pages = 500  # Increased limit to handle very large campaigns (was 100)
+            max_pages = 1000  # Increased limit to handle very large campaigns (up to 50,000 products with 50 per page)
             consecutive_failures = 0
             max_consecutive_failures = 2  # Allow 2 consecutive page failures before giving up
             products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
