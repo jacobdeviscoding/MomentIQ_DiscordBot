@@ -1202,6 +1202,14 @@ class PartnerAPI(TikTokAuthMixin):
                     "Content-Type": "application/json",
                 }
 
+                # Add delay between pages to reduce server load (except for first page)
+                if page_count > 1:
+                    import time
+                    delay_seconds = 2  # 2 second delay between pages
+                    if page_count % 10 == 0:  # Log every 10th page
+                        logger.info(f"⏱️ Adding {delay_seconds}s delay before page {page_count}")
+                    time.sleep(delay_seconds)
+
                 # Make single API request - retry logic is handled by enhanced retry system
                 try:
                     # Use adaptive timeout: longer for first few pages, shorter for later pages
@@ -1426,7 +1434,7 @@ class PartnerAPI(TikTokAuthMixin):
 
                 # Build query parameters
                 additional_params = {
-                    "page_size": 100,  # Use consistent page size
+                    "page_size": 50,
                     "category_asset_cipher": creator_matchmaking_cipher,
                 }
 
@@ -1447,6 +1455,13 @@ class PartnerAPI(TikTokAuthMixin):
                 additional_params["review_status"] = "APPROVED"
 
                 try:
+                    # Add delay between pages to reduce server load (except for first page)
+                    if page_count > 1:
+                        import time
+                        delay_seconds = 3  # 3 second delay between pages
+                        logger.info(f"⏱️ Adding {delay_seconds}s delay before page {page_count}")
+                        time.sleep(delay_seconds)
+
                     # Generate signed URL
                     signed_url = self.get_signed_url(
                         base_url=products_url,
@@ -1470,6 +1485,17 @@ class PartnerAPI(TikTokAuthMixin):
 
                 except requests.exceptions.HTTPError as http_error:
                     status_code = http_error.response.status_code if http_error.response else None
+
+                    # Try to extract request_id from error response
+                    try:
+                        if http_error.response and http_error.response.content:
+                            error_json = http_error.response.json()
+                            error_request_id = error_json.get("request_id", "")
+                            if error_request_id and not last_request_id:
+                                last_request_id = error_request_id
+                                logger.info(f"🆔 Captured request_id from error response: {error_request_id}")
+                    except:
+                        pass  # Ignore JSON parsing errors
 
                     if status_code == 504:
                         consecutive_failures += 1
@@ -1498,6 +1524,17 @@ class PartnerAPI(TikTokAuthMixin):
                 except requests.exceptions.Timeout as timeout_error:
                     consecutive_failures += 1
                     logger.error(f"⏱️ Timeout on page {page_count}: {timeout_error}")
+
+                    # Try to extract request_id from timeout response if available
+                    try:
+                        if hasattr(timeout_error, 'response') and timeout_error.response and timeout_error.response.content:
+                            timeout_json = timeout_error.response.json()
+                            timeout_request_id = timeout_json.get("request_id", "")
+                            if timeout_request_id and not last_request_id:
+                                last_request_id = timeout_request_id
+                                logger.info(f"🆔 Captured request_id from timeout response: {timeout_request_id}")
+                    except:
+                        pass  # Ignore JSON parsing errors
 
                     if consecutive_failures >= max_consecutive_failures:
                         logger.warning(f"⚠️ Page {page_count} timed out, stopping after {consecutive_failures} consecutive failures")
