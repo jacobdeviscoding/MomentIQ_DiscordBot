@@ -2603,14 +2603,9 @@ class ProductCommissionRateSerializer(serializers.Serializer):
     )
 
     # Affiliate link information
-    affiliate_link = serializers.URLField(
+    affiliate_link = serializers.CharField(
         required=False,
-        help_text="Primary affiliate link URL (first available link)"
-    )
-    affiliate_links = serializers.ListField(
-        child=serializers.DictField(),
-        required=False,
-        help_text="All available affiliate links for this product"
+        help_text="Affiliate link URL (empty string if no link available)"
     )
 
 
@@ -2709,18 +2704,17 @@ class BulkCommissionRateCalculationView(APIView):
                                 "calculated_commission_rate": 16.0,
                                 "partner_commission_rate": 17.0,
                                 "open_collaboration_commission_rate": 10.0,
-                                "affiliate_link": "https://affiliate-us.tiktok.com/api/v1/share/AJDpwg0qY8yP",
-                                "affiliate_links": [
-                                    {
-                                        "creator": "creator_username",
-                                        "discord_id": "123456789",
-                                        "affiliate_link": "https://tiktok.com/affiliate/link/abc123",
-                                        "used_commission_rate": 16.0,
-                                        "link_id": "link_abc123",
-                                        "generated_at": "2024-11-20T10:30:00Z",
-                                        "usage_count": 5
-                                    }
-                                ]
+                                "affiliate_link": "https://affiliate-us.tiktok.com/api/v1/share/AJDpwg0qY8yP"
+                            },
+                            {
+                                "product_id": "1730789869073567924",
+                                "campaign_id": "7525367010570782478",
+                                "name": "Fashion Item Without Affiliate Link",
+                                "shop_name": "Fashion Shop",
+                                "calculated_commission_rate": 18.5,
+                                "partner_commission_rate": 20.0,
+                                "open_collaboration_commission_rate": 15.0,
+                                "affiliate_link": ""
                             }
                         ]
                     }
@@ -2811,17 +2805,15 @@ class BulkCommissionRateCalculationView(APIView):
                 if product.open_collaboration_commission_rate:
                     data["open_collaboration_commission_rate"] = round(product.open_collaboration_commission_rate / 100, 2)
 
-                # Add affiliate links if available
+                # Add affiliate link (first available link or empty string)
                 if product.product_id in affiliate_links_dict:
                     product_affiliate_links = affiliate_links_dict[product.product_id]
-                    data["affiliate_links"] = product_affiliate_links
-
-                    # Add primary affiliate link (first one) for easy access
                     if product_affiliate_links:
                         data["affiliate_link"] = product_affiliate_links[0]["affiliate_link"]
+                    else:
+                        data["affiliate_link"] = ""
                 else:
-                    data["affiliate_links"] = []
-                    # No affiliate_link field if no links available
+                    data["affiliate_link"] = ""
 
                 product_data.append(data)
 
