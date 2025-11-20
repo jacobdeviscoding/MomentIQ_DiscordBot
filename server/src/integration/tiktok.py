@@ -6,6 +6,7 @@ import time
 from django.conf import settings
 from tiktok.mixins.tiktok import TikTokAuthMixin
 from requests.exceptions import RequestException
+from tiktok.tables.partner import CategoryAsset
 
 from core.logger import logger
 
@@ -1608,10 +1609,28 @@ class PartnerAPI(TikTokAuthMixin):
             else:
                 logger.info(f"✅ Successfully fetched {len(products)} products for campaign {campaign_id} across {page_count} pages")
 
+            # Check if we hit the potential 200-page API limit
+            if page_count == 200 and len(products) == 10000:
+                logger.warning(f"🚨 Hit potential TikTok API limit: 200 pages with 10,000 products")
+                logger.info(f"🔄 Attempting to get additional products using alternative approach...")
+
+                # Try to get more products using a different strategy
+                additional_result = self._get_additional_campaign_products(
+                    campaign_id, product_name, product_id, shop_name, category_id,
+                    existing_products=products, last_request_id=last_request_id
+                )
+
+                if additional_result["products"]:
+                    products.extend(additional_result["products"])
+                    page_count += additional_result["pages_processed"]
+                    last_request_id = additional_result["request_id"] or last_request_id
+                    logger.info(f"✅ Retrieved {len(additional_result['products'])} additional products")
+
             return {
                 "products": products,
                 "request_id": last_request_id,
-                "total_pages": page_count
+                "total_pages": page_count,
+                "api_calls_made": 1 + (1 if page_count > 200 else 0)
             }
 
         except RequestException:
@@ -1622,6 +1641,133 @@ class PartnerAPI(TikTokAuthMixin):
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             raise
+
+    def _get_additional_campaign_products(self, campaign_id, product_name=None, product_id=None,
+                                        shop_name=None, category_id=None, existing_products=None,
+                                        last_request_id=""):
+        """
+        Attempt to get additional campaign products beyond the 200-page API limit.
+
+        This method tries different strategies to retrieve products that weren't returned
+        in the first API call due to pagination limits.
+
+        Returns:
+            Dict containing:
+            - products: List of additional products found
+            - request_id: Request ID from additional API calls
+            - pages_processed: Number of additional pages processed
+        """
+        try:
+            logger.info(f"🔍 Attempting to retrieve additional products for campaign {campaign_id}")
+
+            # Create a set of existing product IDs to avoid duplicates
+            existing_product_ids = set()
+            if existing_products:
+                for product in existing_products:
+                    if isinstance(product, dict) and 'product_id' in product:
+                        existing_product_ids.add(product['product_id'])
+
+            additional_products = []
+            additional_request_id = last_request_id
+
+            # Strategy: Try making another API call with slightly different parameters
+            # Sometimes APIs return different results with different category assets
+            partner_auth = self.partner_auth_info
+            if not partner_auth:
+                logger.warning("⚠️ No partner auth info available for additional product retrieval")
+                return {"products": [], "request_id": last_request_id, "pages_processed": 0}
+
+            # Get different category assets to try
+            try:
+                category_assets = CategoryAsset.objects.filter(
+                    partner_info__partner_id=partner_auth.partner_id
+                ).all()
+
+                # Try with a different category asset if available
+                for asset in category_assets[1:2]:  # Try just one alternative
+                    logger.info(f"🔄 Trying alternative category asset: {asset.category_name}")
+
+                    # Make a limited API call (just a few pages) with different category
+                    result = self._make_limited_product_call(campaign_id, asset.cipher, existing_product_ids)
+
+                    if result["products"]:
+                        additional_products.extend(result["products"])
+                        additional_request_id = result["request_id"] or additional_request_id
+                        logger.info(f"✅ Found {len(result['products'])} additional products")
+                        break
+
+            except Exception as category_error:
+                logger.warning(f"⚠️ Could not try alternative category assets: {category_error}")
+
+            return {
+                "products": additional_products,
+                "request_id": additional_request_id,
+                "pages_processed": len(additional_products) // 50  # Estimate pages
+            }
+
+        except Exception as e:
+            logger.error(f"❌ Error in additional product retrieval: {e}")
+            return {"products": [], "request_id": last_request_id, "pages_processed": 0}
+
+    def _make_limited_product_call(self, campaign_id, category_cipher, existing_product_ids):
+        """Make a limited API call to get additional products with different category cipher."""
+        try:
+            products = []
+            products_url = f"{self.BASE_URL}affiliate_partner/202405/campaigns/{campaign_id}/products"
+            partner_auth = self.partner_auth_info
+
+            # Try just 5 pages with different category cipher
+            for page in range(1, 6):
+                additional_params = {
+                    "page_size": 50,
+                    "category_asset_cipher": category_cipher,
+                }
+
+                signed_url = self.get_signed_url(
+                    base_url=products_url,
+                    additional_params=additional_params,
+                    shop=False
+                )
+
+                headers = {
+                    "x-tts-access-token": partner_auth.access_token,
+                    "Content-Type": "application/json",
+                }
+
+                response = self._make_request(
+                    method="get",
+                    url=signed_url,
+                    headers=headers,
+                    timeout=60
+                )
+                response.raise_for_status()
+
+                json_response = response.json()
+                response_data = json_response.get("data", {})
+                page_products = response_data.get("products", [])
+                request_id = json_response.get("request_id", "")
+
+                # Filter out products we already have
+                new_products = []
+                for product in page_products:
+                    if isinstance(product, dict) and product.get('product_id') not in existing_product_ids:
+                        new_products.append(product)
+
+                products.extend(new_products)
+
+                # If we found new products or no more pages, break
+                if not response_data.get("next_page_token") or len(new_products) == 0:
+                    break
+
+                # Add small delay
+                import time
+                time.sleep(1)
+
+            return {"products": products, "request_id": request_id}
+
+        except Exception as e:
+            logger.warning(f"⚠️ Limited product call failed: {e}")
+            return {"products": [], "request_id": ""}
 
     def generate_affiliate_link(
         self,
