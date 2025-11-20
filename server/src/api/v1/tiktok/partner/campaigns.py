@@ -2602,6 +2602,13 @@ class ProductCommissionRateSerializer(serializers.Serializer):
         required=False, help_text="Open collaboration commission rate (%)"
     )
 
+    # Affiliate link information
+    affiliate_links = serializers.ListField(
+        child=serializers.DictField(),
+        required=False,
+        help_text="Available affiliate links for this product"
+    )
+
 
 class ProductCommissionRateSerializer(serializers.Serializer):
     """Serializer for individual product commission rate data"""
@@ -2661,7 +2668,7 @@ class BulkCommissionRateCalculationView(APIView):
             OpenApiExample(
                 "Basic Request",
                 summary="Get commission rates for multiple products",
-                description="Get calculated commission rates for specific product IDs",
+                description="Get calculated commission rates and affiliate links for specific product IDs",
                 value={
                     "product_ids": [
                         "1729760127115301867",
@@ -2677,6 +2684,42 @@ class BulkCommissionRateCalculationView(APIView):
                 value={
                     "product_ids": ["1729760127115301867"] * 100  # Simulating 100 products
                 }
+            ),
+            OpenApiExample(
+                "Response Example",
+                summary="Expected response format",
+                description="Example response showing commission rates and affiliate links",
+                value={
+                    "success": True,
+                    "message": "Commission rates retrieved for 2 products",
+                    "data": {
+                        "total_products_requested": 3,
+                        "products_found": 2,
+                        "processing_time_seconds": 0.045,
+                        "products": [
+                            {
+                                "product_id": "1729760127115301867",
+                                "campaign_id": "7482844496323594030",
+                                "name": "Meoky 40oz Tumbler",
+                                "shop_name": "Lucky Meoky",
+                                "calculated_commission_rate": 16.0,
+                                "partner_commission_rate": 17.0,
+                                "open_collaboration_commission_rate": 10.0,
+                                "affiliate_links": [
+                                    {
+                                        "creator": "creator_username",
+                                        "discord_id": "123456789",
+                                        "affiliate_link": "https://tiktok.com/affiliate/link/abc123",
+                                        "used_commission_rate": 16.0,
+                                        "link_id": "link_abc123",
+                                        "generated_at": "2024-11-20T10:30:00Z",
+                                        "usage_count": 5
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
             )
         ]
     )
@@ -2688,6 +2731,7 @@ class BulkCommissionRateCalculationView(APIView):
         """
         import time
         from tiktok.tables.campaign_products import CampaignProduct
+        from tiktok.tables.affiliate_links import AffiliateLink
 
         start_time = time.time()
 
@@ -2716,6 +2760,27 @@ class BulkCommissionRateCalculationView(APIView):
                 review_status='APPROVED'  # Only approved products
             )
 
+            # Get affiliate links for these products
+            affiliate_links = AffiliateLink.objects.filter(
+                product_id__in=unique_product_ids,
+                link_status='ACTIVE'  # Only active links
+            )
+
+            # Create a dictionary for quick affiliate link lookup by product_id
+            affiliate_links_dict = {}
+            for link in affiliate_links:
+                if link.product_id not in affiliate_links_dict:
+                    affiliate_links_dict[link.product_id] = []
+                affiliate_links_dict[link.product_id].append({
+                    "creator": link.creator,
+                    "discord_id": link.discord_id,
+                    "affiliate_link": link.affiliate_link,
+                    "used_commission_rate": round(link.used_commission_rate / 100, 2) if link.used_commission_rate else None,
+                    "link_id": link.link_id,
+                    "generated_at": link.generated_at.isoformat() if link.generated_at else None,
+                    "usage_count": link.usage_count
+                })
+
             # Build product commission rate data
             product_data = []
             products_found = 0
@@ -2740,6 +2805,12 @@ class BulkCommissionRateCalculationView(APIView):
 
                 if product.open_collaboration_commission_rate:
                     data["open_collaboration_commission_rate"] = round(product.open_collaboration_commission_rate / 100, 2)
+
+                # Add affiliate links if available
+                if product.product_id in affiliate_links_dict:
+                    data["affiliate_links"] = affiliate_links_dict[product.product_id]
+                else:
+                    data["affiliate_links"] = []
 
                 product_data.append(data)
 
