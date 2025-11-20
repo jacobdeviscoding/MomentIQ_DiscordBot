@@ -1325,6 +1325,8 @@ class CampaignHandler(ResponseMixin):
                     products_data = result["products"]
                     api_request_id = result["request_id"]
                     total_pages = result["total_pages"]
+                    is_partial_result = result.get("partial_result", False)
+                    timeout_reason = result.get("timeout_reason", None)
 
                 processing_time = time.time() - start_time
 
@@ -1350,7 +1352,9 @@ class CampaignHandler(ResponseMixin):
                         },
                         "tiktok_api_info": {
                             "request_id": api_request_id,
-                            "total_pages": total_pages
+                            "total_pages": total_pages,
+                            "partial_result": is_partial_result,
+                            "timeout_reason": timeout_reason
                         }
                     }
 
@@ -1435,9 +1439,44 @@ class CampaignHandler(ResponseMixin):
                         message=f"Campaign {campaign_id} does not exist or is not accessible"
                     )
                 elif "504" in error_message or "timeout" in error_message.lower():
+                    # Try to extract any partial results from the error
+                    partial_data = {}
+                    if hasattr(api_error, 'args') and len(api_error.args) > 0:
+                        # Check if this is a partial result from our enhanced timeout handling
+                        if isinstance(api_error.args[0], dict) and "partial_result" in str(api_error.args[0]):
+                            try:
+                                # This would be if we passed partial results through the exception
+                                partial_data = api_error.args[0]
+                            except:
+                                pass
+
+                    response_data = {
+                        "campaign_id": campaign_id,
+                        "campaign_info": {
+                            "name": campaign.name if campaign else "Unknown",
+                            "exists_in_db": campaign is not None
+                        },
+                        "sync_result": {
+                            "total_products_found": 0,
+                            "products_saved": 0,
+                            "products_updated": 0,
+                            "products_skipped": 0,
+                            "processing_time_seconds": round(processing_time, 2),
+                            "total_pages_processed": 0,
+                            "errors": ["Timeout occurred during sync"]
+                        },
+                        "tiktok_api_info": {
+                            "request_id": partial_data.get("request_id", ""),
+                            "total_pages": partial_data.get("total_pages", 0),
+                            "partial_result": True,
+                            "timeout_reason": partial_data.get("timeout_reason", "API Timeout")
+                        }
+                    }
+
                     return Response(
                         success=False,
                         status_code=status.HTTP_408_REQUEST_TIMEOUT,
+                        data=response_data,
                         errors={"timeout": f"TikTok API timeout after {processing_time:.1f} seconds"},
                         message=f"Campaign {campaign_id} sync timed out - campaign may be too large"
                     )

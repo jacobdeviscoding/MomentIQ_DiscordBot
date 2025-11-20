@@ -1477,6 +1477,16 @@ class PartnerAPI(TikTokAuthMixin):
 
                         if consecutive_failures >= max_consecutive_failures:
                             logger.warning(f"⚠️ Page {page_count} timed out (504), stopping after {consecutive_failures} consecutive failures")
+                            # Return partial results if we have any products
+                            if products:
+                                logger.info(f"🔄 Returning {len(products)} products from {page_count-1} successful pages before 504 timeout")
+                                return {
+                                    "products": products,
+                                    "request_id": last_request_id,
+                                    "total_pages": page_count - 1,
+                                    "partial_result": True,
+                                    "timeout_reason": "504 Gateway Timeout"
+                                }
                             break
                         else:
                             logger.warning(f"⚠️ Page {page_count} timed out (504), but continuing ({consecutive_failures}/{max_consecutive_failures} failures)")
@@ -1491,6 +1501,16 @@ class PartnerAPI(TikTokAuthMixin):
 
                     if consecutive_failures >= max_consecutive_failures:
                         logger.warning(f"⚠️ Page {page_count} timed out, stopping after {consecutive_failures} consecutive failures")
+                        # Return partial results if we have any products
+                        if products:
+                            logger.info(f"🔄 Returning {len(products)} products from {page_count-1} successful pages before request timeout")
+                            return {
+                                "products": products,
+                                "request_id": last_request_id,
+                                "total_pages": page_count - 1,
+                                "partial_result": True,
+                                "timeout_reason": "Request Timeout"
+                            }
                         break
                     else:
                         logger.warning(f"⚠️ Page {page_count} timed out, but continuing ({consecutive_failures}/{max_consecutive_failures} failures)")
