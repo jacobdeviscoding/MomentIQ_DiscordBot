@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, GetAllCampaignsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, GetAllCampaignsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView, BulkCommissionRateCalculationView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -153,5 +153,10 @@ urlpatterns = [
         "campaigns/products/cleanup-non-approved/",
         CleanupNonApprovedProductsView.as_view(),
         name="partner_cleanup_non_approved_products",
+    ),
+    path(
+        "campaigns/products/bulk-commission-rates/",
+        BulkCommissionRateCalculationView.as_view(),
+        name="partner_bulk_commission_rate_calculation",
     ),
 ]

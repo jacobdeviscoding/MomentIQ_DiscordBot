@@ -2570,3 +2570,353 @@ class CleanupNonApprovedProductsView(APIView):
     def delete(self, request):
         handler = CampaignHandler()
         return handler.cleanup_non_approved_products(request)
+
+
+class BulkCommissionRateRequestSerializer(serializers.Serializer):
+    """Serializer for bulk commission rate calculation request"""
+
+    campaign_ids = serializers.ListField(
+        child=serializers.CharField(max_length=100),
+        min_length=1,
+        max_length=10000,
+        help_text="List of campaign IDs to calculate commission rates for (max 10,000)"
+    )
+    include_product_details = serializers.BooleanField(
+        default=False,
+        help_text="Whether to include detailed product information in response"
+    )
+    aggregation_only = serializers.BooleanField(
+        default=False,
+        help_text="If true, returns only aggregated statistics per campaign (faster for large datasets)"
+    )
+
+
+class CommissionRateStatsSerializer(serializers.Serializer):
+    """Serializer for commission rate statistics"""
+
+    campaign_id = serializers.CharField(help_text="Campaign ID")
+    campaign_name = serializers.CharField(required=False, help_text="Campaign name")
+    total_products = serializers.IntegerField(help_text="Total number of products")
+    products_with_commission = serializers.IntegerField(help_text="Products with calculated commission rates")
+
+    # Commission rate statistics (as percentages)
+    avg_calculated_commission_rate = serializers.FloatField(
+        required=False, help_text="Average calculated commission rate (%)"
+    )
+    min_calculated_commission_rate = serializers.FloatField(
+        required=False, help_text="Minimum calculated commission rate (%)"
+    )
+    max_calculated_commission_rate = serializers.FloatField(
+        required=False, help_text="Maximum calculated commission rate (%)"
+    )
+
+    # Raw commission rate statistics
+    avg_partner_commission_rate = serializers.FloatField(
+        required=False, help_text="Average partner commission rate (%)"
+    )
+    avg_open_collaboration_commission_rate = serializers.FloatField(
+        required=False, help_text="Average open collaboration commission rate (%)"
+    )
+
+
+class ProductCommissionRateSerializer(serializers.Serializer):
+    """Serializer for individual product commission rate data"""
+
+    product_id = serializers.CharField(help_text="Product ID")
+    campaign_id = serializers.CharField(help_text="Campaign ID")
+    name = serializers.CharField(help_text="Product name")
+    shop_name = serializers.CharField(help_text="Shop name")
+
+    # Commission rates (as percentages for display)
+    calculated_commission_rate = serializers.FloatField(
+        required=False, help_text="Calculated commission rate (%)"
+    )
+    partner_commission_rate = serializers.FloatField(
+        required=False, help_text="Partner commission rate (%)"
+    )
+    open_collaboration_commission_rate = serializers.FloatField(
+        required=False, help_text="Open collaboration commission rate (%)"
+    )
+
+    # Additional product info
+    category_name = serializers.CharField(required=False, help_text="Product category")
+    review_status = serializers.CharField(help_text="Product review status")
+    is_available = serializers.BooleanField(help_text="Product availability")
+
+
+class BulkCommissionRateResponseSerializer(serializers.Serializer):
+    """Serializer for bulk commission rate calculation response"""
+
+    total_campaigns_requested = serializers.IntegerField(help_text="Number of campaigns requested")
+    campaigns_found = serializers.IntegerField(help_text="Number of campaigns found in database")
+    total_products_analyzed = serializers.IntegerField(help_text="Total products analyzed across all campaigns")
+    processing_time_seconds = serializers.FloatField(help_text="Processing time in seconds")
+
+    # Campaign statistics
+    campaign_stats = CommissionRateStatsSerializer(
+        many=True,
+        help_text="Commission rate statistics per campaign"
+    )
+
+    # Optional detailed product data
+    product_details = ProductCommissionRateSerializer(
+        many=True,
+        required=False,
+        help_text="Detailed product commission rate data (only if include_product_details=true)"
+    )
+
+    # Summary statistics across all campaigns
+    overall_stats = serializers.DictField(
+        help_text="Overall statistics across all requested campaigns"
+    )
+
+
+class BulkCommissionRateCalculationView(APIView):
+    """
+    API endpoint to calculate commission rates for multiple campaigns efficiently.
+
+    This endpoint can handle up to 10,000 campaign IDs in a single request and provides
+    flexible response options for different use cases.
+    """
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=BulkCommissionRateRequestSerializer,
+        responses={
+            200: OpenApiResponse(
+                response=BulkCommissionRateResponseSerializer,
+                description="Commission rates calculated successfully"
+            ),
+            400: OpenApiResponse(description="Invalid request parameters"),
+            500: OpenApiResponse(description="Internal server error")
+        },
+        examples=[
+            OpenApiExample(
+                "Basic Request",
+                summary="Calculate commission rates for multiple campaigns",
+                description="Basic request to get commission rate statistics for multiple campaigns",
+                value={
+                    "campaign_ids": [
+                        "7571436314080610062",
+                        "7525367010570782478",
+                        "7509416449394558762"
+                    ],
+                    "include_product_details": False,
+                    "aggregation_only": True
+                }
+            ),
+            OpenApiExample(
+                "Detailed Request",
+                summary="Get detailed product commission data",
+                description="Request with detailed product information included",
+                value={
+                    "campaign_ids": [
+                        "7571436314080610062",
+                        "7525367010570782478"
+                    ],
+                    "include_product_details": True,
+                    "aggregation_only": False
+                }
+            ),
+            OpenApiExample(
+                "Large Batch Request",
+                summary="Process large number of campaigns",
+                description="Example of processing many campaigns efficiently",
+                value={
+                    "campaign_ids": ["7571436314080610062"] * 100,  # Simulating 100 campaigns
+                    "include_product_details": False,
+                    "aggregation_only": True
+                }
+            )
+        ]
+    )
+    def post(self, request):
+        """
+        Calculate commission rates for multiple campaigns.
+
+        Supports up to 10,000 campaign IDs per request with efficient database queries
+        and flexible response options.
+        """
+        import time
+        from django.db.models import Avg, Count, Min, Max
+        from tiktok.tables.campaign_products import CampaignProduct
+        from tiktok.tables.campaigns import Campaign
+
+        start_time = time.time()
+
+        try:
+            # Validate request data
+            serializer = BulkCommissionRateRequestSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response({
+                    "success": False,
+                    "message": "Invalid request parameters",
+                    "errors": serializer.errors
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            campaign_ids = serializer.validated_data['campaign_ids']
+            include_product_details = serializer.validated_data['include_product_details']
+            aggregation_only = serializer.validated_data['aggregation_only']
+
+            logger.info(f"🔢 Processing commission rates for {len(campaign_ids)} campaigns")
+
+            # Remove duplicates while preserving order
+            unique_campaign_ids = list(dict.fromkeys(campaign_ids))
+            if len(unique_campaign_ids) != len(campaign_ids):
+                logger.info(f"📝 Removed {len(campaign_ids) - len(unique_campaign_ids)} duplicate campaign IDs")
+
+            # Get campaign products with calculated commission rates
+            products_query = CampaignProduct.objects.filter(
+                campaign_id__in=unique_campaign_ids,
+                review_status='APPROVED'  # Only approved products
+            ).select_related()
+
+            # Get campaign names for better response
+            campaigns_dict = {}
+            if Campaign.objects.filter(campaign_id__in=unique_campaign_ids).exists():
+                campaigns_dict = {
+                    c.campaign_id: c.name
+                    for c in Campaign.objects.filter(campaign_id__in=unique_campaign_ids)
+                }
+
+            # Calculate statistics per campaign
+            campaign_stats = []
+            total_products_analyzed = 0
+            product_details = []
+
+            for campaign_id in unique_campaign_ids:
+                campaign_products = products_query.filter(campaign_id=campaign_id)
+                total_products = campaign_products.count()
+
+                if total_products == 0:
+                    # Campaign has no products
+                    campaign_stats.append({
+                        "campaign_id": campaign_id,
+                        "campaign_name": campaigns_dict.get(campaign_id, "Unknown"),
+                        "total_products": 0,
+                        "products_with_commission": 0
+                    })
+                    continue
+
+                total_products_analyzed += total_products
+
+                # Get products with commission rates
+                products_with_commission = campaign_products.filter(
+                    calculated_commission_rate__isnull=False
+                )
+
+                # Calculate aggregated statistics
+                commission_stats = products_with_commission.aggregate(
+                    avg_calculated=Avg('calculated_commission_rate'),
+                    min_calculated=Min('calculated_commission_rate'),
+                    max_calculated=Max('calculated_commission_rate'),
+                    avg_partner=Avg('partner_commission_rate'),
+                    avg_open_collab=Avg('open_collaboration_commission_rate'),
+                    count_with_commission=Count('id')
+                )
+
+                # Convert to percentages and build stats
+                stats = {
+                    "campaign_id": campaign_id,
+                    "campaign_name": campaigns_dict.get(campaign_id, "Unknown"),
+                    "total_products": total_products,
+                    "products_with_commission": commission_stats['count_with_commission'] or 0
+                }
+
+                # Add percentage-based commission rates
+                if commission_stats['avg_calculated']:
+                    stats.update({
+                        "avg_calculated_commission_rate": round(commission_stats['avg_calculated'] / 100, 2),
+                        "min_calculated_commission_rate": round(commission_stats['min_calculated'] / 100, 2),
+                        "max_calculated_commission_rate": round(commission_stats['max_calculated'] / 100, 2)
+                    })
+
+                if commission_stats['avg_partner']:
+                    stats["avg_partner_commission_rate"] = round(commission_stats['avg_partner'] / 100, 2)
+
+                if commission_stats['avg_open_collab']:
+                    stats["avg_open_collaboration_commission_rate"] = round(commission_stats['avg_open_collab'] / 100, 2)
+
+                campaign_stats.append(stats)
+
+                # Add product details if requested and not aggregation_only
+                if include_product_details and not aggregation_only:
+                    for product in campaign_products[:100]:  # Limit to 100 products per campaign for performance
+                        product_data = {
+                            "product_id": product.product_id,
+                            "campaign_id": product.campaign_id,
+                            "name": product.name,
+                            "shop_name": product.shop_name,
+                            "category_name": product.category_name,
+                            "review_status": product.review_status,
+                            "is_available": product.is_available
+                        }
+
+                        # Add commission rates as percentages
+                        if product.calculated_commission_rate:
+                            product_data["calculated_commission_rate"] = round(product.calculated_commission_rate / 100, 2)
+                        if product.partner_commission_rate:
+                            product_data["partner_commission_rate"] = round(product.partner_commission_rate / 100, 2)
+                        if product.open_collaboration_commission_rate:
+                            product_data["open_collaboration_commission_rate"] = round(product.open_collaboration_commission_rate / 100, 2)
+
+                        product_details.append(product_data)
+
+            # Calculate overall statistics
+            all_products_with_commission = products_query.filter(calculated_commission_rate__isnull=False)
+            overall_commission_stats = all_products_with_commission.aggregate(
+                avg_calculated=Avg('calculated_commission_rate'),
+                min_calculated=Min('calculated_commission_rate'),
+                max_calculated=Max('calculated_commission_rate'),
+                total_with_commission=Count('id')
+            )
+
+            overall_stats = {
+                "total_products_with_commission": overall_commission_stats['total_with_commission'] or 0,
+                "campaigns_with_products": len([s for s in campaign_stats if s['total_products'] > 0])
+            }
+
+            if overall_commission_stats['avg_calculated']:
+                overall_stats.update({
+                    "overall_avg_commission_rate": round(overall_commission_stats['avg_calculated'] / 100, 2),
+                    "overall_min_commission_rate": round(overall_commission_stats['min_calculated'] / 100, 2),
+                    "overall_max_commission_rate": round(overall_commission_stats['max_calculated'] / 100, 2)
+                })
+
+            processing_time = time.time() - start_time
+
+            # Build response
+            response_data = {
+                "total_campaigns_requested": len(campaign_ids),
+                "campaigns_found": len([s for s in campaign_stats if s['total_products'] > 0]),
+                "total_products_analyzed": total_products_analyzed,
+                "processing_time_seconds": round(processing_time, 3),
+                "campaign_stats": campaign_stats,
+                "overall_stats": overall_stats
+            }
+
+            # Add product details if requested
+            if include_product_details and not aggregation_only and product_details:
+                response_data["product_details"] = product_details
+
+            logger.info(f"✅ Commission rate calculation completed in {processing_time:.3f}s")
+            logger.info(f"📊 Processed {total_products_analyzed} products across {len(unique_campaign_ids)} campaigns")
+
+            return Response({
+                "success": True,
+                "message": f"Commission rates calculated for {len(unique_campaign_ids)} campaigns",
+                "data": response_data
+            }, status=status.HTTP_200_OK)
+
+        except Exception as e:
+            processing_time = time.time() - start_time
+            logger.error(f"❌ Error in bulk commission rate calculation: {str(e)}")
+            logger.error(f"🔍 Processing time before error: {processing_time:.3f}s")
+
+            return Response({
+                "success": False,
+                "message": "Failed to calculate commission rates",
+                "errors": {"error": str(e)},
+                "processing_time_seconds": round(processing_time, 3)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
