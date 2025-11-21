@@ -6,8 +6,8 @@
 echo "🚀 Setting up PostgreSQL Daily Backup System..."
 
 # Configuration - MODIFY THESE VALUES FOR YOUR SYSTEM
-DB_NAME="your_database_name"  # Replace with your actual database name
-DB_USER="your_db_user"        # Replace with your database user
+DB_NAME="dicord_bot"  # Replace with your actual database name
+DB_USER="postgres"        # Replace with your database user
 BACKUP_DIR="/var/backups/postgresql"
 CRON_TIME="0 2"              # Run at 2:00 AM daily (modify as needed)
 
@@ -26,8 +26,8 @@ sudo tee /usr/local/bin/postgres_daily_backup.sh > /dev/null << 'EOF'
 # This script creates daily backups of your PostgreSQL database
 
 # Configuration
-DB_NAME="your_database_name"  # Replace with your actual database name
-DB_USER="your_db_user"        # Replace with your database user
+DB_NAME="dicord_bot"  # Replace with your actual database name
+DB_USER="postgres"        # Replace with your database user
 BACKUP_DIR="/var/backups/postgresql"
 DATE=$(date +%Y%m%d_%H%M%S)
 BACKUP_FILE="$BACKUP_DIR/${DB_NAME}_backup_$DATE.sql"
@@ -83,8 +83,8 @@ echo "✅ PostgreSQL Daily Backup Setup Complete!"
 echo ""
 echo "📋 Next Steps:"
 echo "1. Edit /usr/local/bin/postgres_daily_backup.sh and update:"
-echo "   - DB_NAME: Replace 'your_database_name' with your actual database name"
-echo "   - DB_USER: Replace 'your_db_user' with your database user"
+echo "   - DB_NAME: Replace 'dicord_bot' with your actual database name"
+echo "   - DB_USER: Replace 'postgres' with your database user"
 echo ""
 echo "2. Test the backup script manually:"
 echo "   sudo -u postgres /usr/local/bin/postgres_daily_backup.sh"
