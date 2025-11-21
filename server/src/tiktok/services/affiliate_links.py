@@ -289,8 +289,8 @@ class AffiliateLinkService:
                     discord_id = match.discord_id
                     product_id = match.product_id
 
-                    logger.info(f"🔄 Processing product {product_id} for user {match.creator} (Discord: {discord_id})")
-                    logger.info(f"💰 Commission upgrade: {match.sample_commission_rate/100:.2f}% → {affiliate_link.used_commission_rate/100:.2f}%")
+                    # logger.info(f"🔄 Processing product {product_id} for user {match.creator} (Discord: {discord_id})")
+                    # logger.info(f"💰 Commission upgrade: {match.sample_commission_rate/100:.2f}% → {affiliate_link.used_commission_rate/100:.2f}%")
 
                     # Initialize TikTok Creator API
                     creator_api = CreatorAPI()

@@ -1123,7 +1123,7 @@ class CampaignProductService:
                 if len(products) <= 1:
                     continue  # Skip if no duplicates (shouldn't happen but safety check)
 
-                logger.info(f"🔍 Processing product_id {product_id}: {len(products)} records found")
+                # logger.info(f"🔍 Processing product_id {product_id}: {len(products)} records found")
 
                 # Sort by commission rate (calculated first, then total as fallback), then by sync time
                 products.sort(key=lambda p: (
