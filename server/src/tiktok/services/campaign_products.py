@@ -1061,9 +1061,9 @@ class CampaignProductService:
         Logic:
         1. Group products by product_id
         2. For each group with duplicates:
-           - Keep most recent records (by last_synced_at)
-           - When commission rates differ, keep higher calculated commission rate
-           - Remove older/lower commission rate duplicates
+           - Keep the record with highest commission rate (calculated_commission_rate or total_commission_rate)
+           - If commission rates are equal, keep the most recent record (by last_synced_at)
+           - Remove all other duplicate records
 
         Args:
             dry_run: If True, only show what would be deleted without deleting
@@ -1125,37 +1125,29 @@ class CampaignProductService:
 
                 logger.info(f"🔍 Processing product_id {product_id}: {len(products)} records found")
 
-                # Group by last_synced_at date (keep records from different days)
-                date_groups = defaultdict(list)
-                for product in products:
-                    sync_date = product.last_synced_at.date()
-                    date_groups[sync_date].append(product)
+                # Sort by commission rate (calculated first, then total as fallback), then by sync time
+                products.sort(key=lambda p: (
+                    p.calculated_commission_rate or p.total_commission_rate or 0,
+                    p.last_synced_at
+                ), reverse=True)
 
-                kept_records = []
-                deleted_records = []
+                # Keep the highest commission rate record (first after sorting)
+                kept_records = [products[0]]
+                deleted_records = products[1:]  # All others marked for deletion
 
-                # For each date group, keep only the highest commission rate
-                for sync_date, date_products in date_groups.items():
-                    if len(date_products) == 1:
-                        # Only one record for this date, keep it
-                        kept_records.append(date_products[0])
-                        continue
+                # Log what we're keeping and deleting
+                best_product = products[0]
+                best_commission = (best_product.calculated_commission_rate or best_product.total_commission_rate or 0) / 100
+                logger.info(f"✅ Keeping product ID {best_product.id}: "
+                          f"Campaign {best_product.campaign_id}, Commission {best_commission:.2f}%, "
+                          f"Synced {best_product.last_synced_at}")
 
-                    # Sort by commission rate (calculated first, then total as fallback)
-                    date_products.sort(key=lambda p: (
-                        p.calculated_commission_rate or p.total_commission_rate or 0,
-                        p.last_synced_at
-                    ), reverse=True)
-
-                    # Keep the highest commission rate record for this date
-                    kept_records.append(date_products[0])
-
-                    # Mark others for deletion
-                    for product in date_products[1:]:
-                        deleted_records.append(product)
-                        logger.info(f"🗑️ {'[DRY RUN] Would delete' if dry_run else 'Deleting'} product ID {product.id}: "
-                                  f"Campaign {product.campaign_id}, Commission {(product.calculated_commission_rate or product.total_commission_rate or 0)/100:.2f}%, "
-                                  f"Synced {product.last_synced_at}")
+                # Log what we're deleting
+                for product in deleted_records:
+                    commission = (product.calculated_commission_rate or product.total_commission_rate or 0) / 100
+                    logger.info(f"🗑️ {'[DRY RUN] Would delete' if dry_run else 'Deleting'} product ID {product.id}: "
+                              f"Campaign {product.campaign_id}, Commission {commission:.2f}%, "
+                              f"Synced {product.last_synced_at}")
 
                 # Actually delete records if not dry run
                 if not dry_run and deleted_records:
