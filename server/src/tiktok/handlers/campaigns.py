@@ -1309,6 +1309,10 @@ class CampaignHandler(ResponseMixin):
             start_time = time.time()
 
             try:
+                # Initialize variables
+                is_partial_result = False
+                timeout_reason = None
+
                 # Check if this campaign is in the problematic campaigns list
                 if campaign_id in campaign_product_service.PROBLEMATIC_CAMPAIGNS:
                     failure_count = campaign_product_service.PROBLEMATIC_CAMPAIGNS[campaign_id]
