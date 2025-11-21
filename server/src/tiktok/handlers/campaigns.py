@@ -1677,3 +1677,142 @@ class CampaignHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 message=f"Failed to cleanup non-APPROVED products: {str(e)}"
             )
+
+    def delete_campaign_products(self, request):
+        """
+        Delete all products for a specific campaign from the campaign products table.
+
+        This method will:
+        1. Validate the campaign_id parameter
+        2. Check if campaign products exist for the given campaign
+        3. Delete all related records (affiliate links, sample product matches) first
+        4. Delete all campaign products for the campaign
+        5. Update the campaign's product count to 0
+        6. Return deletion statistics
+
+        Args:
+            request: HTTP request with campaign_id parameter
+
+        Returns:
+            Response with deletion results and statistics
+        """
+        try:
+            # Get and validate campaign_id parameter
+            campaign_id = request.GET.get('campaign_id')
+            if not campaign_id:
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors={"campaign_id": "Campaign ID is required"},
+                    message="Please provide a campaign_id parameter"
+                )
+
+            logger.info(f"🗑️ Starting deletion of campaign products for campaign {campaign_id}")
+
+            from tiktok.tables.campaign_products import CampaignProduct
+            from tiktok.tables.affiliate_links import AffiliateLink
+            from tiktok.tables.sample_product_matches import SampleProductMatch
+            from tiktok.tables.campaigns import Campaign
+            from django.db import transaction
+            import time
+
+            start_time = time.time()
+
+            # Check if campaign products exist
+            campaign_products = CampaignProduct.objects.filter(campaign_id=campaign_id)
+            products_count = campaign_products.count()
+
+            if products_count == 0:
+                return Response(
+                    success=True,
+                    status_code=status.HTTP_200_OK,
+                    data={
+                        "campaign_id": campaign_id,
+                        "products_deleted": 0,
+                        "affiliate_links_deleted": 0,
+                        "sample_matches_deleted": 0,
+                        "processing_time_seconds": round(time.time() - start_time, 3),
+                        "message": "No products found for this campaign"
+                    },
+                    message=f"Campaign {campaign_id} has no products to delete"
+                )
+
+            logger.info(f"📊 Found {products_count} products to delete for campaign {campaign_id}")
+
+            # Get product IDs for related record cleanup
+            product_ids = list(campaign_products.values_list('product_id', flat=True))
+
+            # Use transaction for data consistency
+            with transaction.atomic():
+                # Delete related records first to avoid foreign key constraints
+
+                # 1. Delete affiliate links for these products
+                affiliate_links_deleted = AffiliateLink.objects.filter(
+                    product_id__in=product_ids,
+                    campaign_id=campaign_id
+                ).delete()[0]
+
+                # 2. Delete sample product matches for these products
+                sample_matches_deleted = SampleProductMatch.objects.filter(
+                    sample_product_id__in=product_ids
+                ).delete()[0]
+
+                # 3. Delete campaign products
+                products_deleted = campaign_products.delete()[0]
+
+                # 4. Update campaign product count to 0
+                campaign_updated = False
+                try:
+                    campaign = Campaign.objects.get(campaign_id=campaign_id)
+                    campaign.product_count = 0
+                    campaign.save(update_fields=['product_count'])
+                    campaign_updated = True
+                    logger.info(f"✅ Updated campaign {campaign_id} product count to 0")
+                except Campaign.DoesNotExist:
+                    logger.warning(f"⚠️ Campaign {campaign_id} not found in campaigns table")
+                except Exception as e:
+                    logger.warning(f"⚠️ Failed to update campaign product count: {str(e)}")
+
+            processing_time = time.time() - start_time
+
+            logger.info(f"✅ Successfully deleted {products_deleted} products for campaign {campaign_id}")
+            logger.info(f"🔗 Deleted {affiliate_links_deleted} affiliate links")
+            logger.info(f"🎯 Deleted {sample_matches_deleted} sample product matches")
+            logger.info(f"⏱️ Processing time: {processing_time:.3f} seconds")
+
+            response_data = {
+                "campaign_id": campaign_id,
+                "products_deleted": products_deleted,
+                "affiliate_links_deleted": affiliate_links_deleted,
+                "sample_matches_deleted": sample_matches_deleted,
+                "campaign_updated": campaign_updated,
+                "processing_time_seconds": round(processing_time, 3),
+                "deletion_summary": {
+                    "total_records_deleted": products_deleted + affiliate_links_deleted + sample_matches_deleted,
+                    "tables_affected": [
+                        "tiktok_campaign_products",
+                        "tiktok_affiliate_links",
+                        "tiktok_sample_product_matches",
+                        "tiktok_campaigns (product_count updated)"
+                    ]
+                }
+            }
+
+            return Response(
+                success=True,
+                status_code=status.HTTP_200_OK,
+                data=response_data,
+                message=f"Successfully deleted {products_deleted} products and related records for campaign {campaign_id}"
+            )
+
+        except Exception as e:
+            logger.error(f"❌ Error deleting campaign products for campaign {campaign_id}: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message=f"Failed to delete campaign products for campaign {campaign_id}"
+            )

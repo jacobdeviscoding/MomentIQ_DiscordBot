@@ -2847,3 +2847,116 @@ class BulkCommissionRateCalculationView(APIView):
                 "errors": {"error": str(e)},
                 "processing_time_seconds": round(processing_time, 3)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class DeleteCampaignProductsView(APIView):
+    """
+    Delete all products for a specific campaign from the campaign products table.
+    """
+
+    @extend_schema(
+        operation_id="delete_campaign_products",
+        summary="Delete Campaign Products",
+        parameters=[
+            OpenApiParameter(
+                name="campaign_id",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                required=True,
+                description="Campaign ID to delete products for",
+                examples=[
+                    OpenApiExample(
+                        "Example Campaign ID",
+                        value="7571436314080610062"
+                    )
+                ]
+            )
+        ],
+        responses={
+            200: OpenApiResponse(
+                description="Campaign products deleted successfully",
+                examples=[
+                    OpenApiExample(
+                        "Successful Deletion",
+                        value={
+                            "success": True,
+                            "message": "Successfully deleted 1500 products and related records for campaign 7571436314080610062",
+                            "data": {
+                                "campaign_id": "7571436314080610062",
+                                "products_deleted": 1500,
+                                "affiliate_links_deleted": 25,
+                                "sample_matches_deleted": 8,
+                                "campaign_updated": True,
+                                "processing_time_seconds": 2.456,
+                                "deletion_summary": {
+                                    "total_records_deleted": 1533,
+                                    "tables_affected": [
+                                        "tiktok_campaign_products",
+                                        "tiktok_affiliate_links",
+                                        "tiktok_sample_product_matches",
+                                        "tiktok_campaigns (product_count updated)"
+                                    ]
+                                }
+                            }
+                        }
+                    ),
+                    OpenApiExample(
+                        "No Products Found",
+                        value={
+                            "success": True,
+                            "message": "Campaign 7571436314080610062 has no products to delete",
+                            "data": {
+                                "campaign_id": "7571436314080610062",
+                                "products_deleted": 0,
+                                "affiliate_links_deleted": 0,
+                                "sample_matches_deleted": 0,
+                                "processing_time_seconds": 0.012,
+                                "message": "No products found for this campaign"
+                            }
+                        }
+                    )
+                ]
+            ),
+            400: OpenApiResponse(
+                description="Bad request - missing campaign_id",
+                examples=[
+                    OpenApiExample(
+                        "Missing Campaign ID",
+                        value={
+                            "success": False,
+                            "message": "Please provide a campaign_id parameter",
+                            "errors": {"campaign_id": "Campaign ID is required"}
+                        }
+                    )
+                ]
+            ),
+            500: OpenApiResponse(
+                description="Internal server error",
+                examples=[
+                    OpenApiExample(
+                        "Server Error",
+                        value={
+                            "success": False,
+                            "message": "Failed to delete campaign products for campaign 7571436314080610062",
+                            "errors": {"error": "Database connection error"}
+                        }
+                    )
+                ]
+            )
+        },
+        tags=["TikTok Partner Campaigns"]
+    )
+    def delete(self, request):
+        """
+        Delete all products for a specific campaign.
+
+        This endpoint will:
+        - Delete all campaign products for the specified campaign
+        - Delete related affiliate links and sample product matches
+        - Update the campaign's product count to 0
+        - Return detailed deletion statistics
+
+        **Important**: This operation cannot be undone. Use with caution.
+        """
+        handler = CampaignHandler()
+        return handler.delete_campaign_products(request)
