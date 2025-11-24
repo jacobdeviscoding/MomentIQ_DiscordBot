@@ -5,18 +5,32 @@ Sends notifications when showcase products are replaced with higher commission r
 
 import os
 import requests
-from typing import Dict, Any, Optional
+import time
+import asyncio
+from collections import defaultdict, deque
+from typing import Dict, Any, Optional, List
+from datetime import datetime, timedelta
 from core.logger import logger
 from django.conf import settings
 
 
 class DiscordNotificationService:
-    """Service for sending Discord notifications about showcase product updates."""
-    
+    """Service for sending Discord notifications about showcase product updates with rate limiting."""
+
     def __init__(self):
         self.discord_token = os.getenv('DISCORD_TOKEN')
         self.channel_id = os.getenv('CHANNEL_ID')
         self.base_url = "https://discord.com/api/v10"
+
+        # Rate limiting configuration
+        self.rate_limit_per_user = 5  # Max 5 DMs per user per hour
+        self.rate_limit_global = 50   # Max 50 DMs total per minute
+        self.delay_between_dms = 2    # 2 seconds between each DM
+
+        # Rate limiting tracking
+        self.user_message_times = defaultdict(deque)  # Track message times per user
+        self.global_message_times = deque()           # Track global message times
+        self.message_queue = []                       # Queue for pending messages
 
         # Validate required environment variables
         if not self.discord_token:
@@ -63,6 +77,211 @@ class DiscordNotificationService:
         except Exception as e:
             logger.error(f"Error getting Discord username for {discord_id}: {e}")
             return f"User-{discord_id}"
+
+    def _can_send_to_user(self, discord_id: str) -> bool:
+        """
+        Check if we can send a message to a user without hitting rate limits.
+
+        Args:
+            discord_id: Discord user ID
+
+        Returns:
+            bool: True if we can send, False if rate limited
+        """
+        now = datetime.now()
+        hour_ago = now - timedelta(hours=1)
+
+        # Clean old timestamps for this user
+        user_times = self.user_message_times[discord_id]
+        while user_times and user_times[0] < hour_ago:
+            user_times.popleft()
+
+        # Check if user has exceeded their hourly limit
+        if len(user_times) >= self.rate_limit_per_user:
+            logger.warning(f"Rate limit exceeded for user {discord_id}: {len(user_times)} messages in last hour")
+            return False
+
+        return True
+
+    def _can_send_globally(self) -> bool:
+        """
+        Check if we can send a message globally without hitting rate limits.
+
+        Returns:
+            bool: True if we can send, False if rate limited
+        """
+        now = datetime.now()
+        minute_ago = now - timedelta(minutes=1)
+
+        # Clean old timestamps
+        while self.global_message_times and self.global_message_times[0] < minute_ago:
+            self.global_message_times.popleft()
+
+        # Check if we've exceeded global limit
+        if len(self.global_message_times) >= self.rate_limit_global:
+            logger.warning(f"Global rate limit exceeded: {len(self.global_message_times)} messages in last minute")
+            return False
+
+        return True
+
+    def _record_message_sent(self, discord_id: str):
+        """
+        Record that a message was sent to track rate limits.
+
+        Args:
+            discord_id: Discord user ID
+        """
+        now = datetime.now()
+        self.user_message_times[discord_id].append(now)
+        self.global_message_times.append(now)
+
+    def _wait_for_rate_limit(self):
+        """
+        Wait for the appropriate delay between messages to avoid spam detection.
+        """
+        time.sleep(self.delay_between_dms)
+
+    def send_dm_to_user(self, discord_id: str, embed: Dict[str, Any]) -> bool:
+        """
+        Send a direct message to a specific Discord user with rate limiting.
+
+        Args:
+            discord_id: Discord user ID
+            embed: Discord embed dictionary
+
+        Returns:
+            bool: True if sent successfully, False otherwise
+        """
+        try:
+            # Check rate limits
+            if not self._can_send_to_user(discord_id) or not self._can_send_globally():
+                logger.warning(f"Rate limit hit, queueing message for user {discord_id}")
+                self.message_queue.append({
+                    'discord_id': discord_id,
+                    'embed': embed,
+                    'timestamp': datetime.now()
+                })
+                return False
+
+            # Create DM channel first
+            headers = {
+                'Authorization': f'Bot {self.discord_token}',
+                'Content-Type': 'application/json'
+            }
+
+            # Create DM channel
+            dm_payload = {
+                "recipient_id": discord_id
+            }
+
+            dm_response = requests.post(
+                f"{self.base_url}/users/@me/channels",
+                headers=headers,
+                json=dm_payload,
+                timeout=10
+            )
+
+            if dm_response.status_code != 200:
+                logger.error(f"Failed to create DM channel for user {discord_id}: {dm_response.status_code}")
+                return False
+
+            dm_channel = dm_response.json()
+            dm_channel_id = dm_channel['id']
+
+            # Wait to avoid spam detection
+            self._wait_for_rate_limit()
+
+            # Send message to DM channel
+            message_payload = {
+                "embeds": [embed]
+            }
+
+            message_response = requests.post(
+                f"{self.base_url}/channels/{dm_channel_id}/messages",
+                headers=headers,
+                json=message_payload,
+                timeout=10
+            )
+
+            if message_response.status_code == 200:
+                self._record_message_sent(discord_id)
+                logger.info(f"Successfully sent DM to user {discord_id}")
+                return True
+            else:
+                logger.error(f"Failed to send DM to user {discord_id}: {message_response.status_code} - {message_response.text}")
+                return False
+
+        except Exception as e:
+            logger.error(f"Error sending DM to user {discord_id}: {e}")
+            return False
+
+    def send_showcase_updates_to_users(self, updates_by_user: Dict[str, List[Dict[str, Any]]]) -> Dict[str, int]:
+        """
+        Send showcase update notifications to multiple users with proper rate limiting.
+
+        Args:
+            updates_by_user: Dictionary mapping discord_id to list of update embeds
+
+        Returns:
+            Dict with success/failure counts
+        """
+        results = {
+            'sent': 0,
+            'queued': 0,
+            'failed': 0
+        }
+
+        for discord_id, embeds in updates_by_user.items():
+            logger.info(f"Processing {len(embeds)} updates for user {discord_id}")
+
+            for embed in embeds:
+                try:
+                    success = self.send_dm_to_user(discord_id, embed)
+                    if success:
+                        results['sent'] += 1
+                    else:
+                        results['queued'] += 1
+
+                except Exception as e:
+                    logger.error(f"Failed to send update to user {discord_id}: {e}")
+                    results['failed'] += 1
+
+        logger.info(f"Batch send results: {results}")
+        return results
+
+    def process_queued_messages(self) -> int:
+        """
+        Process messages that were queued due to rate limiting.
+
+        Returns:
+            int: Number of messages successfully sent from queue
+        """
+        sent_count = 0
+        remaining_queue = []
+
+        for queued_msg in self.message_queue:
+            discord_id = queued_msg['discord_id']
+            embed = queued_msg['embed']
+
+            # Check if message is too old (older than 1 hour)
+            if datetime.now() - queued_msg['timestamp'] > timedelta(hours=1):
+                logger.warning(f"Dropping old queued message for user {discord_id}")
+                continue
+
+            # Try to send the message
+            if self.send_dm_to_user(discord_id, embed):
+                sent_count += 1
+            else:
+                # Still can't send, keep in queue
+                remaining_queue.append(queued_msg)
+
+        # Update queue with remaining messages
+        self.message_queue = remaining_queue
+
+        if sent_count > 0:
+            logger.info(f"Processed {sent_count} queued messages, {len(self.message_queue)} remaining")
+
+        return sent_count
     
     def send_showcase_update_notification(self, showcase_update: 'ShowcaseUpdate') -> bool:
         """
