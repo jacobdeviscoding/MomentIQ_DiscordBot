@@ -25,11 +25,14 @@ class TTCreatorAdmin(admin.ModelAdmin):
         "username",
         "region",
         "creator_user_id",
+        "products_substituted",
+        "gmv_generated_display",
+        "metrics_last_updated_display",
         "discord_username_status",
     )
     search_fields = ("username", "discord_id", "discord_username")
-    list_filter = ("region", "created_at", "updated_at")
-    readonly_fields = ("created_at", "updated_at", "discord_username_status")
+    list_filter = ("region", "created_at", "updated_at", "metrics_last_updated")
+    readonly_fields = ("created_at", "updated_at", "discord_username_status", "metrics_last_updated", "gmv_generated_display", "metrics_last_updated_display")
 
     fieldsets = (
         ("Creator Information", {
@@ -42,12 +45,15 @@ class TTCreatorAdmin(admin.ModelAdmin):
             "fields": ("access_token", "refresh_token", "access_expiry_time", "refresh_expiry_time"),
             "classes": ("collapse",)
         }),
+        ("Creator Metrics", {
+            "fields": ("products_substituted", "gmv_generated_display", "metrics_last_updated_display")
+        }),
         ("Timestamps", {
             "fields": ("created_at", "updated_at")
         }),
     )
 
-    actions = ["update_discord_usernames", "refresh_creator_info"]
+    actions = ["update_discord_usernames", "refresh_creator_info", "update_creator_metrics"]
 
     def discord_username_display(self, obj):
         """Display Discord username with status indicator."""
@@ -102,6 +108,61 @@ class TTCreatorAdmin(admin.ModelAdmin):
         count = queryset.count()
         self.message_user(request, f'Refresh triggered for {count} creators. (Feature to be implemented)')
     refresh_creator_info.short_description = "Refresh creator info from TikTok API"
+
+    def gmv_generated_display(self, obj):
+        """Display GMV generated with currency formatting."""
+        if obj.gmv_generated:
+            return f"${obj.gmv_generated:.2f}"
+        return "$0.00"
+    gmv_generated_display.short_description = "GMV Generated"
+    gmv_generated_display.admin_order_field = "gmv_generated"
+
+    def metrics_last_updated_display(self, obj):
+        """Display when metrics were last updated."""
+        if obj.metrics_last_updated:
+            from django.utils import timezone
+
+            now = timezone.now()
+            diff = now - obj.metrics_last_updated
+
+            if diff.days == 0:
+                if diff.seconds < 3600:  # Less than 1 hour
+                    minutes = diff.seconds // 60
+                    return f"🟢 {minutes}m ago"
+                else:  # Less than 24 hours
+                    hours = diff.seconds // 3600
+                    return f"🟡 {hours}h ago"
+            elif diff.days == 1:
+                return "🟡 1 day ago"
+            elif diff.days <= 7:
+                return f"🟠 {diff.days} days ago"
+            else:
+                return f"🔴 {diff.days} days ago"
+        return "❌ Never"
+    metrics_last_updated_display.short_description = "Metrics Updated"
+    metrics_last_updated_display.admin_order_field = "metrics_last_updated"
+
+    def update_creator_metrics(self, request, queryset):
+        """Update metrics for selected creators."""
+        from services.creator_metrics_service import CreatorMetricsService
+
+        metrics_service = CreatorMetricsService()
+        updated_count = 0
+        error_count = 0
+
+        for creator in queryset:
+            try:
+                metrics_service.update_creator_metrics(creator)
+                updated_count += 1
+            except Exception as e:
+                error_count += 1
+                self.message_user(request, f'Error updating metrics for creator {creator.id}: {str(e)}', level='ERROR')
+
+        if updated_count > 0:
+            self.message_user(request, f'Successfully updated metrics for {updated_count} creators.')
+        if error_count > 0:
+            self.message_user(request, f'{error_count} creators had errors during metrics update.', level='WARNING')
+    update_creator_metrics.short_description = "📊 Update metrics for selected creators"
 
 
 admin.site.register(TTCreator, TTCreatorAdmin)

@@ -7,6 +7,7 @@ from worker.sync_sample_applications import (
     sync_campaign_products_async,
     collect_daily_metrics
 )
+from worker.update_creator_metrics import update_creator_metrics
 
 
 __all__ = [
@@ -16,4 +17,5 @@ __all__ = [
     "sync_campaigns_and_products",
     "sync_campaign_products_async",
     "collect_daily_metrics",
+    "update_creator_metrics",
 ]

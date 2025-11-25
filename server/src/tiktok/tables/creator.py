@@ -20,6 +20,25 @@ class TTCreator(CreatedAndUpdatedAtMixin):
         User, on_delete=models.CASCADE, related_name="tiktok_creator"
     )
 
+    # Per-creator metrics (updated daily from showcase updates)
+    products_substituted = models.IntegerField(
+        default=0,
+        help_text="Total number of products substituted with higher commission rates"
+    )
+    gmv_generated = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=0.00,
+        help_text="Total GMV (Gross Merchandise Value) generated from showcase updates"
+    )
+
+    # Metrics metadata
+    metrics_last_updated = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the metrics were last updated"
+    )
+
     def __str__(self):
         username = self.username or "None"
         creator_id = self.creator_user_id or "NoID"
