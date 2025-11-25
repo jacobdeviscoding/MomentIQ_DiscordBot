@@ -107,28 +107,45 @@ class CreatorMetricsService:
     def calculate_gmv_from_updates(self, showcase_updates) -> Decimal:
         """
         Calculate GMV from showcase updates.
-        
+
         Args:
             showcase_updates: QuerySet of ShowcaseUpdate objects
-            
+
         Returns:
             Decimal: Total GMV generated
         """
         total_gmv = Decimal('0.00')
-        
+
         for update in showcase_updates:
             if update.lowest_price_formatted:
                 try:
                     # Extract price from formatted string (e.g., "$19.99" -> 19.99)
-                    price_str = update.lowest_price_formatted.replace('$', '').replace(',', '')
+                    price_str = str(update.lowest_price_formatted).strip()
+
+                    # Remove common currency symbols and formatting
+                    price_str = price_str.replace('$', '').replace('€', '').replace('£', '')
+                    price_str = price_str.replace(',', '').replace(' ', '')
+
+                    # Handle empty strings after cleaning
+                    if not price_str:
+                        logger.warning(f"Empty price string after cleaning for update {update.id}")
+                        continue
+
+                    # Try to convert to Decimal
                     price = Decimal(price_str)
+
+                    # Sanity check - price should be positive and reasonable
+                    if price < 0 or price > 10000:  # Assuming max product price of $10,000
+                        logger.warning(f"Suspicious price value {price} for update {update.id}")
+                        continue
+
                     total_gmv += price
-                    
-                except (ValueError, TypeError) as e:
+
+                except (ValueError, TypeError, Exception) as e:
                     logger.warning(f"Could not parse price '{update.lowest_price_formatted}' "
                                  f"for update {update.id}: {e}")
                     continue
-        
+
         return total_gmv
     
     def get_creator_metrics_summary(self) -> List[Dict[str, Any]]:
