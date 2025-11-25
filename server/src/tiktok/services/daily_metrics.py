@@ -118,10 +118,14 @@ class DailyMetricsService:
         logger.info(f"👥 Total Creators: {total_creators}")
 
         # 2. Products Substituted - Calculate DAILY GROWTH first, then CUMULATIVE TOTAL
+        # ✅ FIXED: Only count successful showcase updates (same filter as GMV)
         daily_products_substituted = ShowcaseUpdate.objects.filter(
-            created_at__date=target_date
+            created_at__date=target_date,
+            replacement_status='COMPLETED',  # Only count completed replacements
+            remove_api_success=True,         # Only count successful API removals
+            add_api_success=True             # Only count successful API additions
         ).count()
-        logger.info(f"🔄 Products Substituted Today Only ({target_date}): {daily_products_substituted}")
+        logger.info(f"🔄 Products Substituted Today Only ({target_date}) - SUCCESS ONLY: {daily_products_substituted}")
 
         if previous_metric:
             # Calculate cumulative as: previous total + today's growth
@@ -129,10 +133,14 @@ class DailyMetricsService:
             logger.info(f"🔄 Total Products Substituted: {previous_metric.total_products_substituted} (previous) + {daily_products_substituted} (today) = {total_products_substituted}")
         else:
             # First day - use cumulative count from database
+            # ✅ FIXED: Only count successful showcase updates (same filter as GMV)
             total_products_substituted = ShowcaseUpdate.objects.filter(
-                created_at__date__lte=target_date
+                created_at__date__lte=target_date,
+                replacement_status='COMPLETED',  # Only count completed replacements
+                remove_api_success=True,         # Only count successful API removals
+                add_api_success=True             # Only count successful API additions
             ).count()
-            logger.info(f"🔄 Total Products Substituted (First day - cumulative): {total_products_substituted}")
+            logger.info(f"🔄 Total Products Substituted (First day - cumulative) - SUCCESS ONLY: {total_products_substituted}")
 
         # 3. Total Products in System
         total_products_in_system = CampaignProduct.objects.count()

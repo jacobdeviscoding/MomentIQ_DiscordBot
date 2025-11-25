@@ -78,7 +78,13 @@ class CreatorDMService:
             'creator_details': []
         }
         
-        for creator_data in updates_by_creator.values():
+        # Debug: Log what we're about to iterate over
+        logger.debug(f"🔍 About to iterate over {len(updates_by_creator)} creators")
+        logger.debug(f"🔍 updates_by_creator.values() type: {type(updates_by_creator.values())}")
+
+        for i, creator_data in enumerate(updates_by_creator.values()):
+            logger.debug(f"🔍 Processing creator {i+1}: type={type(creator_data)}, value={creator_data}")
+
             try:
                 # Debug: Check if creator_data is actually a dictionary
                 if not isinstance(creator_data, dict):
@@ -113,8 +119,12 @@ class CreatorDMService:
             except Exception as e:
                 results['dms_failed'] += 1
                 # Safe error logging - handle case where creator_data might not be a dict
-                creator_name = creator_data.get('creator', str(creator_data)) if isinstance(creator_data, dict) else str(creator_data)
+                try:
+                    creator_name = creator_data.get('creator', str(creator_data)) if isinstance(creator_data, dict) else str(creator_data)
+                except:
+                    creator_name = f"unknown_creator_{type(creator_data)}"
                 logger.error(f"❌ Failed to send daily summary DM to {creator_name}: {e}")
+                logger.error(f"🔍 Debug - creator_data type: {type(creator_data)}, value: {creator_data}")
 
                 # Safe error details - only add if creator_data is a dict
                 if isinstance(creator_data, dict) and all(key in creator_data for key in ['creator', 'discord_id', 'updates']):
