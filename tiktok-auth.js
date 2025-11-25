@@ -5,7 +5,8 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  Events
+  Events,
+  EmbedBuilder
 } = require('discord.js');
 require('dotenv').config();
 const express = require('express');
@@ -162,18 +163,33 @@ if (process.env.NODE_ENV !== 'production') {
         const defaultDescription = `🎯 Boost Your Commissions Automatically with Our Smart Workflow!
 
 Hey creators! 👋
-We've built a system that helps you maximize your TikTok Shop earnings effortlessly.
-Once you authorize, our automation handles everything for you:
+**HUGE NEWS - Affiliate Commission Max is LIVE!** 
+Maximize your commission rates for over 100,000 products automatically with 2 clicks. For free.
+
+💸 The Most Powerful Affiliate Tool in the US Ecosystem (FREE)
+• We built tech that automatically gives you the highest rate available on all of the 100,000+ top-selling products we have exclusive bonus commissions for
+• It checks your showcase daily, and automatically updates product links with highest commission rate available
+• This means NO MORE TAP links, simply request samples from sellers and we take care of the rest:
 
 ✨ Daily Sync: We track all your sample applications automatically.
 🔍 Smart Matching: Finds products from ongoing campaigns that match your samples.
 💰 Higher Commissions: Detects better commission offers and updates your showcase.
-⚡ Instant Updates: Get notified whenever a product is replaced with a higher-earning one. You can check the update in <#${Notification_Channel_ID}> every day!
+⚡ Instant Updates: Get notified in the channel whenever a product is replaced with a higher-earning one. You can check the update in <#${Notification_Channel_ID}> every day!
 📈 More Revenue, Less Effort: You focus on creating, we handle the optimization.
+
+It’s literally free money once you turned on.
+And it's free.
+💰 Boost Take-home Earnings by 10%-23%
+During testing phases, we've seen creators boost their earnings by 10%-23% with this
+📈 Why? We Have Too Many Bonus Commissions to Give You
+We represent 41,000+ products that we have bonus commissions for. That's way too many to get you all unique links for.
+🪄 Automated Affiliate Commission Max
+This automates rewarding you for promoting any of our 41,000 products.
 
 Click below to get started 👇`;
 
-        await createAndSendAuthEmbed(FORUM_CHANNEL_ID, defaultDescription);
+        // await createAndSendAuthEmbed(FORUM_CHANNEL_ID, defaultDescription);
+        await testUpdateMessage();
         console.log('✅ Auth embed posted successfully to forum channel');
       } catch (error) {
         console.error('❌ Error posting auth embed to forum channel:', error);
@@ -200,124 +216,457 @@ async function ensureClientLoggedIn() {
 
 
 // API endpoint to post authorization embed to a channel
-// app.post('/api/post-auth-embed', async (req, res) => {
-//   try {
-//     const {
-//       channelId,
-//       description
-//     } = req.body;
+app.post('/api/post-auth-embed', async (req, res) => {
+  try {
+    const {
+      channelId,
+      description
+    } = req.body;
 
-//     // Validate required fields
-//     if (!channelId) {
-//       return res.status(400).json({ error: 'Channel ID is required' });
-//     }
+    // Validate required fields
+    if (!channelId) {
+      return res.status(400).json({ error: 'Channel ID is required' });
+    }
 
-//     // Use default description if not provided
-//     const embedDescription = description || `🎯 Boost Your Commissions Automatically with Our Smart Workflow!
+    // Use default description if not provided
+    const embedDescription = description || `🎯 Boost Your Commissions Automatically with Our Smart Workflow!
 
-// Hey creators! 👋
-// We've built a system that helps you maximize your TikTok Shop earnings effortlessly.
-// Once you authorize, our automation handles everything for you:
+Hey creators! 👋
+We've built a system that helps you maximize your TikTok Shop earnings effortlessly.
+Once you authorize, our automation handles everything for you:
 
-// ✨ Daily Sync: We track all your sample applications automatically.
-// 🔍 Smart Matching: Finds products from ongoing campaigns that match your samples.
-// 💰 Higher Commissions: Detects better commission offers and updates your showcase.
-// ⚡ Instant Updates: Get notified in the channel whenever a product is replaced with a higher-earning one. You can check the update in <#${channelId}> every day!
-// 📈 More Revenue, Less Effort: You focus on creating, we handle the optimization.
+✨ Daily Sync: We track all your sample applications automatically.
+🔍 Smart Matching: Finds products from ongoing campaigns that match your samples.
+💰 Higher Commissions: Detects better commission offers and updates your showcase.
+⚡ Instant Updates: Get notified in the channel whenever a product is replaced with a higher-earning one. You can check the update in <#${channelId}> every day!
+📈 More Revenue, Less Effort: You focus on creating, we handle the optimization.
 
-// Click below to get started 👇`;
+Click below to get started 👇`;
 
-//     // Validate admin authentication (implement proper auth)
-//     if (!req.headers.authorization) {
-//       return res.status(401).json({ error: 'Unauthorized' });
-//     }
+    // Validate admin authentication (implement proper auth)
+    if (!req.headers.authorization) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
 
-//     // Ensure client is logged in (important for serverless)
-//     await ensureClientLoggedIn();
+    // Ensure client is logged in (important for serverless)
+    await ensureClientLoggedIn();
 
-//     // Create and send auth embed to Discord
-//     const message = await createAndSendAuthEmbed(channelId, embedDescription);
+    // Create and send auth embed to Discord
+    const message = await createAndSendAuthEmbed(channelId, embedDescription);
 
-//     res.status(200).json({ success: true, messageId: message.id });
-//   } catch (error) {
-//     console.error('Error posting auth embed:', error);
-//     res.status(500).json({ error: 'Failed to post auth embed: ' + error.message });
-//   }
-// });
+    res.status(200).json({ success: true, messageId: message.id });
+  } catch (error) {
+    console.error('Error posting auth embed:', error);
+    res.status(500).json({ error: 'Failed to post auth embed: ' + error.message });
+  }
+});
 
-// Function to create and send auth message to Discord
-// async function createAndSendAuthEmbed(channelId, description) {
-//   try {
-//     console.log(`Attempting to fetch channel with ID: ${channelId}`);
+// API endpoint to edit an existing authorization embed message
+app.put('/api/edit-auth-embed', async (req, res) => {
+  try {
+    const {
+      channelId,
+      messageId,
+      description
+    } = req.body;
 
-//     // Check if the channel ID is valid
-//     if (!channelId || (typeof channelId !== 'string' && typeof channelId !== 'number')) {
-//       throw new Error(`Invalid channel ID format: ${channelId}`);
-//     }
+    // Validate required fields
+    if (!channelId) {
+      return res.status(400).json({ error: 'Channel ID is required' });
+    }
+    if (!messageId) {
+      return res.status(400).json({ error: 'Message ID is required' });
+    }
 
-//     const channel = await client.channels.fetch(channelId);
+    // Use default description if not provided
+    const embedDescription = description || `🎯 Boost Your Commissions Automatically with Our Smart Workflow!
 
-//     if (!channel) {
-//       throw new Error(`Channel not found with ID: ${channelId}`);
-//     }
+Hey creators! 👋
+**HUGE NEWS - Affiliate Commission Max is LIVE!** 
+Maximize your commission rates for over 100,000 products automatically with 2 clicks. For free.
 
-//     console.log(`Successfully fetched channel: ${channel.name} (${channel.id}), type: ${channel.type}`);
+💸 The Most Powerful Affiliate Tool in the US Ecosystem (FREE)
+• We built tech that automatically gives you the highest rate available on all of the 100,000+ top-selling products we have exclusive bonus commissions for
+• It checks your showcase daily, and automatically updates product links with highest commission rate available
+• This means NO MORE TAP links, simply request samples from sellers and we take care of the rest:
 
-//     // Check bot permissions in the channel
-//     if (channel.isTextBased()) {
-//       const botMember = await channel.guild.members.fetch(client.user.id);
-//       const permissions = channel.permissionsFor(botMember);
-//       console.log('Bot permissions in channel:', {
-//         sendMessages: permissions.has('SendMessages'),
-//         embedLinks: permissions.has('EmbedLinks'),
-//         useExternalEmojis: permissions.has('UseExternalEmojis'),
-//         createPublicThreads: permissions.has('CreatePublicThreads'),
-//         createPrivateThreads: permissions.has('CreatePrivateThreads'),
-//         sendMessagesInThreads: permissions.has('SendMessagesInThreads')
-//       });
-//     }
+✨ Daily Sync: We track all your sample applications automatically.
+🔍 Smart Matching: Finds products from ongoing campaigns that match your samples.
+💰 Higher Commissions: Detects better commission offers and updates your showcase.
+⚡ Instant Updates: Get notified in the channel whenever a product is replaced with a higher-earning one. You can check the update in <#${Notification_Channel_ID}> every day!
+📈 More Revenue, Less Effort: You focus on creating, we handle the optimization.
 
-//     // Create auth button
-//     const authButton = new ButtonBuilder()
-//       .setCustomId('auth_button')
-//       .setLabel('🔐 Authorize with TikTok')
-//       .setStyle(ButtonStyle.Primary);
+It’s literally free money once you turned on.
+And it's free.
+💰 Boost Take-home Earnings by 10%-23%
+During testing phases, we've seen creators boost their earnings by 10%-23% with this
+📈 Why? We Have Too Many Bonus Commissions to Give You
+We represent 100,000+ products that we have bonus commissions for. That's way too many to get you all unique links for.
+🪄 Automated Affiliate Commission Max
+This automates rewarding you for promoting any of our 100,000 products.
 
-//     const authRow = new ActionRowBuilder().addComponents(authButton);
+Click below to get started 👇`;
 
-//     let message;
+    // Validate admin authentication (implement proper auth)
+    if (!req.headers.authorization) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
 
-//     // Check if it's a forum channel
-//     if (channel.type === 15) { // 15 is the channel type for forum channels
-//       // For forum channels, create a thread
-//       const thread = await channel.threads.create({
-//         name: 'TikTok Authorization',
-//         message: {
-//           content: description,
-//           components: [authRow]
-//         },
-//         reason: "Created via admin API"
-//       });
+    // Ensure client is logged in (important for serverless)
+    await ensureClientLoggedIn();
 
-//       console.log(`Created forum thread: ${thread.name} (${thread.id})`);
-//       message = await thread.fetchStarterMessage();
-//     } else if (channel.isTextBased()) {
-//       // For regular text channels
-//       message = await channel.send({
-//         content: description,
-//         components: [authRow]
-//       });
-//       console.log('Auth message sent successfully with ID:', message.id);
-//     } else {
-//       throw new Error(`Channel with ID ${channelId} cannot receive messages`);
-//     }
+    // Edit the existing auth embed message
+    const editedMessage = await editAuthEmbed(channelId, messageId, embedDescription);
 
-//     return message;
-//   } catch (error) {
-//     console.error('Error sending auth message:', error);
-//     throw error;
-//   }
-// }
+    res.status(200).json({
+      success: true,
+      messageId: editedMessage.id,
+      channelId: editedMessage.channelId,
+      edited: true
+    });
+  } catch (error) {
+    console.error('Error editing auth embed:', error);
+    res.status(500).json({ error: 'Failed to edit auth embed: ' + error.message });
+  }
+});
+
+async function createAndSendAuthEmbed(channelId, description) {
+  try {
+    console.log(`Attempting to fetch channel with ID: ${channelId}`);
+
+    // Check if the channel ID is valid
+    if (!channelId || (typeof channelId !== 'string' && typeof channelId !== 'number')) {
+      throw new Error(`Invalid channel ID format: ${channelId}`);
+    }
+
+    const channel = await client.channels.fetch(channelId);
+
+    if (!channel) {
+      throw new Error(`Channel not found with ID: ${channelId}`);
+    }
+
+    console.log(`Successfully fetched channel: ${channel.name} (${channel.id}), type: ${channel.type}`);
+
+    // Check bot permissions in the channel
+    if (channel.isTextBased()) {
+      const botMember = await channel.guild.members.fetch(client.user.id);
+      const permissions = channel.permissionsFor(botMember);
+      console.log('Bot permissions in channel:', {
+        sendMessages: permissions.has('SendMessages'),
+        embedLinks: permissions.has('EmbedLinks'),
+        useExternalEmojis: permissions.has('UseExternalEmojis'),
+        createPublicThreads: permissions.has('CreatePublicThreads'),
+        createPrivateThreads: permissions.has('CreatePrivateThreads'),
+        sendMessagesInThreads: permissions.has('SendMessagesInThreads')
+      });
+    }
+
+    // Create auth button
+    const authButton = new ButtonBuilder()
+      .setCustomId('auth_button')
+      .setLabel('🔐 Authorize with TikTok')
+      .setStyle(ButtonStyle.Primary);
+
+    const authRow = new ActionRowBuilder().addComponents(authButton);
+
+    let message;
+
+    // Check if it's a forum channel
+    if (channel.type === 15) { // 15 is the channel type for forum channels
+      // For forum channels, create a thread
+      const thread = await channel.threads.create({
+        name: 'TikTok Authorization',
+        message: {
+          content: description,
+          components: [authRow]
+        },
+        reason: "Created via admin API"
+      });
+
+      console.log(`Created forum thread: ${thread.name} (${thread.id})`);
+      message = await thread.fetchStarterMessage();
+    } else if (channel.isTextBased()) {
+      // For regular text channels
+      message = await channel.send({
+        content: description,
+        components: [authRow]
+      });
+      console.log('Auth message sent successfully with ID:', message.id);
+    } else {
+      throw new Error(`Channel with ID ${channelId} cannot receive messages`);
+    }
+
+    return message;
+  } catch (error) {
+    console.error('Error sending auth message:', error);
+    throw error;
+  }
+}
+
+async function editAuthEmbed(channelId, messageId, description) {
+  try {
+    console.log(`Attempting to edit message ${messageId} in channel ${channelId}`);
+
+    // Validate input parameters
+    if (!channelId || (typeof channelId !== 'string' && typeof channelId !== 'number')) {
+      throw new Error(`Invalid channel ID format: ${channelId}`);
+    }
+    if (!messageId || (typeof messageId !== 'string' && typeof messageId !== 'number')) {
+      throw new Error(`Invalid message ID format: ${messageId}`);
+    }
+
+    // Fetch the channel
+    const channel = await client.channels.fetch(channelId);
+    if (!channel) {
+      throw new Error(`Channel not found with ID: ${channelId}`);
+    }
+
+    console.log(`Successfully fetched channel: ${channel.name} (${channel.id}), type: ${channel.type}`);
+
+    // Check bot permissions for editing messages
+    if (channel.isTextBased()) {
+      const botMember = await channel.guild.members.fetch(client.user.id);
+      const permissions = channel.permissionsFor(botMember);
+
+      if (!permissions.has('SendMessages')) {
+        throw new Error('Bot lacks permission to send messages in this channel');
+      }
+
+      console.log('Bot permissions in channel:', {
+        sendMessages: permissions.has('SendMessages'),
+        embedLinks: permissions.has('EmbedLinks'),
+        useExternalEmojis: permissions.has('UseExternalEmojis'),
+        manageMessages: permissions.has('ManageMessages')
+      });
+    }
+
+    // Create auth button (same as in createAndSendAuthEmbed)
+    const authButton = new ButtonBuilder()
+      .setCustomId('auth_button')
+      .setLabel('🔐 Authorize with TikTok')
+      .setStyle(ButtonStyle.Primary);
+
+    const authRow = new ActionRowBuilder().addComponents(authButton);
+
+    let message;
+
+    // Handle different channel types
+    if (channel.type === 15) { // Forum channel
+      // For forum channels, we need to fetch the thread first
+      const thread = await client.channels.fetch(channelId);
+      if (!thread.isThread()) {
+        throw new Error(`Channel ${channelId} is not a thread in a forum channel`);
+      }
+
+      // Fetch the message from the thread
+      message = await thread.messages.fetch(messageId);
+      if (!message) {
+        throw new Error(`Message not found with ID: ${messageId} in thread ${channelId}`);
+      }
+
+      // Check if the bot is the author of the message
+      if (message.author.id !== client.user.id) {
+        throw new Error('Bot can only edit its own messages');
+      }
+
+      // Edit the message
+      message = await message.edit({
+        content: description,
+        components: [authRow]
+      });
+
+      console.log(`Successfully edited message ${messageId} in forum thread ${channelId}`);
+    } else if (channel.isTextBased()) {
+      // For regular text channels
+      message = await channel.messages.fetch(messageId);
+      if (!message) {
+        throw new Error(`Message not found with ID: ${messageId} in channel ${channelId}`);
+      }
+
+      // Check if the bot is the author of the message
+      if (message.author.id !== client.user.id) {
+        throw new Error('Bot can only edit its own messages');
+      }
+
+      // Edit the message
+      message = await message.edit({
+        content: description,
+        components: [authRow]
+      });
+
+      console.log(`Successfully edited message ${messageId} in channel ${channelId}`);
+    } else {
+      throw new Error(`Channel with ID ${channelId} does not support message editing`);
+    }
+
+    return message;
+  } catch (error) {
+    console.error('Error editing auth message:', error);
+
+    // Provide more specific error messages
+    if (error.code === 10008) {
+      throw new Error(`Message not found: The message with ID ${messageId} does not exist or has been deleted`);
+    } else if (error.code === 10003) {
+      throw new Error(`Channel not found: The channel with ID ${channelId} does not exist or the bot lacks access`);
+    } else if (error.code === 50001) {
+      throw new Error('Missing access: The bot lacks permission to access this channel or message');
+    } else if (error.code === 50013) {
+      throw new Error('Missing permissions: The bot lacks permission to edit messages in this channel');
+    }
+
+    throw error;
+  }
+}
+
+async function editAuthEmbedWithEmbed(channelId, messageId, content, embed) {
+  try {
+    console.log(`Attempting to edit message ${messageId} in channel ${channelId} with embed`);
+
+    // Validate input parameters
+    if (!channelId || (typeof channelId !== 'string' && typeof channelId !== 'number')) {
+      throw new Error(`Invalid channel ID format: ${channelId}`);
+    }
+    if (!messageId || (typeof messageId !== 'string' && typeof messageId !== 'number')) {
+      throw new Error(`Invalid message ID format: ${messageId}`);
+    }
+
+    // Fetch the channel
+    const channel = await client.channels.fetch(channelId);
+    if (!channel) {
+      throw new Error(`Channel not found with ID: ${channelId}`);
+    }
+
+    console.log(`Successfully fetched channel: ${channel.name} (${channel.id}), type: ${channel.type}`);
+
+    // Create auth button
+    const authButton = new ButtonBuilder()
+      .setCustomId('auth_button')
+      .setLabel('🔐 Authorize with TikTok')
+      .setStyle(ButtonStyle.Primary);
+
+    const authRow = new ActionRowBuilder().addComponents(authButton);
+
+    let message;
+
+    // Handle different channel types
+    if (channel.type === 15) { // Forum channel
+      const thread = await client.channels.fetch(channelId);
+      if (!thread.isThread()) {
+        throw new Error(`Channel ${channelId} is not a thread in a forum channel`);
+      }
+
+      message = await thread.messages.fetch(messageId);
+      if (!message) {
+        throw new Error(`Message not found with ID: ${messageId} in thread ${channelId}`);
+      }
+
+      if (message.author.id !== client.user.id) {
+        throw new Error('Bot can only edit its own messages');
+      }
+
+      // Edit the message with content, embed, and button
+      message = await message.edit({
+        content: content,
+        embeds: [embed],
+        components: [authRow]
+      });
+
+      console.log(`Successfully edited message ${messageId} in forum thread ${channelId} with embed`);
+    } else if (channel.isTextBased()) {
+      message = await channel.messages.fetch(messageId);
+      if (!message) {
+        throw new Error(`Message not found with ID: ${messageId} in channel ${channelId}`);
+      }
+
+      if (message.author.id !== client.user.id) {
+        throw new Error('Bot can only edit its own messages');
+      }
+
+      // Edit the message with content, embed, and button
+      message = await message.edit({
+        content: content,
+        embeds: [embed],
+        components: [authRow]
+      });
+
+      console.log(`Successfully edited message ${messageId} in channel ${channelId} with embed`);
+    } else {
+      throw new Error(`Channel with ID ${channelId} does not support message editing`);
+    }
+
+    return message;
+  } catch (error) {
+    console.error('Error editing auth message with embed:', error);
+
+    // Provide more specific error messages
+    if (error.code === 10008) {
+      throw new Error(`Message not found: The message with ID ${messageId} does not exist or has been deleted`);
+    } else if (error.code === 10003) {
+      throw new Error(`Channel not found: The channel with ID ${channelId} does not exist or the bot lacks access`);
+    } else if (error.code === 50001) {
+      throw new Error('Missing access: The bot lacks permission to access this channel or message');
+    } else if (error.code === 50013) {
+      throw new Error('Missing permissions: The bot lacks permission to edit messages in this channel');
+    }
+
+    throw error;
+  }
+}
+
+// Add this function to test the message update with embed
+async function testUpdateMessage() {
+  try {
+    console.log('🔄 Testing message update...');
+
+    const messageId = "1441549907704942672";
+    const channelId = FORUM_CHANNEL_ID; // Using your forum channel ID
+
+    // Main message content (outside the embed)
+    const mainContent = `Hi Creator!
+**HUGE NEWS - Affiliate Commission Max is LIVE!**
+Maximize your commission rates for 100,000 products automatically with 2 clicks. For free.
+`;
+
+    // Create the embed (the gray box)
+    const embed = new EmbedBuilder()
+      .setAuthor({
+        name: 'Alex - MomentIQ Founder & CEO',
+        iconURL: 'https://i.ibb.co/DHbhxv6x/download.jpg'
+      })
+      .setDescription(`🌱 **The Most Powerful Affiliate Tool in the US Ecosystem (FREE)**
+
+•We built tech that automatically gives you the highest rate available on all of the 100,000+ top-selling products we have exclusive bonus commissions for
+•It checks your showcase daily, and automatically updates product links with highest commission rate available
+•This means NO MORE TAP links, simply request samples from sellers and we take care of the rest.
+
+It's literally **free money** once you turned on.
+
+💰 **Boost Take-home Earnings by 10%-23%**
+During testing phases, we've seen **creators boost their earnings by 10%-23% with this**
+
+📈 **Why? We Have Too Many Bonus Commissions to Give You**
+We represent 100,000+ products that we have bonus commissions for. That's way too many to get you all unique links for.
+
+🏆 **Shoutout to Our Community Engineering Team**
+It's taken almost a year of development and testing (huge thanks to all of you early beta testers!) to deliver this very special tech, just For You.
+
+**Click below to get started** 👇`)
+      .setColor(0x5865F2); // Discord blurple color
+
+    // Ensure client is logged in
+    await ensureClientLoggedIn();
+
+    // Update the message with both content and embed
+    const result = await editAuthEmbedWithEmbed(channelId, messageId, mainContent, embed);
+
+    console.log('✅ Message updated successfully!');
+    console.log(`📍 Message ID: ${result.id}`);
+    console.log(`📍 Channel ID: ${result.channelId}`);
+
+  } catch (error) {
+    console.error('❌ Error updating message:', error.message);
+  }
+}
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
