@@ -24,7 +24,7 @@ class GetAllCreatorsView(APIView):
         summary="📋 Get All Creators",
         description="""
         Fetch all TikTok creators information from the TTCreator table.
-        
+
         Returns:
         - Total creator count
         - List of all creators with:
@@ -32,8 +32,8 @@ class GetAllCreatorsView(APIView):
           - Discord username (fetched from Discord API)
           - Creator username (TikTok username)
           - Creator user ID (TikTok user ID)
-          - Avatar URL
-          - Region
+          - Products Substituted (total count of successful product substitutions)
+          - GMV Generated (total Gross Merchandise Value generated)
           - Created/Updated timestamps
         """,
         responses={
@@ -58,8 +58,8 @@ class GetAllCreatorsView(APIView):
                                             "discord_username": {"type": "string"},
                                             "creator_username": {"type": "string"},
                                             "creator_user_id": {"type": "string"},
-                                            "avatar_url": {"type": "string"},
-                                            "region": {"type": "string"},
+                                            "products_substituted": {"type": "integer"},
+                                            "gmv_generated": {"type": "number", "format": "decimal"},
                                             "created_at": {"type": "string", "format": "date-time"},
                                             "updated_at": {"type": "string", "format": "date-time"}
                                         }
@@ -92,8 +92,8 @@ class GetAllCreatorsView(APIView):
                     "discord_username": creator.discord_username,
                     "creator_username": creator.username,
                     "creator_user_id": creator.creator_user_id,
-                    "avatar_url": creator.avatar_url,
-                    "region": creator.region,
+                    "products_substituted": creator.products_substituted,
+                    "gmv_generated": float(creator.gmv_generated) if creator.gmv_generated else 0.0,
                     "created_at": creator.created_at.isoformat() if creator.created_at else None,
                     "updated_at": creator.updated_at.isoformat() if creator.updated_at else None,
                 }
