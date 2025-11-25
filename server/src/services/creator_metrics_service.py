@@ -53,19 +53,32 @@ class CreatorMetricsService:
     def update_creator_metrics(self, creator: TTCreator, days_back: int = None):
         """
         Update metrics for a specific creator.
-        
+
         Args:
             creator: TTCreator instance
             days_back: Number of days to look back (None = all time)
         """
-        # Build query for showcase updates
-        query = Q(discord_id=str(creator.discord_id.id))
-        
+        # Build query for showcase updates - match by both discord_id and username
+        query = Q()
+
+        # Try to match by discord_id (stored as string in ShowcaseUpdate)
+        if creator.discord_id and creator.discord_id.id:
+            query |= Q(discord_id=str(creator.discord_id.id))
+
+        # Also try to match by creator username
+        if creator.username:
+            query |= Q(creator=creator.username)
+
+        # If no matching criteria, skip this creator
+        if not query:
+            logger.warning(f"No matching criteria for creator {creator.id} - skipping")
+            return
+
         # Add date filter if specified
         if days_back:
             cutoff_date = timezone.now() - timedelta(days=days_back)
             query &= Q(replacement_started_at__gte=cutoff_date)
-        
+
         # Only count successful updates
         query &= Q(replacement_status='COMPLETED', remove_api_success=True, add_api_success=True)
         
@@ -174,36 +187,59 @@ class CreatorMetricsService:
         """
         Update metrics only for creators who had showcase updates in the last N hours.
         This is more efficient for daily cron jobs.
-        
+
         Args:
             hours: Number of hours to look back for recent updates
         """
         logger.info(f"🔄 Updating metrics for creators with updates in last {hours} hours...")
-        
+
         # Find creators who had updates in the specified time period
         cutoff_time = timezone.now() - timedelta(hours=hours)
-        
-        recent_creator_discord_ids = ShowcaseUpdate.objects.filter(
+
+        # Get both discord_ids and creator usernames from recent updates
+        recent_updates = ShowcaseUpdate.objects.filter(
             replacement_started_at__gte=cutoff_time,
             replacement_status='COMPLETED'
-        ).values_list('discord_id', flat=True).distinct()
-        
-        logger.info(f"📋 Found {len(recent_creator_discord_ids)} creators with recent updates")
-        
+        ).values('discord_id', 'creator').distinct()
+
+        logger.info(f"📋 Found {len(recent_updates)} unique creator identifiers with recent updates")
+
+        # Track creators we've already updated to avoid duplicates
+        updated_creator_ids = set()
+
         # Update metrics for these creators
-        for discord_id in recent_creator_discord_ids:
+        for update_info in recent_updates:
+            discord_id = update_info['discord_id']
+            creator_username = update_info['creator']
+
             try:
-                creator = TTCreator.objects.get(discord_id__id=discord_id)
-                self.update_creator_metrics(creator)
-                self.stats['creators_updated'] += 1
-                
-            except TTCreator.DoesNotExist:
-                logger.warning(f"Creator not found for discord_id: {discord_id}")
-                continue
+                # Try to find creator by discord_id first
+                creator = None
+                if discord_id:
+                    try:
+                        creator = TTCreator.objects.get(discord_id__id=discord_id)
+                    except TTCreator.DoesNotExist:
+                        pass
+
+                # If not found by discord_id, try by username
+                if not creator and creator_username:
+                    try:
+                        creator = TTCreator.objects.get(username=creator_username)
+                    except TTCreator.DoesNotExist:
+                        pass
+
+                if creator and creator.id not in updated_creator_ids:
+                    self.update_creator_metrics(creator)
+                    self.stats['creators_updated'] += 1
+                    updated_creator_ids.add(creator.id)
+                    logger.info(f"✅ Updated metrics for creator: {creator.username} (ID: {creator.id})")
+                elif not creator:
+                    logger.warning(f"Creator not found for discord_id: {discord_id}, username: {creator_username}")
+
             except Exception as e:
-                error_msg = f"Failed to update metrics for discord_id {discord_id}: {e}"
+                error_msg = f"Failed to update metrics for discord_id {discord_id}, username {creator_username}: {e}"
                 logger.error(error_msg)
                 self.stats['errors'].append(error_msg)
-        
+
         logger.info(f"✅ Recent metrics update completed: {self.stats}")
         return self.stats
