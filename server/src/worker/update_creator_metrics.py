@@ -59,15 +59,25 @@ def update_creator_metrics(self):
 
 def send_metrics_update_notification(results):
     """
-    Send Discord notification about metrics update completion
+    Send Discord notification about metrics update completion and DMs to creators
     """
     try:
+        # First, send DMs to creators about their showcase updates
+        from services.creator_dm_service import CreatorDMService
+        creator_dm_service = CreatorDMService()
+
+        # Send daily showcase update summaries to creators
+        dm_results = creator_dm_service.send_daily_showcase_updates_to_creators(hours_back=25)
+
+        logger.info(f"📤 Daily creator DMs: {dm_results['dms_sent']} sent, {dm_results['dms_queued']} queued, {dm_results['dms_failed']} failed")
+
+        # Then send admin notification to channel
         discord_service = DiscordNotificationService()
-        
+
         # Create embed for metrics update notification
         embed = {
-            "title": "📊 Creator Metrics Updated",
-            "description": f"Daily creator metrics update completed successfully",
+            "title": "📊 Creator Metrics & DMs Completed",
+            "description": f"Daily creator metrics updated and personalized DMs sent to creators",
             "color": 0x00ff00,  # Green
             "fields": [
                 {
@@ -86,13 +96,23 @@ def send_metrics_update_notification(results):
                     "inline": True
                 },
                 {
+                    "name": "📤 Creator DMs",
+                    "value": f"**{dm_results['dms_sent']}** sent\n**{dm_results['dms_queued']}** queued\n**{dm_results['dms_failed']}** failed",
+                    "inline": True
+                },
+                {
+                    "name": "🎯 Creators Messaged",
+                    "value": f"{dm_results['creators_messaged']} creators received daily summaries",
+                    "inline": True
+                },
+                {
                     "name": "🕐 Updated At",
                     "value": f"<t:{int(datetime.now().timestamp())}:F>",
                     "inline": False
                 }
             ]
         }
-        
+
         if results['errors']:
             embed["fields"].append({
                 "name": "⚠️ Errors",
@@ -100,17 +120,17 @@ def send_metrics_update_notification(results):
                 "inline": True
             })
             embed["color"] = 0xffaa00  # Orange for warnings
-        
+
         # Send to admin channel
         success = discord_service.send_embed_to_channel(embed)
-        
+
         if success:
-            logger.info("📤 Sent Discord notification about metrics update")
+            logger.info("📤 Sent Discord admin notification about metrics update and creator DMs")
         else:
-            logger.warning("⚠️ Failed to send Discord notification")
-            
+            logger.warning("⚠️ Failed to send Discord admin notification")
+
     except Exception as e:
-        logger.error(f"Error sending metrics update notification: {e}")
+        logger.error(f"Error sending creator DMs and notifications: {e}")
 
 
 def send_error_notification(error_message):

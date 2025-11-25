@@ -186,6 +186,31 @@ class DiscordNotificationService:
 
         logger.info(f"DISCORD_DM_{action}: {json.dumps(log_data, indent=2)}")
 
+        # Also write to dedicated Discord DM log file
+        self._write_to_dm_log_file(action, log_data)
+
+    def _write_to_dm_log_file(self, action: str, log_data: Dict[str, Any]):
+        """Write Discord DM log entry to dedicated log file."""
+        try:
+            # Create logs directory if it doesn't exist
+            log_dir = "logs"
+            if not os.path.exists(log_dir):
+                os.makedirs(log_dir)
+
+            log_file = os.path.join(log_dir, "discord_dm.log")
+
+            # Format log entry
+            timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]  # Include milliseconds
+            log_entry = f"{timestamp}|INFO|discord_dm:{action.lower()}:1 - DISCORD_DM_{action}: {json.dumps(log_data)}\n"
+
+            # Append to log file
+            with open(log_file, 'a', encoding='utf-8') as f:
+                f.write(log_entry)
+
+        except Exception as e:
+            # Don't let logging errors break the main functionality
+            logger.error(f"Failed to write to Discord DM log file: {e}")
+
     def _update_stats(self, action: str):
         """Update internal statistics."""
         self.stats['total_attempts'] += 1

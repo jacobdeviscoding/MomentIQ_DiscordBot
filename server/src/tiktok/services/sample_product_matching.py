@@ -711,19 +711,39 @@ class SampleProductMatchingService:
                 logger.info(f"🎉 Successfully replaced showcase product with {new_commission/100:.2f}% commission")
                 logger.info(f"📝 ShowcaseUpdate record created: ID {showcase_update.id}")
 
-                # Send Discord notification for successful replacement
+                # Send Discord DM notification to creator for successful replacement
                 try:
                     from services.discord_notifications import DiscordNotificationService
                     discord_service = DiscordNotificationService()
-                    notification_sent = discord_service.send_showcase_update_notification(showcase_update)
+
+                    # Create personalized embed for the creator
+                    embed = {
+                        "title": f"🎉 Showcase Updated!",
+                        "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{showcase_update.old_commission_rate/100:.2f}%** → **{showcase_update.new_commission_rate/100:.2f}%** (+{showcase_update.commission_improvement/100:.2f}%)",
+                        "color": 0x00ff00,  # Green for success
+                        "fields": [
+                            {
+                                "name": "🕐 Updated",
+                                "value": f"<t:{int(showcase_update.replacement_completed_at.timestamp())}:R>",
+                                "inline": True
+                            }
+                        ]
+                    }
+
+                    # Add product image if available
+                    if showcase_update.main_image:
+                        embed["thumbnail"] = {"url": showcase_update.main_image}
+
+                    # Send DM to the creator
+                    notification_sent = discord_service.send_dm_to_user(showcase_update.discord_id, embed)
 
                     if notification_sent:
-                        logger.info(f"📢 Discord notification sent for showcase update ID {showcase_update.id}")
+                        logger.info(f"📢 Discord DM sent to creator {showcase_update.creator} for showcase update ID {showcase_update.id}")
                     else:
-                        logger.warning(f"⚠️ Failed to send Discord notification for showcase update ID {showcase_update.id}")
+                        logger.warning(f"⚠️ Failed to send Discord DM to creator {showcase_update.creator} for showcase update ID {showcase_update.id}")
 
                 except Exception as discord_error:
-                    logger.error(f"❌ Error sending Discord notification: {discord_error}")
+                    logger.error(f"❌ Error sending Discord DM notification: {discord_error}")
                     # Don't fail the whole operation if Discord notification fails
 
             else:
