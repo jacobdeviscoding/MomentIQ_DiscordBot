@@ -119,12 +119,14 @@ class CreatorMetricsService:
         for update in showcase_updates:
             if update.lowest_price_formatted:
                 try:
-                    # Extract price from formatted string (e.g., "$19.99" -> 19.99)
+                    # Extract price from formatted string (e.g., "$19.99" or "USD 25.18" -> 19.99)
                     price_str = str(update.lowest_price_formatted).strip()
 
-                    # Remove common currency symbols and formatting
+                    # Remove common currency symbols and prefixes
                     price_str = price_str.replace('$', '').replace('€', '').replace('£', '')
-                    price_str = price_str.replace(',', '').replace(' ', '')
+                    price_str = price_str.replace('USD', '').replace('EUR', '').replace('GBP', '')
+                    price_str = price_str.replace('CAD', '').replace('AUD', '').replace('JPY', '')
+                    price_str = price_str.replace(',', '').replace(' ', '').strip()
 
                     # Handle empty strings after cleaning
                     if not price_str:
