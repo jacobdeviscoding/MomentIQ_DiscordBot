@@ -32,9 +32,12 @@ class CreatorDMService:
         
         # Get showcase updates from the last N hours
         cutoff_time = timezone.now() - timedelta(hours=hours_back)
+        # ✅ FIXED: Use same success criteria as metrics service
         recent_updates = ShowcaseUpdate.objects.filter(
             replacement_completed_at__gte=cutoff_time,
-            replacement_status='COMPLETED'
+            replacement_status='COMPLETED',    # Only completed replacements
+            remove_api_success=True,           # Only successful API removals
+            add_api_success=True               # Only successful API additions
         ).select_related('affiliate_link_record').order_by('creator', '-replacement_completed_at')
         
         if not recent_updates.exists():
