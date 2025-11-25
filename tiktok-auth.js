@@ -189,7 +189,7 @@ This automates rewarding you for promoting any of our 41,000 products.
 Click below to get started 👇`;
 
         // await createAndSendAuthEmbed(FORUM_CHANNEL_ID, defaultDescription);
-        await testUpdateMessage();
+        // await testUpdateMessage();
         console.log('✅ Auth embed posted successfully to forum channel');
       } catch (error) {
         console.error('❌ Error posting auth embed to forum channel:', error);
