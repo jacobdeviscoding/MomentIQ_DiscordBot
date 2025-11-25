@@ -59,8 +59,13 @@ class CreatorDMService:
                     'updates': []
                 }
             updates_by_creator[creator_key]['updates'].append(update)
-        
+
         logger.info(f"📊 Found {recent_updates.count()} updates for {len(updates_by_creator)} creators")
+
+        # Debug: Log the structure of updates_by_creator
+        logger.debug(f"🔍 updates_by_creator keys: {list(updates_by_creator.keys())}")
+        for key, value in updates_by_creator.items():
+            logger.debug(f"🔍 {key}: type={type(value)}, keys={value.keys() if isinstance(value, dict) else 'not dict'}")
         
         # Send DMs to each creator
         results = {
@@ -75,16 +80,28 @@ class CreatorDMService:
         
         for creator_data in updates_by_creator.values():
             try:
+                # Debug: Check if creator_data is actually a dictionary
+                if not isinstance(creator_data, dict):
+                    logger.error(f"❌ creator_data is not a dict, it's {type(creator_data)}: {creator_data}")
+                    results['dms_failed'] += 1
+                    continue
+
+                # Validate required keys
+                if 'creator' not in creator_data or 'discord_id' not in creator_data or 'updates' not in creator_data:
+                    logger.error(f"❌ creator_data missing required keys: {creator_data.keys()}")
+                    results['dms_failed'] += 1
+                    continue
+
                 embed = self._create_daily_summary_embed(creator_data)
                 success = self.discord_service.send_dm_to_user(creator_data['discord_id'], embed)
-                
+
                 if success:
                     results['dms_sent'] += 1
                     logger.info(f"✅ Daily summary DM sent to {creator_data['creator']} ({len(creator_data['updates'])} updates)")
                 else:
                     results['dms_queued'] += 1
                     logger.info(f"⏳ Daily summary DM queued for {creator_data['creator']} (rate limited)")
-                
+
                 results['creators_messaged'] += 1
                 results['creator_details'].append({
                     'creator': creator_data['creator'],
@@ -92,17 +109,30 @@ class CreatorDMService:
                     'updates_count': len(creator_data['updates']),
                     'status': 'sent' if success else 'queued'
                 })
-                
+
             except Exception as e:
                 results['dms_failed'] += 1
-                logger.error(f"❌ Failed to send daily summary DM to {creator_data['creator']}: {e}")
-                results['creator_details'].append({
-                    'creator': creator_data['creator'],
-                    'discord_id': creator_data['discord_id'],
-                    'updates_count': len(creator_data['updates']),
-                    'status': 'failed',
-                    'error': str(e)
-                })
+                # Safe error logging - handle case where creator_data might not be a dict
+                creator_name = creator_data.get('creator', str(creator_data)) if isinstance(creator_data, dict) else str(creator_data)
+                logger.error(f"❌ Failed to send daily summary DM to {creator_name}: {e}")
+
+                # Safe error details - only add if creator_data is a dict
+                if isinstance(creator_data, dict) and all(key in creator_data for key in ['creator', 'discord_id', 'updates']):
+                    results['creator_details'].append({
+                        'creator': creator_data['creator'],
+                        'discord_id': creator_data['discord_id'],
+                        'updates_count': len(creator_data['updates']),
+                        'status': 'failed',
+                        'error': str(e)
+                    })
+                else:
+                    results['creator_details'].append({
+                        'creator': str(creator_data),
+                        'discord_id': 'unknown',
+                        'updates_count': 0,
+                        'status': 'failed',
+                        'error': f"Invalid creator_data structure: {e}"
+                    })
         
         logger.info(f"📤 Daily showcase update DMs completed: {results['dms_sent']} sent, {results['dms_queued']} queued, {results['dms_failed']} failed")
         return results
