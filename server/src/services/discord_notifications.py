@@ -12,6 +12,8 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime, timedelta
 from core.logger import logger
 from django.conf import settings
+import json
+import traceback
 
 
 class DiscordNotificationService:
@@ -31,6 +33,21 @@ class DiscordNotificationService:
         self.user_message_times = defaultdict(deque)  # Track message times per user
         self.global_message_times = deque()           # Track global message times
         self.message_queue = []                       # Queue for pending messages
+
+        # Logging configuration
+        self.detailed_logging = True  # Enable detailed logging
+        self.log_embeds = True       # Log embed content
+
+        # Statistics tracking
+        self.stats = {
+            'total_attempts': 0,
+            'successful_sends': 0,
+            'queued_messages': 0,
+            'failed_sends': 0,
+            'rate_limit_hits': 0,
+            'dm_channel_creations': 0,
+            'dm_channel_failures': 0
+        }
 
         # Validate required environment variables
         if not self.discord_token:
@@ -141,6 +158,67 @@ class DiscordNotificationService:
         """
         time.sleep(self.delay_between_dms)
 
+    def _log_dm_attempt(self, discord_id: str, embed: Dict[str, Any], action: str, details: str = ""):
+        """
+        Log detailed information about DM attempts.
+
+        Args:
+            discord_id: Discord user ID
+            embed: The embed being sent
+            action: Action taken (SENT, QUEUED, FAILED, etc.)
+            details: Additional details
+        """
+        log_data = {
+            'timestamp': datetime.now().isoformat(),
+            'discord_id': discord_id,
+            'action': action,
+            'embed_title': embed.get('title', 'No title'),
+            'embed_description_length': len(embed.get('description', '')),
+            'has_thumbnail': 'thumbnail' in embed,
+            'field_count': len(embed.get('fields', [])),
+            'details': details,
+            'queue_size': len(self.message_queue),
+            'stats': self.stats.copy()
+        }
+
+        if self.log_embeds and action in ['SENT', 'FAILED']:
+            log_data['embed_content'] = embed
+
+        logger.info(f"DISCORD_DM_{action}: {json.dumps(log_data, indent=2)}")
+
+    def _update_stats(self, action: str):
+        """Update internal statistics."""
+        self.stats['total_attempts'] += 1
+
+        if action == 'SENT':
+            self.stats['successful_sends'] += 1
+        elif action == 'QUEUED':
+            self.stats['queued_messages'] += 1
+        elif action == 'FAILED':
+            self.stats['failed_sends'] += 1
+        elif action == 'RATE_LIMITED':
+            self.stats['rate_limit_hits'] += 1
+
+    def get_detailed_stats(self) -> Dict[str, Any]:
+        """Get detailed statistics about Discord DM operations."""
+        return {
+            'stats': self.stats.copy(),
+            'current_queue_size': len(self.message_queue),
+            'rate_limits': {
+                'per_user_limit': self.rate_limit_per_user,
+                'global_limit': self.rate_limit_global,
+                'delay_between_dms': self.delay_between_dms
+            },
+            'queued_messages': [
+                {
+                    'discord_id': msg['discord_id'],
+                    'timestamp': msg['timestamp'].isoformat(),
+                    'embed_title': msg['embed'].get('title', 'No title')
+                }
+                for msg in self.message_queue
+            ]
+        }
+
     def send_dm_to_user(self, discord_id: str, embed: Dict[str, Any]) -> bool:
         """
         Send a direct message to a specific Discord user with rate limiting.
@@ -153,14 +231,23 @@ class DiscordNotificationService:
             bool: True if sent successfully, False otherwise
         """
         try:
+            self._update_stats('ATTEMPT')
+
             # Check rate limits
             if not self._can_send_to_user(discord_id) or not self._can_send_globally():
-                logger.warning(f"Rate limit hit, queueing message for user {discord_id}")
+                self._update_stats('RATE_LIMITED')
+                self._log_dm_attempt(discord_id, embed, 'RATE_LIMITED',
+                                   f"User limit: {len(self.user_message_times[discord_id])}/{self.rate_limit_per_user}, "
+                                   f"Global limit: {len(self.global_message_times)}/{self.rate_limit_global}")
+
                 self.message_queue.append({
                     'discord_id': discord_id,
                     'embed': embed,
                     'timestamp': datetime.now()
                 })
+
+                self._update_stats('QUEUED')
+                self._log_dm_attempt(discord_id, 'QUEUED', f"Added to queue, position: {len(self.message_queue)}")
                 return False
 
             # Create DM channel first
@@ -182,11 +269,15 @@ class DiscordNotificationService:
             )
 
             if dm_response.status_code != 200:
-                logger.error(f"Failed to create DM channel for user {discord_id}: {dm_response.status_code}")
+                self.stats['dm_channel_failures'] += 1
+                error_details = f"Status: {dm_response.status_code}, Response: {dm_response.text[:200]}"
+                self._log_dm_attempt(discord_id, 'DM_CHANNEL_FAILED', error_details)
                 return False
 
+            self.stats['dm_channel_creations'] += 1
             dm_channel = dm_response.json()
             dm_channel_id = dm_channel['id']
+            self._log_dm_attempt(discord_id, 'DM_CHANNEL_CREATED', f"Channel ID: {dm_channel_id}")
 
             # Wait to avoid spam detection
             self._wait_for_rate_limit()
@@ -205,14 +296,22 @@ class DiscordNotificationService:
 
             if message_response.status_code == 200:
                 self._record_message_sent(discord_id)
-                logger.info(f"Successfully sent DM to user {discord_id}")
+                self._update_stats('SENT')
+
+                message_data = message_response.json()
+                success_details = f"Message ID: {message_data.get('id', 'unknown')}, Channel: {dm_channel_id}"
+                self._log_dm_attempt(discord_id, 'SENT', success_details)
                 return True
             else:
-                logger.error(f"Failed to send DM to user {discord_id}: {message_response.status_code} - {message_response.text}")
+                self._update_stats('FAILED')
+                error_details = f"Status: {message_response.status_code}, Response: {message_response.text[:200]}"
+                self._log_dm_attempt(discord_id, 'FAILED', error_details)
                 return False
 
         except Exception as e:
-            logger.error(f"Error sending DM to user {discord_id}: {e}")
+            self._update_stats('FAILED')
+            error_details = f"Exception: {str(e)}, Traceback: {traceback.format_exc()[:500]}"
+            self._log_dm_attempt(discord_id, 'EXCEPTION', error_details)
             return False
 
     def send_showcase_updates_to_users(self, updates_by_user: Dict[str, List[Dict[str, Any]]]) -> Dict[str, int]:
