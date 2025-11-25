@@ -8,7 +8,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('tiktok', '0001_initial'),  # Replace with your latest migration
+        ('tiktok', '0025_add_product_count_to_campaigns'),
     ]
 
     operations = [
