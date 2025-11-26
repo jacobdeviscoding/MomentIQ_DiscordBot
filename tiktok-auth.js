@@ -189,7 +189,7 @@ This automates rewarding you for promoting any of our 41,000 products.
 Click below to get started 👇`;
 
         // await createAndSendAuthEmbed(FORUM_CHANNEL_ID, defaultDescription);
-        // await testUpdateMessage();
+        await testUpdateMessage();
         console.log('✅ Auth embed posted successfully to forum channel');
       } catch (error) {
         console.error('❌ Error posting auth embed to forum channel:', error);
@@ -618,11 +618,11 @@ async function testUpdateMessage() {
   try {
     console.log('🔄 Testing message update...');
 
-    const messageId = "1441549907704942672";
+    const messageId = "1430948048355328076";
     const channelId = FORUM_CHANNEL_ID; // Using your forum channel ID
 
     // Main message content (outside the embed)
-    const mainContent = `Hi Creator!
+    const mainContent = `Hi Creators! 👋
 **HUGE NEWS - Affiliate Commission Max is LIVE!**
 Maximize your commission rates for 100,000 products automatically with 2 clicks. For free.
 `;
@@ -635,9 +635,9 @@ Maximize your commission rates for 100,000 products automatically with 2 clicks.
       })
       .setDescription(`🌱 **The Most Powerful Affiliate Tool in the US Ecosystem (FREE)**
 
-•We built tech that automatically gives you the highest rate available on all of the 100,000+ top-selling products we have exclusive bonus commissions for
-•It checks your showcase daily, and automatically updates product links with highest commission rate available
-•This means NO MORE TAP links, simply request samples from sellers and we take care of the rest.
+• We built tech that automatically gives you the highest rate available on all of the 100,000+ top-selling products we have exclusive bonus commissions for.
+• It checks your showcase every day and automatically updates product links only when a higher commission rate is available. It never replaces a link with one that pays less.
+• This means NO MORE TAP links, simply request samples from sellers and we take care of the rest.
 
 It's literally **free money** once you turned on.
 

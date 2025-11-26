@@ -154,10 +154,12 @@ class CreatorDMService:
         """Create a daily summary embed for a creator's showcase updates."""
         updates = creator_data['updates']
         creator = creator_data['creator']
-        
-        # Calculate totals
+
+        # Calculate totals - handle None values safely
         total_updates = len(updates)
-        total_commission_improvement = sum(update.commission_improvement for update in updates)
+        total_commission_improvement = sum(
+            float(update.commission_improvement or 0) for update in updates
+        )
         avg_improvement = total_commission_improvement / total_updates if total_updates > 0 else 0
         
         # Create embed
@@ -183,16 +185,25 @@ class CreatorDMService:
             "timestamp": timezone.now().isoformat()
         }
         
-        # Add top updates (max 3)
+        # Add top updates (max 3) - handle None values safely
         if updates:
-            top_updates = sorted(updates, key=lambda x: x.commission_improvement, reverse=True)[:3]
+            top_updates = sorted(
+                updates,
+                key=lambda x: float(x.commission_improvement or 0),
+                reverse=True
+            )[:3]
             update_list = []
-            
+
             for i, update in enumerate(top_updates, 1):
+                # Safely handle None values in commission rates
+                old_rate = float(update.old_commission_rate or 0)
+                new_rate = float(update.new_commission_rate or 0)
+                improvement = float(update.commission_improvement or 0)
+
                 update_list.append(
                     f"**{i}.** {update.product_name[:40]}{'...' if len(update.product_name) > 40 else ''}\n"
-                    f"   📊 {update.old_commission_rate/100:.2f}% → {update.new_commission_rate/100:.2f}% "
-                    f"(+{update.commission_improvement/100:.2f}%)"
+                    f"   📊 {old_rate/100:.2f}% → {new_rate/100:.2f}% "
+                    f"(+{improvement/100:.2f}%)"
                 )
             
             embed["fields"].append({
