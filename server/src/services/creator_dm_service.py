@@ -177,6 +177,11 @@ class CreatorDMService:
                     "name": "🕐 Updated",
                     "value": f"<t:{int(showcase_update.replacement_completed_at.timestamp())}:R>",
                     "inline": True
+                },
+                {
+                    "name": "💰 Commission Boost",
+                    "value": f"+{improvement_pct:.2f}%",
+                    "inline": True
                 }
             ],
             "timestamp": timezone.now().isoformat()
