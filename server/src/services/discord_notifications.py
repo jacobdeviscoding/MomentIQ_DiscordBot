@@ -272,7 +272,7 @@ class DiscordNotificationService:
                 })
 
                 self._update_stats('QUEUED')
-                self._log_dm_attempt(discord_id, 'QUEUED', f"Added to queue, position: {len(self.message_queue)}")
+                self._log_dm_attempt(discord_id, embed, 'QUEUED', f"Added to queue, position: {len(self.message_queue)}")
                 return False
 
             # Create DM channel first
@@ -296,13 +296,13 @@ class DiscordNotificationService:
             if dm_response.status_code != 200:
                 self.stats['dm_channel_failures'] += 1
                 error_details = f"Status: {dm_response.status_code}, Response: {dm_response.text[:200]}"
-                self._log_dm_attempt(discord_id, 'DM_CHANNEL_FAILED', error_details)
+                self._log_dm_attempt(discord_id, embed, 'DM_CHANNEL_FAILED', error_details)
                 return False
 
             self.stats['dm_channel_creations'] += 1
             dm_channel = dm_response.json()
             dm_channel_id = dm_channel['id']
-            self._log_dm_attempt(discord_id, 'DM_CHANNEL_CREATED', f"Channel ID: {dm_channel_id}")
+            self._log_dm_attempt(discord_id, embed, 'DM_CHANNEL_CREATED', f"Channel ID: {dm_channel_id}")
 
             # Wait to avoid spam detection
             self._wait_for_rate_limit()
@@ -325,18 +325,18 @@ class DiscordNotificationService:
 
                 message_data = message_response.json()
                 success_details = f"Message ID: {message_data.get('id', 'unknown')}, Channel: {dm_channel_id}"
-                self._log_dm_attempt(discord_id, 'SENT', success_details)
+                self._log_dm_attempt(discord_id, embed, 'SENT', success_details)
                 return True
             else:
                 self._update_stats('FAILED')
                 error_details = f"Status: {message_response.status_code}, Response: {message_response.text[:200]}"
-                self._log_dm_attempt(discord_id, 'FAILED', error_details)
+                self._log_dm_attempt(discord_id, embed, 'FAILED', error_details)
                 return False
 
         except Exception as e:
             self._update_stats('FAILED')
             error_details = f"Exception: {str(e)}, Traceback: {traceback.format_exc()[:500]}"
-            self._log_dm_attempt(discord_id, 'EXCEPTION', error_details)
+            self._log_dm_attempt(discord_id, embed, 'EXCEPTION', error_details)
             return False
 
     def send_showcase_updates_to_users(self, updates_by_user: Dict[str, List[Dict[str, Any]]]) -> Dict[str, int]:
