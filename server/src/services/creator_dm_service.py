@@ -18,18 +18,19 @@ class CreatorDMService:
     
     def send_daily_showcase_updates_to_creators(self, hours_back: int = 24) -> Dict[str, Any]:
         """
-        Send daily summary DMs to creators about their showcase updates from the last N hours.
-        
+        Send individual DMs to creators for each showcase update from the last N hours.
+        Each product update gets its own embed with product details and image.
+
         Args:
             hours_back: Number of hours to look back for updates (default: 24)
-            
+
         Returns:
             Dict with results and statistics
         """
         from tiktok.models import ShowcaseUpdate
-        
-        logger.info(f"🚀 Sending daily showcase update DMs to creators (last {hours_back} hours)")
-        
+
+        logger.info(f"🚀 Sending individual showcase update DMs to creators (last {hours_back} hours)")
+
         # Get showcase updates from the last N hours
         cutoff_time = timezone.now() - timedelta(hours=hours_back)
         # ✅ FIXED: Use same success criteria as metrics service
@@ -39,7 +40,7 @@ class CreatorDMService:
             remove_api_success=True,           # Only successful API removals
             add_api_success=True               # Only successful API additions
         ).select_related('affiliate_link_record').order_by('creator', '-replacement_completed_at')
-        
+
         if not recent_updates.exists():
             logger.info("📭 No recent showcase updates found - no DMs to send")
             return {
@@ -50,27 +51,10 @@ class CreatorDMService:
                 'dms_queued': 0,
                 'dms_failed': 0
             }
-        
-        # Group updates by creator
-        updates_by_creator = {}
-        for update in recent_updates:
-            creator_key = f"{update.creator}_{update.discord_id}"
-            if creator_key not in updates_by_creator:
-                updates_by_creator[creator_key] = {
-                    'creator': update.creator,
-                    'discord_id': update.discord_id,
-                    'updates': []
-                }
-            updates_by_creator[creator_key]['updates'].append(update)
 
-        logger.info(f"📊 Found {recent_updates.count()} updates for {len(updates_by_creator)} creators")
+        logger.info(f"📊 Found {recent_updates.count()} updates to send as individual DMs")
 
-        # Debug: Log the structure of updates_by_creator
-        logger.debug(f"🔍 updates_by_creator keys: {list(updates_by_creator.keys())}")
-        for key, value in updates_by_creator.items():
-            logger.debug(f"🔍 {key}: type={type(value)}, keys={value.keys() if isinstance(value, dict) else 'not dict'}")
-        
-        # Send DMs to each creator
+        # Send individual DM for each update
         results = {
             'success': True,
             'creators_messaged': 0,
@@ -78,140 +62,138 @@ class CreatorDMService:
             'dms_sent': 0,
             'dms_queued': 0,
             'dms_failed': 0,
-            'creator_details': []
+            'creator_details': [],
+            'update_details': []  # Track individual update results
         }
-        
-        # Debug: Log what we're about to iterate over
-        logger.debug(f"🔍 About to iterate over {len(updates_by_creator)} creators")
-        logger.debug(f"🔍 updates_by_creator.values() type: {type(updates_by_creator.values())}")
 
-        for i, creator_data in enumerate(updates_by_creator.values()):
-            logger.debug(f"🔍 Processing creator {i+1}: type={type(creator_data)}, value={creator_data}")
+        creators_messaged = set()  # Track unique creators
 
+        for showcase_update in recent_updates:
             try:
-                # Debug: Check if creator_data is actually a dictionary
-                if not isinstance(creator_data, dict):
-                    logger.error(f"❌ creator_data is not a dict, it's {type(creator_data)}: {creator_data}")
-                    results['dms_failed'] += 1
-                    continue
+                logger.debug(f"🔍 Processing update: {showcase_update.product_name[:30]}... for {showcase_update.creator}")
 
-                # Validate required keys
-                if 'creator' not in creator_data or 'discord_id' not in creator_data or 'updates' not in creator_data:
-                    logger.error(f"❌ creator_data missing required keys: {creator_data.keys()}")
-                    results['dms_failed'] += 1
-                    continue
-
-                embed = self._create_daily_summary_embed(creator_data)
-                success = self.discord_service.send_dm_to_user(creator_data['discord_id'], embed)
+                # Create individual product embed
+                embed = self._create_individual_product_embed(showcase_update)
+                success = self.discord_service.send_dm_to_user(showcase_update.discord_id, embed)
 
                 if success:
                     results['dms_sent'] += 1
-                    logger.info(f"✅ Daily summary DM sent to {creator_data['creator']} ({len(creator_data['updates'])} updates)")
+                    logger.info(f"✅ Individual product DM sent to {showcase_update.creator} for {showcase_update.product_name[:30]}...")
                 else:
                     results['dms_queued'] += 1
-                    logger.info(f"⏳ Daily summary DM queued for {creator_data['creator']} (rate limited)")
+                    logger.info(f"⏳ Individual product DM queued for {showcase_update.creator} (rate limited)")
 
-                results['creators_messaged'] += 1
-                results['creator_details'].append({
-                    'creator': creator_data['creator'],
-                    'discord_id': creator_data['discord_id'],
-                    'updates_count': len(creator_data['updates']),
+                # Track creators messaged
+                creators_messaged.add(showcase_update.creator)
+
+                # Track individual update results
+                results['update_details'].append({
+                    'creator': showcase_update.creator,
+                    'discord_id': showcase_update.discord_id,
+                    'product_name': showcase_update.product_name,
+                    'commission_improvement': showcase_update.commission_improvement,
                     'status': 'sent' if success else 'queued'
                 })
 
             except Exception as e:
                 results['dms_failed'] += 1
-                # Safe error logging - handle case where creator_data might not be a dict
-                try:
-                    creator_name = creator_data.get('creator', str(creator_data)) if isinstance(creator_data, dict) else str(creator_data)
-                except:
-                    creator_name = f"unknown_creator_{type(creator_data)}"
-                logger.error(f"❌ Failed to send daily summary DM to {creator_name}: {e}")
-                logger.error(f"🔍 Debug - creator_data type: {type(creator_data)}, value: {creator_data}")
+                logger.error(f"❌ Failed to send individual product DM to {showcase_update.creator}: {e}")
 
-                # Safe error details - only add if creator_data is a dict
-                if isinstance(creator_data, dict) and all(key in creator_data for key in ['creator', 'discord_id', 'updates']):
-                    results['creator_details'].append({
-                        'creator': creator_data['creator'],
-                        'discord_id': creator_data['discord_id'],
-                        'updates_count': len(creator_data['updates']),
-                        'status': 'failed',
-                        'error': str(e)
-                    })
-                else:
-                    results['creator_details'].append({
-                        'creator': str(creator_data),
-                        'discord_id': 'unknown',
-                        'updates_count': 0,
-                        'status': 'failed',
-                        'error': f"Invalid creator_data structure: {e}"
-                    })
-        
-        logger.info(f"📤 Daily showcase update DMs completed: {results['dms_sent']} sent, {results['dms_queued']} queued, {results['dms_failed']} failed")
+                # Track creators messaged even if failed
+                creators_messaged.add(showcase_update.creator)
+
+                # Track failed update
+                results['update_details'].append({
+                    'creator': showcase_update.creator,
+                    'discord_id': showcase_update.discord_id,
+                    'product_name': showcase_update.product_name,
+                    'commission_improvement': showcase_update.commission_improvement,
+                    'status': 'failed',
+                    'error': str(e)
+                })
+
+        # Set final creator count
+        results['creators_messaged'] = len(creators_messaged)
+
+        # Create summary by creator for reporting
+        creator_summary = {}
+        for detail in results['update_details']:
+            creator = detail['creator']
+            if creator not in creator_summary:
+                creator_summary[creator] = {
+                    'creator': creator,
+                    'discord_id': detail['discord_id'],
+                    'updates_count': 0,
+                    'sent_count': 0,
+                    'queued_count': 0,
+                    'failed_count': 0
+                }
+
+            creator_summary[creator]['updates_count'] += 1
+            if detail['status'] == 'sent':
+                creator_summary[creator]['sent_count'] += 1
+            elif detail['status'] == 'queued':
+                creator_summary[creator]['queued_count'] += 1
+            elif detail['status'] == 'failed':
+                creator_summary[creator]['failed_count'] += 1
+
+        results['creator_details'] = list(creator_summary.values())
+
+        logger.info(f"📤 Individual showcase update DMs completed: {results['dms_sent']} sent, {results['dms_queued']} queued, {results['dms_failed']} failed")
+        logger.info(f"👥 {results['creators_messaged']} unique creators received DMs")
         return results
     
-    def _create_daily_summary_embed(self, creator_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Create a daily summary embed for a creator's showcase updates."""
-        updates = creator_data['updates']
-        creator = creator_data['creator']
+    def get_discord_username(self, discord_id: str) -> str:
+        """Get Discord username from Discord ID (placeholder implementation)."""
+        # This would typically make a Discord API call to get the username
+        # For now, return None to use the fallback logic
+        return None
 
-        # Calculate totals - handle None values safely
-        total_updates = len(updates)
-        total_commission_improvement = sum(
-            float(update.commission_improvement or 0) for update in updates
-        )
-        avg_improvement = total_commission_improvement / total_updates if total_updates > 0 else 0
-        
-        # Create embed
+    def _create_individual_product_embed(self, showcase_update) -> Dict[str, Any]:
+        """Create an individual product embed for a showcase update."""
+
+        # Get creator username, fallback to Discord username if needed
+        creator_username = showcase_update.creator if showcase_update.creator else None
+
+        # Fallback to Discord username if creator username not available
+        if not creator_username:
+            creator_username = self.get_discord_username(showcase_update.discord_id)
+
+        # Calculate commission rates as percentages
+        old_commission_pct = (showcase_update.old_commission_rate or 0) / 100
+        new_commission_pct = (showcase_update.new_commission_rate or 0) / 100
+        improvement_pct = (showcase_update.commission_improvement or 0) / 100
+
+        # Show creator username instead of Discord ID
+        user_display = creator_username if creator_username else showcase_update.discord_id
+
+        # Create compact embed message with thumbnail
         embed = {
-            "title": f"📊 Daily Showcase Report • {creator}",
-            "description": f"Your showcase was automatically optimized with **{total_updates}** product upgrade{'s' if total_updates != 1 else ''}!",
-            "color": 0x00ff00,  # Green
+            "title": f"🎉 Showcase Updated!",
+            "description": f"**{showcase_update.product_name}** • {showcase_update.shop_name}\n📊 **{old_commission_pct:.2f}%** → **{new_commission_pct:.2f}%** (+{improvement_pct:.2f}%)",
+            "color": 0x00ff00,
             "fields": [
                 {
-                    "name": "🚀 Commission Improvements",
-                    "value": f"**+{total_commission_improvement/100:.2f}%** total improvement\n**+{avg_improvement/100:.2f}%** average per product",
-                    "inline": True
-                },
-                {
-                    "name": "💰 Earning Potential",
-                    "value": f"Higher commissions = More money per sale! 💸",
+                    "name": "🕐 Updated",
+                    "value": f"<t:{int(showcase_update.replacement_completed_at.timestamp())}:R>",
                     "inline": True
                 }
             ],
-            "footer": {
-                "text": f"Automatic optimization • {total_updates} product{'s' if total_updates != 1 else ''} upgraded"
-            },
             "timestamp": timezone.now().isoformat()
         }
-        
-        # Add top updates (max 3) - handle None values safely
-        if updates:
-            top_updates = sorted(
-                updates,
-                key=lambda x: float(x.commission_improvement or 0),
-                reverse=True
-            )[:3]
-            update_list = []
 
-            for i, update in enumerate(top_updates, 1):
-                # Safely handle None values in commission rates
-                old_rate = float(update.old_commission_rate or 0)
-                new_rate = float(update.new_commission_rate or 0)
-                improvement = float(update.commission_improvement or 0)
+        # Add product image if available
+        if hasattr(showcase_update, 'product_image_url') and showcase_update.product_image_url:
+            embed["thumbnail"] = {
+                "url": showcase_update.product_image_url
+            }
+        elif hasattr(showcase_update, 'affiliate_link_record') and showcase_update.affiliate_link_record:
+            # Try to get image from affiliate link record
+            if hasattr(showcase_update.affiliate_link_record, 'product_image_url') and showcase_update.affiliate_link_record.product_image_url:
+                embed["thumbnail"] = {
+                    "url": showcase_update.affiliate_link_record.product_image_url
+                }
 
-                update_list.append(
-                    f"**{i}.** {update.product_name[:40]}{'...' if len(update.product_name) > 40 else ''}\n"
-                    f"   📊 {old_rate/100:.2f}% → {new_rate/100:.2f}% "
-                    f"(+{improvement/100:.2f}%)"
-                )
-            
-            embed["fields"].append({
-                "name": f"🏆 Top Product Upgrades",
-                "value": "\n\n".join(update_list),
-                "inline": False
-            })
-        
         return embed
 
 
