@@ -28,8 +28,13 @@ class CreatorDMService:
             Dict with results and statistics
         """
         from tiktok.models import ShowcaseUpdate
+        import uuid
 
         logger.info(f"🚀 Sending individual showcase update DMs to creators (last {hours_back} hours)")
+
+        # Generate batch ID for this run
+        batch_id = f"showcase_dm_{timezone.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+        logger.info(f"📋 Batch ID: {batch_id}")
 
         # Get showcase updates from the last N hours
         cutoff_time = timezone.now() - timedelta(hours=hours_back)
@@ -49,7 +54,8 @@ class CreatorDMService:
                 'total_updates': 0,
                 'dms_sent': 0,
                 'dms_queued': 0,
-                'dms_failed': 0
+                'dms_failed': 0,
+                'batch_id': batch_id
             }
 
         logger.info(f"📊 Found {recent_updates.count()} updates to send as individual DMs")
@@ -63,7 +69,8 @@ class CreatorDMService:
             'dms_queued': 0,
             'dms_failed': 0,
             'creator_details': [],
-            'update_details': []  # Track individual update results
+            'update_details': [],  # Track individual update results
+            'batch_id': batch_id
         }
 
         creators_messaged = set()  # Track unique creators
@@ -74,7 +81,16 @@ class CreatorDMService:
 
                 # Create individual product embed
                 embed = self._create_individual_product_embed(showcase_update)
-                success = self.discord_service.send_dm_to_user(showcase_update.discord_id, embed)
+
+                # Send DM with logging context for persistent tracking
+                success = self.discord_service.send_dm_to_user(
+                    discord_id=showcase_update.discord_id,
+                    embed=embed,
+                    creator=showcase_update.creator,
+                    showcase_update=showcase_update,
+                    triggered_by='cron_job',
+                    batch_id=batch_id
+                )
 
                 if success:
                     results['dms_sent'] += 1

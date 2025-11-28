@@ -9,6 +9,7 @@ from .tables.affiliate_links import AffiliateLink
 from .tables.showcase_updates import ShowcaseUpdate
 from .tables.daily_metrics import DailyMetric
 from .tables.timeout_campaigns import TimeoutCampaign
+from .tables.dm_logs import DMLog
 
 __all__ = [
     "TTCreator",
@@ -26,4 +27,5 @@ __all__ = [
     "ShowcaseUpdate",
     "DailyMetric",
     "TimeoutCampaign",
+    "DMLog",
 ]

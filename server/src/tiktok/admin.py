@@ -13,7 +13,8 @@ from .models import (
     SampleProductMatch,
     AffiliateLink,
     ShowcaseUpdate,
-    DailyMetric
+    DailyMetric,
+    DMLog,
 )
 
 
@@ -1479,3 +1480,117 @@ class DailyMetricAdmin(admin.ModelAdmin):
 
 
 admin.site.register(DailyMetric, DailyMetricAdmin)
+
+
+class DMLogAdmin(admin.ModelAdmin):
+    """Admin interface for Discord DM logs."""
+
+    list_display = (
+        'id',
+        'discord_id',
+        'creator',
+        'dm_type',
+        'status_display',
+        'embed_title_short',
+        'triggered_by',
+        'created_at',
+    )
+
+    list_filter = (
+        'status',
+        'dm_type',
+        'triggered_by',
+        ('created_at', admin.DateFieldListFilter),
+    )
+
+    search_fields = (
+        'discord_id',
+        'creator',
+        'embed_title',
+        'embed_description',
+        'batch_id',
+        'error_message',
+    )
+
+    readonly_fields = (
+        'id',
+        'discord_id',
+        'creator',
+        'dm_type',
+        'status',
+        'embed_title',
+        'embed_description',
+        'embed_content',
+        'showcase_update',
+        'error_message',
+        'queued_at',
+        'processed_at',
+        'retry_count',
+        'triggered_by',
+        'batch_id',
+        'created_at',
+        'updated_at',
+    )
+
+    fieldsets = (
+        ('Recipient Info', {
+            'fields': ('discord_id', 'creator')
+        }),
+        ('DM Details', {
+            'fields': ('dm_type', 'status', 'triggered_by', 'batch_id')
+        }),
+        ('Embed Content', {
+            'fields': ('embed_title', 'embed_description', 'embed_content'),
+            'classes': ('collapse',),
+        }),
+        ('Related Records', {
+            'fields': ('showcase_update',)
+        }),
+        ('Error Info', {
+            'fields': ('error_message', 'retry_count'),
+            'classes': ('collapse',),
+        }),
+        ('Timestamps', {
+            'fields': ('queued_at', 'processed_at', 'created_at', 'updated_at')
+        }),
+    )
+
+    date_hierarchy = 'created_at'
+    ordering = ['-created_at']
+    list_per_page = 50
+
+    def status_display(self, obj):
+        """Display status with color coding."""
+        status_colors = {
+            'SENT': '✅',
+            'PROCESSED': '✅',
+            'FAILED': '❌',
+            'QUEUED': '⏳',
+            'RATE_LIMITED': '⚠️',
+        }
+        icon = status_colors.get(obj.status, '❓')
+        return f"{icon} {obj.status}"
+    status_display.short_description = 'Status'
+    status_display.admin_order_field = 'status'
+
+    def embed_title_short(self, obj):
+        """Display truncated embed title."""
+        if obj.embed_title:
+            return obj.embed_title[:50] + '...' if len(obj.embed_title) > 50 else obj.embed_title
+        return '-'
+    embed_title_short.short_description = 'Embed Title'
+
+    def has_add_permission(self, request):
+        """Disable manual addition - logs should be created by the system."""
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        """Disable editing - logs should be immutable."""
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        """Allow deletion for cleanup purposes (superuser only)."""
+        return request.user.is_superuser
+
+
+admin.site.register(DMLog, DMLogAdmin)
