@@ -713,6 +713,7 @@ class SampleProductMatchingService:
 
                 # Send Discord DM notification to creator for successful replacement
                 try:
+                    import time
                     from services.discord_notifications import DiscordNotificationService
                     discord_service = DiscordNotificationService()
 
@@ -734,13 +735,24 @@ class SampleProductMatchingService:
                     if showcase_update.main_image:
                         embed["thumbnail"] = {"url": showcase_update.main_image}
 
-                    # Send DM to the creator
-                    notification_sent = discord_service.send_dm_to_user(showcase_update.discord_id, embed)
+                    # Send DM to the creator with logging context
+                    notification_sent = discord_service.send_dm_to_user(
+                        discord_id=showcase_update.discord_id,
+                        embed=embed,
+                        creator=showcase_update.creator,
+                        showcase_update=showcase_update,
+                        triggered_by='sample_product_matching',
+                        batch_id=None  # Will be set by the caller if batched
+                    )
 
                     if notification_sent:
                         logger.info(f"📢 Discord DM sent to creator {showcase_update.creator} for showcase update ID {showcase_update.id}")
+                        # Add delay after successful DM to prevent rate limiting
+                        time.sleep(3)  # 3 second delay between DMs
                     else:
                         logger.warning(f"⚠️ Failed to send Discord DM to creator {showcase_update.creator} for showcase update ID {showcase_update.id}")
+                        # Shorter delay for queued/failed DMs
+                        time.sleep(1)
 
                 except Exception as discord_error:
                     logger.error(f"❌ Error sending Discord DM notification: {discord_error}")

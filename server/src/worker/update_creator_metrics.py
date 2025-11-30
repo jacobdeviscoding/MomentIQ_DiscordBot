@@ -59,25 +59,34 @@ def update_creator_metrics(self):
 
 def send_metrics_update_notification(results):
     """
-    Send Discord notification about metrics update completion and DMs to creators
+    Send Discord notification about metrics update completion.
+
+    Note: Creator DMs are sent in real-time by sample_product_matching.py
+    when showcase products are replaced. This function only sends admin notification.
     """
     try:
-        # First, send DMs to creators about their showcase updates
-        from services.creator_dm_service import CreatorDMService
-        creator_dm_service = CreatorDMService()
+        # Get DM stats from database (DMs sent in real-time during replacements)
+        from tiktok.models import DMLog
+        from django.utils import timezone
+        from datetime import timedelta
 
-        # Send daily showcase update summaries to creators
-        dm_results = creator_dm_service.send_daily_showcase_updates_to_creators(hours_back=25)
+        cutoff = timezone.now() - timedelta(hours=25)
+        dm_logs = DMLog.objects.filter(created_at__gte=cutoff, dm_type='SHOWCASE_UPDATE')
+        dm_stats = {
+            'sent': dm_logs.filter(status='SENT').count(),
+            'queued': dm_logs.filter(status='QUEUED').count(),
+            'failed': dm_logs.filter(status='FAILED').count(),
+        }
+        creators_messaged = dm_logs.values('discord_id').distinct().count()
 
-        logger.info(f"📤 Daily creator DMs: {dm_results['dms_sent']} sent, {dm_results['dms_queued']} queued, {dm_results['dms_failed']} failed")
+        logger.info(f"📊 DM stats from DB: {dm_stats['sent']} sent, {dm_stats['queued']} queued, {dm_stats['failed']} failed")
 
-        # Then send admin notification to channel
+        # Send admin notification to channel
         discord_service = DiscordNotificationService()
 
-        # Create embed for metrics update notification
         embed = {
-            "title": "📊 Creator Metrics & DMs Completed",
-            "description": f"Daily creator metrics updated and personalized DMs sent to creators",
+            "title": "📊 Creator Metrics Update Completed",
+            "description": f"Daily creator metrics updated. Creator DMs sent in real-time.",
             "color": 0x00ff00,  # Green
             "fields": [
                 {
@@ -96,13 +105,13 @@ def send_metrics_update_notification(results):
                     "inline": True
                 },
                 {
-                    "name": "📤 Creator DMs",
-                    "value": f"**{dm_results['dms_sent']}** sent\n**{dm_results['dms_queued']}** queued\n**{dm_results['dms_failed']}** failed",
+                    "name": "📤 Creator DMs (Last 25h)",
+                    "value": f"**{dm_stats['sent']}** sent\n**{dm_stats['queued']}** queued\n**{dm_stats['failed']}** failed",
                     "inline": True
                 },
                 {
                     "name": "🎯 Creators Messaged",
-                    "value": f"{dm_results['creators_messaged']} creators received daily summaries",
+                    "value": f"{creators_messaged} creators",
                     "inline": True
                 },
                 {
@@ -121,16 +130,15 @@ def send_metrics_update_notification(results):
             })
             embed["color"] = 0xffaa00  # Orange for warnings
 
-        # Send to admin channel
         success = discord_service.send_embed_to_channel(embed)
 
         if success:
-            logger.info("📤 Sent Discord admin notification about metrics update and creator DMs")
+            logger.info("📤 Sent Discord admin notification about metrics update")
         else:
             logger.warning("⚠️ Failed to send Discord admin notification")
 
     except Exception as e:
-        logger.error(f"Error sending creator DMs and notifications: {e}")
+        logger.error(f"Error sending metrics notification: {e}")
 
 
 def send_error_notification(error_message):
