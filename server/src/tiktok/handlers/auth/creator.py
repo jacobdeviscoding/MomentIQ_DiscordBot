@@ -53,7 +53,81 @@ class TiktokAuthHandler(ResponseMixin):
                 data=prepare_creator_auth_link(discord_id),
                 message="Please Auth the creator with TikTok App first.",
             )
-        return self.success_response(message="User is already authenticated.")
+
+        # User is authenticated - return info with option to unauthorize
+        from tiktok.models import TTCreator
+        from core.models import User
+
+        try:
+            user = User.objects.get(discord_id=discord_id)
+            creator = TTCreator.objects.filter(discord_id=user).first()
+
+            return self.success_response(
+                data={
+                    "authenticated": True,
+                    "tiktok_username": creator.username if creator else None,
+                    "unauthorize_url": f"https://api.bemomentiq.com/v1/tiktok/auth/unauthorize/?discord_id={discord_id}",
+                },
+                message="User is already authenticated."
+            )
+        except Exception:
+            return self.success_response(message="User is already authenticated.")
+
+    def tiktok_unauthorize(self, request):
+        """
+        Unauthorize a creator by deleting their TTCreator record.
+        This allows them to re-authorize with a different TikTok account.
+
+        Args:
+            request: HTTP request containing discord_id parameter
+
+        Returns:
+            Response with auth link for re-authorization
+        """
+        from tiktok.models import TTCreator
+        from core.models import User
+
+        discord_id = request.query_params.get("discord_id")
+        if not discord_id:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors="discord_id is required.",
+            )
+
+        try:
+            # Find and delete the TTCreator record
+            user = User.objects.filter(discord_id=discord_id).first()
+            if not user:
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="User not found. Use this link to authorize.",
+                )
+
+            # Delete TTCreator if exists
+            creator = TTCreator.objects.filter(discord_id=user).first()
+            if creator:
+                username = creator.username
+                logger.info(f"🔓 Unauthorizing creator {username} (discord_id: {discord_id})")
+                creator.delete()
+
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message=f"Successfully unauthorized {username}. Use this link to re-authorize with a new TikTok account.",
+                )
+            else:
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="No TikTok authorization found. Use this link to authorize.",
+                )
+
+        except Exception as e:
+            logger.error(f"❌ Error unauthorizing user {discord_id}: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors=f"Error unauthorizing: {str(e)}",
+            )
 
     def tiktok_partner_auth_callback(self, request):
         """

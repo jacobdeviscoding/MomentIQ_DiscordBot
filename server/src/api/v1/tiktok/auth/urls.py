@@ -1,5 +1,5 @@
 from django.urls import path, include
-from .creator_auth import TikTokCallBackView, TikTokVerifyAuthView
+from .creator_auth import TikTokCallBackView, TikTokVerifyAuthView, TikTokUnauthorizeView
 from .partner_auth import TikTokPartnerCallBackView
 from .partner_verify import TikTokPartnerVerifyAuthView, TikTokPartnerInfoView
 
@@ -11,6 +11,11 @@ urlpatterns = [
         "discord-user-auth-verification/",
         TikTokVerifyAuthView.as_view(),
         name="auth-verify",
+    ),
+    path(
+        "unauthorize/",
+        TikTokUnauthorizeView.as_view(),
+        name="unauthorize",
     ),
     path(
         "partner-auth-verification/",

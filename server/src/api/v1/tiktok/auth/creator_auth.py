@@ -54,3 +54,44 @@ class TikTokVerifyAuthView(APIView):
     )
     def get(self, request):
         return TiktokAuthHandler().tiktok_auth_verify(request)
+
+
+class TikTokUnauthorizeView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_AUTH],
+        operation_id="tt_creator_unauthorize",
+        summary="Unauthorize TikTok Creator",
+        description="Remove TikTok authorization for a creator, allowing them to re-authorize with a different account.",
+        parameters=[
+            OpenApiParameter(
+                name="discord_id",
+                description="Discord ID of the user to unauthorize.",
+                type=OpenApiTypes.STR,
+                required=True,
+            )
+        ],
+        responses={
+            200: {
+                "description": "Successfully unauthorized. Returns auth link for re-authorization.",
+                "content": {
+                    "application/json": {
+                        "example": {
+                            "success": True,
+                            "message": "Successfully unauthorized. Use this link to re-authorize.",
+                            "data": "https://services.tiktokshops.us/open/authorize?app_key=..."
+                        },
+                    }
+                },
+            },
+            400: {
+                "description": "Bad request, missing discord_id parameter.",
+            },
+            500: {
+                "description": "Internal server error.",
+            },
+        },
+    )
+    def delete(self, request):
+        return TiktokAuthHandler().tiktok_unauthorize(request)
