@@ -117,7 +117,7 @@ class TiktokAuthHandler(ResponseMixin):
 
                 return self.success_response(
                     data=prepare_creator_auth_link(discord_id),
-                    message=f"Successfully unauthorized {username}. Use this link to re-authorize with a new TikTok account.",
+                    message=f"Use this link to un-authorize.",
                 )
             else:
                 return self.success_response(

@@ -179,6 +179,8 @@ class CreatorAPI(TikTokAuthMixin):
                 if page_count == 1:
                     logger.debug(f"First page response structure: {list(response_json.keys())}")
                     logger.debug(f"Data structure: {list(response_data.keys()) if response_data else 'No data'}")
+                    total_count = response_data.get("total_count", "unknown")
+                    logger.info(f"📊 Total showcase products reported by API: {total_count}")
 
                 # Break if no next_page_token or if it's "0" (TikTok's way of indicating no more pages)
                 if not next_page_token or next_page_token == "0":

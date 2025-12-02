@@ -74,12 +74,12 @@ class TikTokUnauthorizeView(APIView):
         ],
         responses={
             200: {
-                "description": "Successfully unauthorized. Returns auth link for re-authorization.",
+                "description": "Returns auth link for un-authorization.",
                 "content": {
                     "application/json": {
                         "example": {
                             "success": True,
-                            "message": "Successfully unauthorized. Use this link to re-authorize.",
+                            "message": "Use this link to un-authorize.",
                             "data": "https://services.tiktokshops.us/open/authorize?app_key=..."
                         },
                     }
