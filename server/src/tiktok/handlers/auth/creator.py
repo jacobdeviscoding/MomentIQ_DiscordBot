@@ -48,30 +48,34 @@ class TiktokAuthHandler(ResponseMixin):
 
     def tiktok_auth_verify(self, request):
         discord_id = request.query_params.get("discord_id")
-        if not UserService().check_if_user_exists(discord_id):
+
+        from tiktok.models import TTCreator
+        from core.models import User
+
+        # Check if User exists
+        user = User.objects.filter(discord_id=discord_id).first()
+
+        # Check if TTCreator exists (this is the actual TikTok authorization)
+        creator = None
+        if user:
+            creator = TTCreator.objects.filter(discord_id=user).first()
+
+        # If no TTCreator record, user needs to authenticate
+        if not creator:
             return self.success_response(
                 data=prepare_creator_auth_link(discord_id),
                 message="Please Auth the creator with TikTok App first.",
             )
 
         # User is authenticated - return info with option to unauthorize
-        from tiktok.models import TTCreator
-        from core.models import User
-
-        try:
-            user = User.objects.get(discord_id=discord_id)
-            creator = TTCreator.objects.filter(discord_id=user).first()
-
-            return self.success_response(
-                data={
-                    "authenticated": True,
-                    "tiktok_username": creator.username if creator else None,
-                    "unauthorize_url": f"https://api.bemomentiq.com/v1/tiktok/auth/unauthorize/?discord_id={discord_id}",
-                },
-                message="User is already authenticated."
-            )
-        except Exception:
-            return self.success_response(message="User is already authenticated.")
+        return self.success_response(
+            data={
+                "authenticated": True,
+                "tiktok_username": creator.username if creator else None,
+                "unauthorize_url": f"https://api.bemomentiq.com/v1/tiktok/auth/unauthorize/?discord_id={discord_id}",
+            },
+            message="User is already authenticated."
+        )
 
     def tiktok_unauthorize(self, request):
         """
