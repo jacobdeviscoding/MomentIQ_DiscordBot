@@ -218,63 +218,6 @@ client.on(Events.InteractionCreate, async interaction => {
         return;
       }
 
-      // Handle TikTok Unauthorize button
-      if (interaction.customId === 'tiktok_unauthorize') {
-        try {
-          await interaction.deferReply({ ephemeral: true });
-
-          const discordId = interaction.user.id;
-          console.log(`🔓 Unauthorize button clicked by user ${interaction.user.tag} (${discordId})`);
-
-          // Call the unauthorize API
-          const unauthorizeResponse = await axios.delete(
-            `https://api.bemomentiq.com/v1/tiktok/auth/unauthorize/?discord_id=${discordId}`,
-            { timeout: 10000 }
-          );
-
-          console.log('Unauthorize response:', unauthorizeResponse.data);
-
-          if (unauthorizeResponse.data.success) {
-            const authLink = unauthorizeResponse.data.data;
-            const message = unauthorizeResponse.data.message;
-
-            // Create button for re-authorization
-            const authRow = new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setLabel("🔗 Un-authorize with TikTok")
-                .setStyle(ButtonStyle.Link)
-                .setURL(authLink)
-            );
-
-            await interaction.editReply({
-              content: `✅ ${message}\n\nClick the button below to unauthorize:`,
-              components: [authRow]
-            });
-          } else {
-            await interaction.editReply({
-              content: `❌ Failed to unauthorize: ${unauthorizeResponse.data.message || 'Unknown error'}`,
-              components: []
-            });
-          }
-        } catch (error) {
-          console.error('Error handling unauthorize button:', error);
-
-          let errorMessage = '❌ Failed to process unauthorize request.';
-          if (error.response) {
-            errorMessage += `\nError: ${error.response.data?.message || error.response.statusText}`;
-          } else if (error.message) {
-            errorMessage += `\nError: ${error.message}`;
-          }
-
-          if (!interaction.replied && !interaction.deferred) {
-            await interaction.reply({ content: errorMessage, ephemeral: true });
-          } else {
-            await interaction.editReply({ content: errorMessage, components: [] });
-          }
-        }
-        return;
-      }
-
       // Handle confirmation buttons (yes/no)
       if (interaction.customId.startsWith('yes_') || interaction.customId.startsWith('no_')) {
         try {
@@ -1213,56 +1156,6 @@ async function createAndSendEmbed(
 // Health check endpoint
 app.get('/api/health', (req, res) => {
   res.status(200).json({ status: 'ok' });
-});
-
-// Endpoint to send TikTok Unauthorize message to a channel
-app.post('/api/send-unauthorize-message', async (req, res) => {
-  try {
-    const { channel_id } = req.body;
-    const targetChannelId = channel_id || '1439040643728150699'; // Default channel
-
-    console.log(`📤 Sending unauthorize message to channel ${targetChannelId}`);
-
-    const channel = await client.channels.fetch(targetChannelId);
-    if (!channel) {
-      return res.status(404).json({ success: false, error: 'Channel not found' });
-    }
-
-    // Create the embed
-    const embed = new EmbedBuilder()
-      .setTitle('🔓 TikTok Account Management')
-      .setDescription(
-        '**Need to switch TikTok accounts?**\n\n' +
-        'Click the button below to unauthorize your current TikTok account. ' +
-        'You will receive a new authorization link to connect a different account.'
-      )
-      .setColor(0xFF6B6B)
-      .setFooter({ text: 'This action will disconnect your current TikTok account' });
-
-    // Create the unauthorize button
-    const actionRow = new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('tiktok_unauthorize')
-        .setLabel('🔓 Unauthorize TikTok')
-        .setStyle(ButtonStyle.Danger)
-    );
-
-    const message = await channel.send({
-      embeds: [embed],
-      components: [actionRow]
-    });
-
-    console.log(`✅ Unauthorize message sent to channel ${targetChannelId}, message ID: ${message.id}`);
-
-    res.json({
-      success: true,
-      message_id: message.id,
-      channel_id: targetChannelId
-    });
-  } catch (error) {
-    console.error('Error sending unauthorize message:', error);
-    res.status(500).json({ success: false, error: error.message });
-  }
 });
 
 // Start Express server if not in serverless environment

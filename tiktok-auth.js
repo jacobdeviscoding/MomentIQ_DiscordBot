@@ -64,10 +64,12 @@ client.on(Events.InteractionCreate, async interaction => {
 
           console.log('TikTok auth verification response:', tikTokAuthResponse.data);
 
-          // If the API returns a URL, the user needs to authenticate
-          if (tikTokAuthResponse.data.success && tikTokAuthResponse.data.data && tikTokAuthResponse.data.data.startsWith('https://')) {
+          const responseData = tikTokAuthResponse.data.data;
+
+          // Check if the API returns a URL string (user needs to authenticate)
+          if (tikTokAuthResponse.data.success && typeof responseData === 'string' && responseData.startsWith('https://')) {
             // Send the auth URL to the user
-            const tiktokAuthUrl = tikTokAuthResponse.data.data;
+            const tiktokAuthUrl = responseData;
 
             // Create button for TikTok auth
             const authRow = new ActionRowBuilder().addComponents(
@@ -82,8 +84,15 @@ client.on(Events.InteractionCreate, async interaction => {
               components: [authRow]
             });
             return;
+          } else if (tikTokAuthResponse.data.success && responseData?.authenticated) {
+            // User is already authenticated - show their info
+            const username = responseData.tiktok_username || 'Unknown';
+            await interaction.editReply({
+              content: `✅ You're already authenticated with TikTok!\n\n**Connected account:** ${username}\n\nYou can now use all features.`
+            });
+            return;
           } else {
-            // User is already authenticated
+            // Fallback - User is already authenticated
             await interaction.editReply({
               content: "✅ You're already authenticated with TikTok! You can now use all features."
             });
@@ -124,6 +133,63 @@ client.on(Events.InteractionCreate, async interaction => {
             }
           } catch (replyError) {
             console.error('Error sending error reply:', replyError);
+          }
+        }
+        return;
+      }
+
+      // Handle TikTok Unauthorize button
+      if (interaction.customId === 'tiktok_unauthorize') {
+        try {
+          await interaction.deferReply({ ephemeral: true });
+
+          const discordId = interaction.user.id;
+          console.log(`🔓 Unauthorize button clicked by user ${interaction.user.tag} (${discordId})`);
+
+          // Call the unauthorize API
+          const unauthorizeResponse = await axios.delete(
+            `https://api.bemomentiq.com/v1/tiktok/auth/unauthorize/?discord_id=${discordId}`,
+            { timeout: 10000 }
+          );
+
+          console.log('Unauthorize response:', unauthorizeResponse.data);
+
+          if (unauthorizeResponse.data.success) {
+            const authLink = unauthorizeResponse.data.data;
+            const message = unauthorizeResponse.data.message;
+
+            // Create button for re-authorization
+            const authRow = new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel("🔗 Un-authorize with TikTok")
+                .setStyle(ButtonStyle.Link)
+                .setURL(authLink)
+            );
+
+            await interaction.editReply({
+              content: `✅ ${message}\n\nClick the button below to unauthorize:`,
+              components: [authRow]
+            });
+          } else {
+            await interaction.editReply({
+              content: `❌ Failed to unauthorize: ${unauthorizeResponse.data.message || 'Unknown error'}`,
+              components: []
+            });
+          }
+        } catch (error) {
+          console.error('Error handling unauthorize button:', error);
+
+          let errorMessage = '❌ Failed to process unauthorize request.';
+          if (error.response) {
+            errorMessage += `\nError: ${error.response.data?.message || error.response.statusText}`;
+          } else if (error.message) {
+            errorMessage += `\nError: ${error.message}`;
+          }
+
+          if (!interaction.replied && !interaction.deferred) {
+            await interaction.reply({ content: errorMessage, ephemeral: true });
+          } else {
+            await interaction.editReply({ content: errorMessage, components: [] });
           }
         }
         return;
@@ -189,8 +255,7 @@ This automates rewarding you for promoting any of our 41,000 products.
 Click below to get started 👇`;
 
         // await createAndSendAuthEmbed(FORUM_CHANNEL_ID, defaultDescription);
-        await testUpdateMessage();
-        console.log('✅ Auth embed posted successfully to forum channel');
+        // await testUpdateMessage();
       } catch (error) {
         console.error('❌ Error posting auth embed to forum channel:', error);
       }
@@ -327,6 +392,56 @@ Click below to get started 👇`;
   } catch (error) {
     console.error('Error editing auth embed:', error);
     res.status(500).json({ error: 'Failed to edit auth embed: ' + error.message });
+  }
+});
+
+// Endpoint to send TikTok Unauthorize message to a channel
+app.post('/api/send-unauthorize-message', async (req, res) => {
+  try {
+    const { channel_id } = req.body;
+    const targetChannelId = channel_id || '1439040643728150699'; // Default channel
+
+    console.log(`📤 Sending unauthorize message to channel ${targetChannelId}`);
+
+    const channel = await client.channels.fetch(targetChannelId);
+    if (!channel) {
+      return res.status(404).json({ success: false, error: 'Channel not found' });
+    }
+
+    // Create the embed
+    const embed = new EmbedBuilder()
+      .setTitle('🔓 TikTok Account Management')
+      .setDescription(
+        '**Need to switch TikTok accounts?**\n\n' +
+        'Click the button below to unauthorize your current TikTok account. ' +
+        'You will receive a new authorization link to connect a different account.'
+      )
+      .setColor(0xFF6B6B)
+      .setFooter({ text: 'This action will disconnect your current TikTok account' });
+
+    // Create the unauthorize button
+    const actionRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('tiktok_unauthorize')
+        .setLabel('🔓 Unauthorize TikTok')
+        .setStyle(ButtonStyle.Danger)
+    );
+
+    const message = await channel.send({
+      embeds: [embed],
+      components: [actionRow]
+    });
+
+    console.log(`✅ Unauthorize message sent to channel ${targetChannelId}, message ID: ${message.id}`);
+
+    res.json({
+      success: true,
+      message_id: message.id,
+      channel_id: targetChannelId
+    });
+  } catch (error) {
+    console.error('Error sending unauthorize message:', error);
+    res.status(500).json({ success: false, error: error.message });
   }
 });
 
