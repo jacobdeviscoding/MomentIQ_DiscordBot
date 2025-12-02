@@ -137,7 +137,7 @@ class CreatorAPI(TikTokAuthMixin):
             self._set_user_from_discord_id(discord_id)
             next_page_token = None
             page_count = 0
-            max_pages = 200  # Safety limit to prevent infinite loops (200 pages × 100 = 20,000 products max)
+            max_pages = 500  # Safety limit to prevent infinite loops (500 pages × 20 = 10,000 products max)
             seen_tokens = set()  # Track seen tokens to detect loops
 
             showcase_products_url = (
@@ -152,8 +152,8 @@ class CreatorAPI(TikTokAuthMixin):
                     logger.warning(f"Reached maximum page limit ({max_pages}) for showcase products. Breaking loop.")
                     break
 
-                # Use larger page size to reduce API calls (TikTok max is typically 100)
-                additional_params = {"page_size": 100, "origin": "SHOWCASE"}
+                # TikTok showcase products API has a max page_size of 20
+                additional_params = {"page_size": 20, "origin": "SHOWCASE"}
                 if next_page_token:
                     additional_params["page_token"] = next_page_token
 
