@@ -4,6 +4,7 @@ from drf_spectacular.utils import extend_schema
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from tiktok.handlers.auth.creator import TiktokAuthHandler
+from tiktok.handlers.auth.discord_oauth import DiscordOAuthHandler
 from core.constants import TIKTOK_AUTH
 
 
@@ -173,3 +174,64 @@ class TikTokLinkCodeView(APIView):
     )
     def post(self, request):
         return TiktokAuthHandler().tiktok_link_code(request)
+
+
+class DiscordOAuthStartView(APIView):
+    """
+    Start Discord OAuth2 flow to connect Discord account after TikTok auth.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_AUTH],
+        operation_id="discord_oauth_start",
+        summary="Start Discord OAuth2",
+        description="Redirects to Discord OAuth2 to connect Discord account. Pass the TikTok auth_code as state.",
+        parameters=[
+            OpenApiParameter(
+                name="auth_code",
+                description="5-digit TikTok authorization code",
+                type=OpenApiTypes.STR,
+                required=True,
+            )
+        ],
+        responses={
+            302: {"description": "Redirect to Discord OAuth2"},
+            400: {"description": "Missing auth_code parameter"},
+        },
+    )
+    def get(self, request):
+        return DiscordOAuthHandler().discord_oauth_start(request)
+
+
+class DiscordOAuthCallbackView(APIView):
+    """
+    Handle Discord OAuth2 callback and link accounts.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_AUTH],
+        operation_id="discord_oauth_callback",
+        summary="Discord OAuth2 Callback",
+        description="Handles Discord OAuth2 callback, exchanges code for token, and links TikTok account to Discord.",
+        parameters=[
+            OpenApiParameter(
+                name="code",
+                description="Discord OAuth2 authorization code",
+                type=OpenApiTypes.STR,
+                required=True,
+            ),
+            OpenApiParameter(
+                name="state",
+                description="TikTok auth_code passed from start",
+                type=OpenApiTypes.STR,
+                required=True,
+            )
+        ],
+        responses={
+            200: {"description": "HTML page showing success or failure"},
+        },
+    )
+    def get(self, request):
+        return DiscordOAuthHandler().discord_oauth_callback(request)

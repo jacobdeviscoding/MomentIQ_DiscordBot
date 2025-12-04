@@ -88,14 +88,10 @@ class TiktokAuthHandler(ResponseMixin):
 
             logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
 
-            # Create Discord invite for auto-linking
-            discord_invite_url = self._create_discord_invite(auth_session)
-
-            # Show success page with Discord invite button
+            # Show success page with Discord OAuth button
             html_content = get_success_html_with_code(
                 auth_session.code,
-                creator.username,
-                discord_invite_url=discord_invite_url
+                creator.username
             )
             return HttpResponse(html_content, content_type="text/html")
 

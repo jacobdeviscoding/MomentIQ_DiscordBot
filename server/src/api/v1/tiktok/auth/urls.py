@@ -5,6 +5,8 @@ from .creator_auth import (
     TikTokUnauthorizeView,
     TikTokAuthStartView,
     TikTokLinkCodeView,
+    DiscordOAuthStartView,
+    DiscordOAuthCallbackView,
 )
 from .partner_auth import TikTokPartnerCallBackView
 from .partner_verify import TikTokPartnerVerifyAuthView, TikTokPartnerInfoView
@@ -16,6 +18,10 @@ urlpatterns = [
 
     # New: Link Discord to TikTok using code
     path("link/", TikTokLinkCodeView.as_view(), name="tiktok_link_code"),
+
+    # Discord OAuth2 for auto-linking (works for existing Discord members)
+    path("discord-oauth/", DiscordOAuthStartView.as_view(), name="discord_oauth_start"),
+    path("discord-callback/", DiscordOAuthCallbackView.as_view(), name="discord_oauth_callback"),
 
     path("callback/", TikTokCallBackView.as_view(), name="tiktok_callback"),
     path("partner-callback/", TikTokPartnerCallBackView.as_view(), name="tiktok_partner_callback"),
