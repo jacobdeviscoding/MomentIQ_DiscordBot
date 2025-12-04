@@ -28,11 +28,22 @@ const port = process.env.PORT || 53134;
 const FORUM_CHANNEL_ID = process.env.FORUM_CHANNEL_ID;
 const Notification_Channel_ID = '1430793289535066152';
 
+// Discord server and channel IDs
+const DISCORD_SERVER_ID = '1262549495535632425';
+const START_HERE_CHANNEL_ID = '1332035710475173959';
+
+// Store for tracking invites: { invite_code: auth_session_code }
+const inviteToAuthCode = new Map();
+// Store for tracking invite uses before a member joins
+let cachedInvites = new Map();
+
 // Create Discord client with necessary intents
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    GatewayIntentBits.GuildMessages
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.GuildMembers,  // Required for tracking member joins
+    GatewayIntentBits.MessageContent  // Required for reading message content
   ]
 });
 app.use(cors({
@@ -222,6 +233,12 @@ if (process.env.NODE_ENV !== 'production') {
   client.once('ready', async () => {
     console.log(`Bot logged in as ${client.user.tag}`);
 
+    // Cache invites for invite tracking
+    const guild = client.guilds.cache.get(DISCORD_SERVER_ID);
+    if (guild) {
+      await cacheInvites(guild);
+    }
+
     // Post auth embed to forum channel on startup
     if (FORUM_CHANNEL_ID) {
       try {
@@ -264,6 +281,99 @@ Click below to get started 👇`;
 
   client.login(process.env.DISCORD_TOKEN);
 }
+
+// Cache invites when bot starts and when invites change
+async function cacheInvites(guild) {
+  try {
+    const invites = await guild.invites.fetch();
+    cachedInvites = new Map(invites.map(inv => [inv.code, inv.uses]));
+    console.log(`📋 Cached ${cachedInvites.size} invites for guild ${guild.name}`);
+  } catch (error) {
+    console.error('Error caching invites:', error);
+  }
+}
+
+// Listen for new members joining
+client.on(Events.GuildMemberAdd, async member => {
+  try {
+    console.log(`👋 New member joined: ${member.user.tag} (${member.id})`);
+
+    // Fetch current invites
+    const newInvites = await member.guild.invites.fetch();
+
+    // Find which invite was used (the one with increased uses)
+    let usedInvite = null;
+    for (const [code, invite] of newInvites) {
+      const oldUses = cachedInvites.get(code) || 0;
+      if (invite.uses > oldUses) {
+        usedInvite = invite;
+        break;
+      }
+    }
+
+    // Update cache
+    cachedInvites = new Map(newInvites.map(inv => [inv.code, inv.uses]));
+
+    if (!usedInvite) {
+      console.log('⚠️ Could not determine which invite was used');
+      return;
+    }
+
+    console.log(`🔗 Invite used: ${usedInvite.code}`);
+
+    // Check if this invite is tracked for auto-linking
+    const authCode = inviteToAuthCode.get(usedInvite.code);
+    if (!authCode) {
+      console.log(`ℹ️ Invite ${usedInvite.code} is not tracked for auto-linking`);
+      return;
+    }
+
+    console.log(`🎯 Auto-linking: invite=${usedInvite.code}, authCode=${authCode}, discordId=${member.id}`);
+
+    // Call the link API to connect Discord to TikTok
+    try {
+      const linkResponse = await axios.post(
+        `https://api.bemomentiq.com/v1/tiktok/auth/link/`,
+        null,
+        {
+          params: {
+            code: authCode,
+            discord_id: member.id
+          },
+          timeout: 10000
+        }
+      );
+
+      if (linkResponse.data.success) {
+        console.log(`✅ Auto-linked successfully: ${member.user.tag} -> ${linkResponse.data.data?.tiktok_username || 'TikTok account'}`);
+
+        // Send welcome DM to the user
+        try {
+          await member.send({
+            embeds: [
+              new EmbedBuilder()
+                .setTitle('✅ TikTok Account Connected!')
+                .setDescription(`Your TikTok account has been automatically linked to your Discord.\n\n**Welcome to the server!** You can now use all features.`)
+                .setColor(0x10b981)
+            ]
+          });
+        } catch (dmError) {
+          console.log('Could not send DM to user (DMs might be disabled)');
+        }
+
+        // Clean up the tracking
+        inviteToAuthCode.delete(usedInvite.code);
+      } else {
+        console.error(`❌ Auto-link failed: ${linkResponse.data.message}`);
+      }
+    } catch (linkError) {
+      console.error('Error calling link API:', linkError.message);
+    }
+
+  } catch (error) {
+    console.error('Error handling new member:', error);
+  }
+});
 
 // Setup Express server for admin website API
 app.use(express.json());
@@ -441,6 +551,58 @@ app.post('/api/send-unauthorize-message', async (req, res) => {
     });
   } catch (error) {
     console.error('Error sending unauthorize message:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
+// Endpoint to create unique Discord invite for auto-linking
+app.post('/api/create-discord-invite', async (req, res) => {
+  try {
+    const { auth_code } = req.body;
+
+    if (!auth_code) {
+      return res.status(400).json({ success: false, error: 'auth_code is required' });
+    }
+
+    console.log(`🔗 Creating Discord invite for auth code: ${auth_code}`);
+
+    // Ensure client is logged in
+    await ensureClientLoggedIn();
+
+    // Fetch the channel
+    const channel = await client.channels.fetch(START_HERE_CHANNEL_ID);
+    if (!channel) {
+      return res.status(404).json({ success: false, error: 'Channel not found' });
+    }
+
+    // Create unique invite
+    const invite = await channel.createInvite({
+      maxAge: 1800,     // 30 minutes
+      maxUses: 1,       // Only 1 use
+      unique: true,     // Generate unique code
+      reason: `TikTok auth code: ${auth_code}`
+    });
+
+    console.log(`✅ Created invite: ${invite.code} for auth code: ${auth_code}`);
+
+    // Store mapping for auto-linking
+    inviteToAuthCode.set(invite.code, auth_code);
+
+    // Update cached invites
+    const guild = client.guilds.cache.get(DISCORD_SERVER_ID);
+    if (guild) {
+      await cacheInvites(guild);
+    }
+
+    res.json({
+      success: true,
+      invite_code: invite.code,
+      invite_url: `https://discord.gg/${invite.code}`,
+      expires_at: new Date(Date.now() + 1800000).toISOString() // 30 minutes
+    });
+
+  } catch (error) {
+    console.error('Error creating Discord invite:', error);
     res.status(500).json({ success: false, error: error.message });
   }
 });

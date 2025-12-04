@@ -42,6 +42,14 @@ class AuthSession(CreatedAndUpdatedAtMixin):
         blank=True,
         related_name='auth_sessions'
     )
+
+    # Discord invite code for auto-linking
+    discord_invite_code = models.CharField(
+        max_length=20,
+        null=True,
+        blank=True,
+        help_text="Unique Discord invite code for auto-linking"
+    )
     
     class Meta:
         ordering = ['-created_at']

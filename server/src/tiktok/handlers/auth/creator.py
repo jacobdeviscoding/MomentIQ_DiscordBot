@@ -75,8 +75,15 @@ class TiktokAuthHandler(ResponseMixin):
 
             logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
 
-            # Show success page with the code for user to link in Discord
-            html_content = get_success_html_with_code(auth_session.code, creator.username)
+            # Create Discord invite for auto-linking
+            discord_invite_url = self._create_discord_invite(auth_session)
+
+            # Show success page with Discord invite button
+            html_content = get_success_html_with_code(
+                auth_session.code,
+                creator.username,
+                discord_invite_url=discord_invite_url
+            )
             return HttpResponse(html_content, content_type="text/html")
 
         except ValidationError as err:
@@ -89,6 +96,38 @@ class TiktokAuthHandler(ResponseMixin):
             error_msg = "An error occurred during authorization"
             html_content = get_failure_html(error_msg)
             return HttpResponse(html_content, content_type="text/html")
+
+    def _create_discord_invite(self, auth_session):
+        """Create a unique Discord invite for auto-linking."""
+        import requests
+
+        try:
+            # Call the Discord bot API to create an invite
+            response = requests.post(
+                'http://localhost:53134/api/create-discord-invite',
+                json={'auth_code': auth_session.code},
+                timeout=10
+            )
+
+            if response.status_code == 200:
+                data = response.json()
+                if data.get('success'):
+                    invite_code = data.get('invite_code')
+                    invite_url = data.get('invite_url')
+
+                    # Save invite code to auth session
+                    auth_session.discord_invite_code = invite_code
+                    auth_session.save()
+
+                    logger.info(f"✅ Created Discord invite: {invite_code} for auth code: {auth_session.code}")
+                    return invite_url
+
+            logger.warning(f"Failed to create Discord invite: {response.text}")
+            return None
+
+        except Exception as e:
+            logger.error(f"Error creating Discord invite: {e}")
+            return None
 
     def _handle_discord_id_auth(self, code, discord_id):
         """Handle legacy authorization using Discord ID as state."""
