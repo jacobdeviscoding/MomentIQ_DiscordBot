@@ -162,3 +162,8 @@ LOGGING = {
         },
     },
 }
+
+# Discord Bot API URL
+# Use 'host.docker.internal' when running Django in Docker to access host machine
+# Use 'localhost' when running Django directly on the host
+DISCORD_BOT_API_URL = os.environ.get('DISCORD_BOT_API_URL', 'http://host.docker.internal:53134')

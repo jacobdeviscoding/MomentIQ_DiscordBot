@@ -116,8 +116,9 @@ class TiktokAuthHandler(ResponseMixin):
 
         try:
             # Call the Discord bot API to create an invite
+            discord_bot_url = f"{settings.DISCORD_BOT_API_URL}/api/create-discord-invite"
             response = requests.post(
-                'http://localhost:53134/api/create-discord-invite',
+                discord_bot_url,
                 json={'auth_code': auth_session.code},
                 timeout=10
             )
@@ -398,3 +399,71 @@ class TiktokAuthHandler(ResponseMixin):
             html_content = get_failure_html(error_msg)
 
         return HttpResponse(html_content, content_type="text/html")
+
+    def create_discord_invite(self, request):
+        """
+        API endpoint to create a unique Discord invite for auto-linking.
+        This is exposed via Swagger for easy testing.
+        """
+        import requests
+
+        auth_code = request.query_params.get("auth_code")
+
+        if not auth_code:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors="auth_code is required",
+            )
+
+        try:
+            # Call the Discord bot API to create an invite
+            discord_bot_url = f"{settings.DISCORD_BOT_API_URL}/api/create-discord-invite"
+            response = requests.post(
+                discord_bot_url,
+                json={'auth_code': auth_code},
+                timeout=10
+            )
+
+            if response.status_code == 200:
+                data = response.json()
+                if data.get('success'):
+                    # Optionally save invite code to auth session
+                    from tiktok.models import AuthSession
+                    auth_session = AuthSession.objects.filter(code=auth_code.upper()).first()
+                    if auth_session:
+                        auth_session.discord_invite_code = data.get('invite_code')
+                        auth_session.save()
+
+                    return self.success_response(
+                        data={
+                            "invite_code": data.get('invite_code'),
+                            "invite_url": data.get('invite_url'),
+                            "expires_at": data.get('expires_at'),
+                        },
+                        message="Discord invite created successfully"
+                    )
+
+            # If we get here, the Discord bot returned an error
+            error_data = response.json() if response.headers.get('content-type', '').startswith('application/json') else {}
+            error_msg = error_data.get('error', f'Discord bot returned status {response.status_code}')
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors=f"Failed to create Discord invite: {error_msg}",
+            )
+
+        except requests.exceptions.ConnectionError:
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors="Cannot connect to Discord bot service",
+            )
+        except Exception as e:
+            logger.error(f"Error creating Discord invite: {e}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors=f"Error creating Discord invite: {str(e)}",
+            )
