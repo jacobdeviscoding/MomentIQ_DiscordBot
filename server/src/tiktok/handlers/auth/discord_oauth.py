@@ -84,31 +84,62 @@ class DiscordOAuthHandler(ResponseMixin):
             discord_username = user_info.get("username")
             
             logger.info(f"🎯 Discord OAuth successful: {discord_username} ({discord_id}) for auth_code: {state}")
-            
-            # Now link the TikTok account to this Discord user
-            from tiktok.handlers.auth.creator import TiktokAuthHandler
-            
-            # Create a mock request with the required parameters
-            class MockRequest:
-                def __init__(self, data, query_params):
-                    self.data = data
-                    self.query_params = query_params
-            
-            mock_request = MockRequest(
-                data={"code": state, "discord_id": discord_id},
-                query_params={"code": state, "discord_id": discord_id}
+
+            # Directly link the accounts without going through the link handler
+            # This avoids issues with session expiration/usage
+            from tiktok.models import AuthSession, TTCreator
+            from core.models import User
+
+            # Look up the auth session
+            try:
+                auth_session = AuthSession.objects.get(code=state.upper())
+                logger.info(f"📋 Found auth session: code={auth_session.code}, used={auth_session.used}, creator={auth_session.creator}")
+            except AuthSession.DoesNotExist:
+                logger.error(f"❌ Auth session not found for code: {state}")
+                html_content = get_failure_html(f"Authorization code not found: {state}")
+                return HttpResponse(html_content, content_type="text/html")
+
+            if not auth_session.creator:
+                logger.error(f"❌ No creator linked to auth session: {state}")
+                html_content = get_failure_html("No TikTok account linked to this code. Please complete TikTok authorization first.")
+                return HttpResponse(html_content, content_type="text/html")
+
+            creator = auth_session.creator
+
+            # Get or create user for this Discord ID
+            user, created = User.objects.get_or_create(
+                discord_id=discord_id,
+                defaults={"is_active": True}
             )
-            
-            # Call the link handler
-            link_response = TiktokAuthHandler().tiktok_link_code(mock_request)
-            
-            # Check if linking was successful
-            if hasattr(link_response, 'data') and link_response.data.get('success'):
-                tiktok_username = link_response.data.get('data', {}).get('tiktok_username', 'your TikTok account')
-                html_content = self._get_success_html(discord_username, tiktok_username)
-            else:
-                error_msg = link_response.data.get('errors', 'Failed to link accounts') if hasattr(link_response, 'data') else 'Failed to link accounts'
-                html_content = get_failure_html(f"Could not link accounts: {error_msg}")
+            logger.info(f"👤 User for Discord {discord_id}: created={created}, user_id={user.id}")
+
+            # Check if this discord_id is already linked to another creator
+            existing_creator = TTCreator.objects.filter(discord_id=user).exclude(id=creator.id).first()
+            if existing_creator:
+                logger.warning(f"⚠️ Discord {discord_id} already linked to @{existing_creator.username}")
+                html_content = get_failure_html(f"Your Discord is already linked to TikTok account @{existing_creator.username}. Unauthorize first to link a new account.")
+                return HttpResponse(html_content, content_type="text/html")
+
+            # Update the creator to link to this Discord user
+            old_temp_user = creator.discord_id
+            creator.discord_id = user
+            creator.discord_username = discord_username
+            creator.save()
+            logger.info(f"✅ Updated creator {creator.username}: discord_id={user.discord_id}, discord_username={discord_username}")
+
+            # Clean up temporary user if it was a pending user
+            if old_temp_user and old_temp_user.discord_id and old_temp_user.discord_id.startswith("pending_"):
+                old_temp_user.delete()
+                logger.info(f"🗑️ Deleted temporary user: {old_temp_user.discord_id}")
+
+            # Mark the session as used
+            auth_session.used = True
+            auth_session.save()
+
+            logger.info(f"🎉 Successfully linked Discord {discord_id} ({discord_username}) to TikTok @{creator.username}")
+
+            tiktok_username = creator.username
+            html_content = self._get_success_html(discord_username, tiktok_username)
             
             return HttpResponse(html_content, content_type="text/html")
             
