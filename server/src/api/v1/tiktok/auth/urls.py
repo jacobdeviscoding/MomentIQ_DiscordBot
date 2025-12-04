@@ -1,10 +1,22 @@
 from django.urls import path, include
-from .creator_auth import TikTokCallBackView, TikTokVerifyAuthView, TikTokUnauthorizeView
+from .creator_auth import (
+    TikTokCallBackView,
+    TikTokVerifyAuthView,
+    TikTokUnauthorizeView,
+    TikTokAuthStartView,
+    TikTokLinkCodeView,
+)
 from .partner_auth import TikTokPartnerCallBackView
 from .partner_verify import TikTokPartnerVerifyAuthView, TikTokPartnerInfoView
 
 
 urlpatterns = [
+    # New: Universal auth start endpoint (generates code and redirects to TikTok)
+    path("start/", TikTokAuthStartView.as_view(), name="tiktok_auth_start"),
+
+    # New: Link Discord to TikTok using code
+    path("link/", TikTokLinkCodeView.as_view(), name="tiktok_link_code"),
+
     path("callback/", TikTokCallBackView.as_view(), name="tiktok_callback"),
     path("partner-callback/", TikTokPartnerCallBackView.as_view(), name="tiktok_partner_callback"),
     path(

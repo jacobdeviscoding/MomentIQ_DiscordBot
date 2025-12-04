@@ -87,6 +87,28 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         discord_service = DiscordUsernameService()
         discord_username = discord_service.get_discord_username(user.discord_id)
 
+        # Check if this TikTok account already exists (might be from code-based auth with pending user)
+        existing_creator = TTCreator.objects.filter(creator_user_id=creator_user_id).first()
+        if existing_creator:
+            old_user = existing_creator.discord_id
+            # Update the existing creator to link to the real user
+            existing_creator.discord_id = user
+            existing_creator.access_token = access_token
+            existing_creator.refresh_token = refresh_token
+            existing_creator.access_expiry_time = access_expiry
+            existing_creator.refresh_expiry_time = refresh_expiry
+            existing_creator.username = creator_user_name
+            existing_creator.discord_username = discord_username
+            existing_creator.save()
+
+            # Clean up temporary pending user if it was a code-based auth
+            if old_user and old_user.id != user.id and old_user.discord_id.startswith("pending_"):
+                logger.info(f"Cleaning up temporary user: {old_user.discord_id}")
+                old_user.delete()
+
+            logger.info(f"Updated existing creator (from code-based auth) - Username: {creator_user_name}, now linked to Discord ID: {user.discord_id}")
+            return existing_creator
+
         # Use update_or_create to atomically update or create the record
         creator, created = TTCreator.objects.update_or_create(
             discord_id=user,
@@ -106,6 +128,71 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
             logger.info(f"Created new creator with auth tokens: {creator}")
         else:
             logger.info(f"Updated auth tokens for creator {creator}")
+        return creator
+
+    @transaction.atomic
+    def create_auth_info_without_user(self, token_response: dict) -> TTCreator:
+        """
+        Create TTCreator authentication info without linking to a User.
+        Used for code-based auth where user links their Discord later.
+
+        Args:
+            token_response (dict): Response containing authentication tokens
+
+        Returns:
+            TTCreator: Created TTCreator object (without discord_id)
+        """
+        from integration.tiktok import CreatorAPI
+
+        if "access_token" not in token_response.get("data", {}):
+            logger.error("No access token found in token response")
+            raise ValueError("Invalid token response: Missing access token")
+
+        data = token_response.get("data")
+        logger.info("Token response data fetched for code-based auth")
+
+        access_token = data.get("access_token")
+        refresh_token = data.get("refresh_token")
+        access_expiry = unix_timestamp_to_datetime(data.get("access_token_expire_in"))
+        refresh_expiry = unix_timestamp_to_datetime(data.get("refresh_token_expire_in"))
+
+        # Get creator profile using the access token directly
+        creator_profile = CreatorAPI().get_creator_profile_with_token(access_token)
+        creator_user_id = creator_profile.get("data").get("creator_user_id")
+        creator_user_name = creator_profile.get("data").get("username")
+
+        # Check if this TikTok account is already linked
+        existing_creator = TTCreator.objects.filter(creator_user_id=creator_user_id).first()
+        if existing_creator:
+            # Update the existing creator's tokens
+            existing_creator.access_token = access_token
+            existing_creator.refresh_token = refresh_token
+            existing_creator.access_expiry_time = access_expiry
+            existing_creator.refresh_expiry_time = refresh_expiry
+            existing_creator.username = creator_user_name
+            existing_creator.save()
+            logger.info(f"Updated existing creator tokens: {creator_user_name}")
+            return existing_creator
+
+        # Create a temporary user to satisfy the foreign key (will be replaced on /link)
+        temp_discord_id = f"pending_{creator_user_id}"
+        temp_user, _ = User.objects.get_or_create(
+            discord_id=temp_discord_id,
+            defaults={"is_active": False}
+        )
+
+        # Create new creator
+        creator = TTCreator.objects.create(
+            discord_id=temp_user,
+            access_token=access_token,
+            refresh_token=refresh_token,
+            access_expiry_time=access_expiry,
+            refresh_expiry_time=refresh_expiry,
+            creator_user_id=creator_user_id,
+            username=creator_user_name,
+        )
+
+        logger.info(f"Created new creator without user link: {creator_user_name}, Creator User ID: {creator_user_id}")
         return creator
 
     def get_creator_info_by_discord_id(self, discord_id: str) -> dict:

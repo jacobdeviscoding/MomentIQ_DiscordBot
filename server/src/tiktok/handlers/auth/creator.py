@@ -1,4 +1,5 @@
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseRedirect
+from django.conf import settings
 from rest_framework.exceptions import ValidationError
 from core.responses import ResponseMixin
 from integration.tiktok import TikTokCreatorAPI
@@ -7,7 +8,7 @@ from tiktok.services.tiktok_creator import CreatorAuthService, SellerAuthService
 from tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
-from tiktok.commons import prepare_creator_auth_link, get_success_html, get_failure_html
+from tiktok.commons import prepare_creator_auth_link, get_success_html, get_failure_html, get_success_html_with_code
 
 
 class TiktokAuthHandler(ResponseMixin):
@@ -15,6 +16,24 @@ class TiktokAuthHandler(ResponseMixin):
         self.creator_api = TikTokCreatorAPI()
         self.seller_auth_service = SellerAuthService()
         self.partner_auth_service = PartnerAuthService()
+
+    def tiktok_auth_start(self, request):
+        """
+        Generate a unique code and redirect to TikTok authorization.
+        This is the universal entry point for auth from any platform.
+        """
+        from tiktok.models import AuthSession
+
+        platform = request.query_params.get("platform", "other")
+
+        # Create auth session with unique code
+        session = AuthSession.create_session(platform=platform)
+        logger.info(f"🔐 Created auth session: code={session.code}, platform={platform}")
+
+        # Build TikTok auth URL with the code as state
+        auth_url = f"{settings.CREATOR_AUTH_WITH_APP_URL}?app_key={settings.APP_KEY}&state={session.code}"
+
+        return HttpResponseRedirect(auth_url)
 
     def tiktok_auth_callback(self, request):
         code = request.query_params.get("code")
@@ -31,14 +50,56 @@ class TiktokAuthHandler(ResponseMixin):
                 status_code=status.HTTP_400_BAD_REQUEST,
                 errors="Code or State Not provided.",
             )
+
+        # Check if state is a 5-digit auth code or a discord ID
+        from tiktok.models import AuthSession
+        auth_session = AuthSession.get_valid_session(state)
+
+        if auth_session:
+            # State is an auth code - handle code-based auth
+            return self._handle_code_based_auth(code, auth_session)
+        else:
+            # State is a discord ID - handle legacy auth
+            return self._handle_discord_id_auth(code, state)
+
+    def _handle_code_based_auth(self, code, auth_session):
+        """Handle authorization using 5-digit code."""
         try:
-            user = UserService().get_create_user(state)
             response = self.creator_api.exchange_code_for_token(code)
-            CreatorAuthService().update_or_create_auth_info(response, user, state)
+
+            # Create TTCreator without linking to User yet
+            creator = CreatorAuthService().create_auth_info_without_user(response)
+
+            # Mark session as used and link to creator
+            auth_session.mark_as_used(creator=creator)
+
+            logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
+
+            # Show success page with the code for user to link in Discord
+            html_content = get_success_html_with_code(auth_session.code, creator.username)
+            return HttpResponse(html_content, content_type="text/html")
+
+        except ValidationError as err:
+            logger.error(f"Validation error in code-based auth: {err}")
+            error_msg = "This TikTok account is already linked to another user"
+            html_content = get_failure_html(error_msg)
+            return HttpResponse(html_content, content_type="text/html")
+        except Exception as err:
+            logger.error(f"Exception in code-based auth: {err}")
+            error_msg = "An error occurred during authorization"
+            html_content = get_failure_html(error_msg)
+            return HttpResponse(html_content, content_type="text/html")
+
+    def _handle_discord_id_auth(self, code, discord_id):
+        """Handle legacy authorization using Discord ID as state."""
+        try:
+            user = UserService().get_create_user(discord_id)
+            response = self.creator_api.exchange_code_for_token(code)
+            CreatorAuthService().update_or_create_auth_info(response, user, discord_id)
             html_content = get_success_html()
         except ValidationError as err:
             print("Validation error: {}".format(err))
-            error_msg = "This shop  is already associated with another user"
+            error_msg = "This shop is already associated with another user"
             html_content = get_failure_html(error_msg)
         except Exception as err:
             print("Exception: {}".format(err))
@@ -132,6 +193,116 @@ class TiktokAuthHandler(ResponseMixin):
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 errors=f"Error unauthorizing: {str(e)}",
             )
+
+    def tiktok_link_code(self, request):
+        """
+        Link a Discord account to a TikTok authorization using a 5-digit code.
+
+        Args:
+            request: HTTP request containing code and discord_id parameters
+
+        Returns:
+            Response with success/failure message
+        """
+        from tiktok.models import AuthSession, TTCreator
+        from core.models import User
+        from tiktok.services.discord_username import DiscordUsernameService
+
+        code = request.data.get("code") or request.query_params.get("code")
+        discord_id = request.data.get("discord_id") or request.query_params.get("discord_id")
+
+        if not code:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors="Code is required.",
+            )
+
+        if not discord_id:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors="Discord ID is required.",
+            )
+
+        # Look up the auth session
+        auth_session = AuthSession.get_valid_session(code)
+
+        if not auth_session:
+            # Check if code exists but is expired/used
+            try:
+                session = AuthSession.objects.get(code=code.upper())
+                if session.used:
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        errors="This code has already been used.",
+                    )
+                elif session.is_expired:
+                    return Response(
+                        success=False,
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        errors="This code has expired. Please authorize again.",
+                    )
+            except AuthSession.DoesNotExist:
+                pass
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_404_NOT_FOUND,
+                errors="Invalid code. Please check and try again.",
+            )
+
+        # Check if there's a creator linked to this session
+        if not auth_session.creator:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors="No TikTok account linked to this code. Please complete TikTok authorization first.",
+            )
+
+        creator = auth_session.creator
+
+        # Check if this discord_id is already linked to another creator
+        user, _ = User.objects.get_or_create(
+            discord_id=discord_id,
+            defaults={"is_active": True}
+        )
+
+        existing_creator = TTCreator.objects.filter(discord_id=user).first()
+        if existing_creator and existing_creator.id != creator.id:
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors=f"Your Discord is already linked to TikTok account @{existing_creator.username}. Unauthorize first to link a new account.",
+            )
+
+        # Get Discord username
+        discord_service = DiscordUsernameService()
+        discord_username = discord_service.get_discord_username(discord_id)
+
+        # Update the creator to link to the real user
+        old_temp_user = creator.discord_id
+        creator.discord_id = user
+        creator.discord_username = discord_username
+        creator.save()
+
+        # Clean up temporary user if it was a pending user
+        if old_temp_user and old_temp_user.discord_id.startswith("pending_"):
+            old_temp_user.delete()
+
+        # Mark the session as used
+        auth_session.mark_as_used(creator=creator)
+
+        logger.info(f"✅ Linked Discord {discord_id} ({discord_username}) to TikTok @{creator.username}")
+
+        return self.success_response(
+            data={
+                "tiktok_username": creator.username,
+                "discord_username": discord_username,
+            },
+            message=f"Successfully linked TikTok account @{creator.username} to your Discord!"
+        )
 
     def tiktok_partner_auth_callback(self, request):
         """

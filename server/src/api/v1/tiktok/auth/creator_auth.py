@@ -7,6 +7,34 @@ from tiktok.handlers.auth.creator import TiktokAuthHandler
 from core.constants import TIKTOK_AUTH
 
 
+class TikTokAuthStartView(APIView):
+    """
+    Entry point for TikTok authorization.
+    Generates a unique code and redirects to TikTok auth.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_AUTH],
+        operation_id="tt_auth_start",
+        summary="Start TikTok Authorization",
+        description="Generates a unique 5-digit code and redirects to TikTok authorization. Share this link on any platform.",
+        parameters=[
+            OpenApiParameter(
+                name="platform",
+                description="Platform where user is coming from (discord, telegram, web, other)",
+                type=OpenApiTypes.STR,
+                required=False,
+            )
+        ],
+        responses={
+            302: {"description": "Redirects to TikTok authorization page"},
+        },
+    )
+    def get(self, request):
+        return TiktokAuthHandler().tiktok_auth_start(request)
+
+
 class TikTokCallBackView(APIView):
     permission_classes = [AllowAny]
 
@@ -95,3 +123,53 @@ class TikTokUnauthorizeView(APIView):
     )
     def delete(self, request):
         return TiktokAuthHandler().tiktok_unauthorize(request)
+
+
+class TikTokLinkCodeView(APIView):
+    """
+    Link a Discord account to a TikTok authorization using a 5-digit code.
+    """
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_AUTH],
+        operation_id="tt_link_code",
+        summary="Link Discord to TikTok using code",
+        description="Links a Discord account to a TikTok authorization using the 5-digit code shown after TikTok auth.",
+        parameters=[
+            OpenApiParameter(
+                name="code",
+                description="5-digit authorization code",
+                type=OpenApiTypes.STR,
+                required=True,
+            ),
+            OpenApiParameter(
+                name="discord_id",
+                description="Discord ID of the user to link",
+                type=OpenApiTypes.STR,
+                required=True,
+            )
+        ],
+        responses={
+            200: {
+                "description": "Successfully linked Discord to TikTok.",
+                "content": {
+                    "application/json": {
+                        "example": {
+                            "success": True,
+                            "message": "Successfully linked TikTok account @username to your Discord!",
+                            "data": {"tiktok_username": "username"}
+                        },
+                    }
+                },
+            },
+            400: {
+                "description": "Invalid or expired code.",
+            },
+            404: {
+                "description": "Code not found.",
+            },
+        },
+    )
+    def post(self, request):
+        return TiktokAuthHandler().tiktok_link_code(request)
