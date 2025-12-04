@@ -53,13 +53,26 @@ class TiktokAuthHandler(ResponseMixin):
 
         # Check if state is a 5-digit auth code or a discord ID
         from tiktok.models import AuthSession
+
+        # Debug: Log what we're looking for
+        logger.info(f"🔍 Looking up auth session for state: {state}")
+
         auth_session = AuthSession.get_valid_session(state)
+
+        # Debug: Check if session exists at all (even if invalid)
+        try:
+            any_session = AuthSession.objects.get(code=state.upper())
+            logger.info(f"🔍 Found session: code={any_session.code}, used={any_session.used}, expired={any_session.is_expired}, valid={any_session.is_valid}")
+        except AuthSession.DoesNotExist:
+            logger.warning(f"⚠️ No auth session exists with code: {state}")
 
         if auth_session:
             # State is an auth code - handle code-based auth
+            logger.info(f"✅ Using code-based auth flow for code: {state}")
             return self._handle_code_based_auth(code, auth_session)
         else:
             # State is a discord ID - handle legacy auth
+            logger.info(f"ℹ️ Using legacy auth flow (state={state} is not a valid auth code)")
             return self._handle_discord_id_auth(code, state)
 
     def _handle_code_based_auth(self, code, auth_session):

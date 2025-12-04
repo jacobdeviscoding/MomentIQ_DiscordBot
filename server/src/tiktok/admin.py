@@ -15,6 +15,7 @@ from .models import (
     ShowcaseUpdate,
     DailyMetric,
     DMLog,
+    AuthSession,
 )
 
 
@@ -1594,3 +1595,60 @@ class DMLogAdmin(admin.ModelAdmin):
 
 
 admin.site.register(DMLog, DMLogAdmin)
+
+
+class AuthSessionAdmin(admin.ModelAdmin):
+    list_display = (
+        "code",
+        "platform",
+        "platform_user_id",
+        "creator_link",
+        "used",
+        "is_expired_display",
+        "discord_invite_code",
+        "expires_at",
+        "created_at",
+    )
+    list_filter = ("platform", "used", "created_at")
+    search_fields = ("code", "platform_user_id", "discord_invite_code")
+    readonly_fields = ("code", "created_at", "updated_at", "used_at", "is_expired_display", "is_valid_display")
+    raw_id_fields = ("creator",)
+    ordering = ("-created_at",)
+
+    fieldsets = (
+        ("Session Info", {
+            "fields": ("code", "platform", "platform_user_id")
+        }),
+        ("Status", {
+            "fields": ("used", "used_at", "is_expired_display", "is_valid_display", "expires_at")
+        }),
+        ("Discord Auto-Link", {
+            "fields": ("discord_invite_code",)
+        }),
+        ("Linked Creator", {
+            "fields": ("creator",)
+        }),
+        ("Timestamps", {
+            "fields": ("created_at", "updated_at"),
+            "classes": ("collapse",)
+        }),
+    )
+
+    def creator_link(self, obj):
+        if obj.creator:
+            return f"@{obj.creator.username}"
+        return "-"
+    creator_link.short_description = "Creator"
+
+    def is_expired_display(self, obj):
+        return obj.is_expired
+    is_expired_display.short_description = "Expired"
+    is_expired_display.boolean = True
+
+    def is_valid_display(self, obj):
+        return obj.is_valid
+    is_valid_display.short_description = "Valid"
+    is_valid_display.boolean = True
+
+
+admin.site.register(AuthSession, AuthSessionAdmin)
