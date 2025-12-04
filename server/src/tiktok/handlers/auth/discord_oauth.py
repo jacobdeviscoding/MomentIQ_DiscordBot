@@ -123,9 +123,10 @@ class DiscordOAuthHandler(ResponseMixin):
             # Update the creator to link to this Discord user
             old_temp_user = creator.discord_id
             creator.discord_id = user
-            creator.discord_username = discord_username
+            # Add @ prefix to discord username
+            creator.discord_username = f"@{discord_username}" if not discord_username.startswith('@') else discord_username
             creator.save()
-            logger.info(f"✅ Updated creator {creator.username}: discord_id={user.discord_id}, discord_username={discord_username}")
+            logger.info(f"✅ Updated creator {creator.username}: discord_id={user.discord_id}, discord_username={creator.discord_username}")
 
             # Clean up temporary user if it was a pending user
             if old_temp_user and old_temp_user.discord_id and old_temp_user.discord_id.startswith("pending_"):

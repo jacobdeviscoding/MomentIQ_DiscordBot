@@ -333,7 +333,8 @@ class TiktokAuthHandler(ResponseMixin):
         # Update the creator to link to the real user
         old_temp_user = creator.discord_id
         creator.discord_id = user
-        creator.discord_username = discord_username
+        # Add @ prefix to discord username
+        creator.discord_username = f"@{discord_username}" if discord_username and not discord_username.startswith('@') else discord_username
         creator.save()
 
         # Clean up temporary user if it was a pending user
