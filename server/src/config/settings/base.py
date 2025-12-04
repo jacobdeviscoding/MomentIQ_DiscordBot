@@ -168,3 +168,8 @@ LOGGING = {
 # Use 'localhost' when running Django directly on the host
 # Can override with DISCORD_BOT_API_URL environment variable
 DISCORD_BOT_API_URL = env.str('DISCORD_BOT_API_URL', 'http://172.17.0.1:53134')
+
+# Discord OAuth2 settings for user authentication
+DISCORD_CLIENT_ID = env.str('DISCORD_CLIENT_ID', '')
+DISCORD_CLIENT_SECRET = env.str('DISCORD_CLIENT_SECRET', '')
+DISCORD_OAUTH_REDIRECT_URI = env.str('DISCORD_OAUTH_REDIRECT_URI', 'https://api.bemomentiq.com/v1/tiktok/auth/discord-callback/')
