@@ -199,21 +199,33 @@ def sync_creator_sample_applications(discord_id: str):
 
 
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_showcase_products")
-def sync_all_showcase_products(clear_all_first=True):
+def sync_all_showcase_products(clear_all_first=False, use_upsert=True):
     """
     Daily task to sync showcase products for all TikTok creators.
     This task gets product IDs and commission rates from TikTok showcase products API.
 
+    NEW BEHAVIOR (use_upsert=True - default):
+    - Keeps existing showcase products (doesn't delete them)
+    - Updates existing products with new commission rates
+    - Adds new products that don't exist yet
+    - Gradually builds complete product list over time (works around 2000 API limit)
+
+    LEGACY BEHAVIOR (use_upsert=False, clear_all_first=True):
+    - Clears all showcase products first
+    - Creates new products from API response
+
     Args:
-        clear_all_first (bool): If True, clears all showcase products and resets sequence before syncing.
-                               If False, uses per-creator deletion (preserves IDs but may be slower).
+        clear_all_first (bool): If True, clears all showcase products before syncing (legacy mode).
+                               Default is now False to preserve historical products.
+        use_upsert (bool): If True, uses upsert logic to preserve historical products (default: True)
     """
     logger.info("🚀 Starting daily sync of showcase products for all creators")
-    logger.info("🗑️ This will REPLACE all existing showcase products with fresh data from TikTok API")
 
-    # Option 1: Clear all showcase products at once and reset sequence (faster, resets IDs)
-    if clear_all_first:
-        logger.info("🔄 Using bulk clear with sequence reset (IDs will start from 1)")
+    if use_upsert:
+        logger.info("📊 Using UPSERT mode - preserving existing products, updating/adding from API")
+        logger.info("💡 This builds up complete product list over time (works around 2000 product API limit)")
+    elif clear_all_first:
+        logger.info("🗑️ LEGACY MODE: Clearing all existing showcase products first")
         from utils.database_helpers import clear_and_reset_showcase_products
         deletion_stats = clear_and_reset_showcase_products()
         total_deleted = deletion_stats.get('tiktok_showcase_products', 0)
@@ -234,7 +246,8 @@ def sync_all_showcase_products(clear_all_first=True):
     # Get unique Discord IDs to avoid processing duplicates
     processed_discord_ids = set()
     processed_creators = 0
-    total_products_synced = 0
+    total_products_saved = 0
+    total_products_updated = 0
     failed_creators = []
     skipped_duplicates = 0
 
@@ -256,21 +269,28 @@ def sync_all_showcase_products(clear_all_first=True):
             # Sync showcase products
             from tiktok.services.showcase_products import ShowcaseProductService
             showcase_service = ShowcaseProductService()
-            # Skip deletion if we already cleared all products in bulk
             showcase_result = showcase_service.sync_showcase_products_for_creator(
                 discord_id,
-                skip_deletion=clear_all_first
+                skip_deletion=clear_all_first if not use_upsert else True,  # Skip deletion in upsert mode
+                use_upsert=use_upsert
             )
 
             if showcase_result['success']:
                 processed_creators += 1
                 saved_count = showcase_result.get('saved_count', 0)
-                removed_count = showcase_result.get('removed_count', 0)
+                updated_count = showcase_result.get('updated_count', 0)
                 total_from_api = showcase_result.get('total_from_api', 0)
 
-                total_products_synced += saved_count
+                total_products_saved += saved_count
+                total_products_updated += updated_count
 
-                logger.info(f"✅ Successfully synced showcase products for {creator.username}: {saved_count} new products created (replaced {removed_count} old products), {total_from_api} total from API")
+                if use_upsert:
+                    net_change = showcase_result.get('net_change', 0)
+                    total_after = showcase_result.get('total_after_sync', 0)
+                    logger.info(f"✅ {creator.username}: +{saved_count} new, {updated_count} updated, {total_after} total (net: {net_change:+d})")
+                else:
+                    removed_count = showcase_result.get('removed_count', 0)
+                    logger.info(f"✅ {creator.username}: {saved_count} created (replaced {removed_count}), {total_from_api} from API")
             else:
                 failed_creators.append(creator.username)
                 logger.error(f"❌ Failed to sync showcase products for {creator.username}: {showcase_result.get('message', 'Unknown error')}")
@@ -285,22 +305,26 @@ def sync_all_showcase_products(clear_all_first=True):
 
     logger.info(f"🎉 Showcase products sync completed!")
     logger.info(f"📊 Summary:")
+    logger.info(f"   - Mode: {'UPSERT (preserving history)' if use_upsert else 'REPLACE (legacy)'}")
     logger.info(f"   - Total creators found: {total_creators}")
     logger.info(f"   - Unique Discord IDs: {len(processed_discord_ids)}")
     logger.info(f"   - Successfully processed: {processed_creators}")
     logger.info(f"   - Failed: {len(failed_creators)}")
     logger.info(f"   - Skipped duplicates: {skipped_duplicates}")
     logger.info(f"   - Success rate: {success_rate:.1f}%")
-    logger.info(f"   - Total products synced: {total_products_synced}")
+    logger.info(f"   - New products saved: {total_products_saved}")
+    logger.info(f"   - Products updated: {total_products_updated}")
 
     if failed_creators:
         logger.warning(f"⚠️ Failed creators: {failed_creators}")
 
     return {
         "status": "completed",
+        "mode": "upsert" if use_upsert else "replace",
         "creators_processed": processed_creators,
         "total_creators": total_creators,
-        "total_products": total_products_synced,
+        "total_products_saved": total_products_saved,
+        "total_products_updated": total_products_updated,
         "failed_creators": failed_creators,
         "success_rate": f"{success_rate:.1f}%",
         "skipped_duplicates": skipped_duplicates,
@@ -719,9 +743,9 @@ def sync_all_tiktok_data():
         logger.info("📥 Step 2: Syncing campaigns and campaign products...")
         campaigns_result = sync_campaigns_and_products()
 
-        # Step 3: Sync showcase products (skip individual deletion since we cleared all)
-        logger.info("📦 Step 3: Syncing showcase products...")
-        showcase_result = sync_all_showcase_products(clear_all_first=True)
+        # Step 3: Sync showcase products (use legacy mode since we cleared everything)
+        logger.info("📦 Step 3: Syncing showcase products (legacy replace mode for full reset)...")
+        showcase_result = sync_all_showcase_products(clear_all_first=True, use_upsert=False)
 
         # Prepare comprehensive result
         result = {
@@ -733,7 +757,7 @@ def sync_all_tiktok_data():
             "summary": {
                 "campaigns_saved": campaigns_result.get("campaigns_saved", 0),
                 "campaign_products_saved": campaigns_result.get("campaign_products_saved", 0),
-                "showcase_products_saved": showcase_result.get("total_products", 0),
+                "showcase_products_saved": showcase_result.get("total_products_saved", 0),
                 "creators_processed": showcase_result.get("creators_processed", 0),
                 "sequence_reset": True
             }
