@@ -3,9 +3,11 @@ Creator Discord DM Service
 Sends personalized Discord DMs to creators about their showcase updates, metrics, and other notifications.
 """
 
+from decimal import Decimal
 from typing import Dict, List, Any, Optional
 from datetime import datetime, timedelta
 from django.utils import timezone
+from django.db.models import Count, Sum, Q
 from core.logger import logger
 from services.discord_notifications import DiscordNotificationService
 
@@ -217,6 +219,195 @@ class CreatorDMService:
 
         return embed
 
+    def send_weekly_report_to_creators(self) -> Dict[str, Any]:
+        """
+        Send weekly report DMs to all creators every Sunday.
+        Includes:
+        - Weekly total showcase update count
+        - Weekly GMV generated
 
+        Returns:
+            Dict with results and statistics
+        """
+        from tiktok.models import ShowcaseUpdate, TTCreator
+        import uuid
 
+        logger.info("📊 Sending weekly report DMs to creators")
 
+        # Generate batch ID for this run
+        batch_id = f"weekly_report_{timezone.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}"
+        logger.info(f"📋 Batch ID: {batch_id}")
+
+        # Calculate date range for the past week (7 days)
+        end_date = timezone.now()
+        start_date = end_date - timedelta(days=7)
+
+        results = {
+            'success': True,
+            'creators_messaged': 0,
+            'dms_sent': 0,
+            'dms_queued': 0,
+            'dms_failed': 0,
+            'creator_details': [],
+            'batch_id': batch_id,
+            'week_start': start_date.isoformat(),
+            'week_end': end_date.isoformat()
+        }
+
+        # Get all creators with discord_id
+        creators = TTCreator.objects.filter(
+            discord_id__isnull=False
+        ).select_related('discord_id')
+
+        logger.info(f"👥 Found {creators.count()} creators to send weekly reports")
+
+        for creator in creators:
+            try:
+                discord_id = creator.discord_id.discord_id if creator.discord_id else None
+
+                if not discord_id or discord_id.startswith('pending_'):
+                    logger.debug(f"⏭️ Skipping creator {creator.username} - no valid discord_id")
+                    continue
+
+                # Get weekly stats for this creator
+                weekly_stats = self._get_creator_weekly_stats(creator, start_date, end_date)
+
+                # Skip creators with no activity
+                if weekly_stats['update_count'] == 0:
+                    logger.debug(f"⏭️ Skipping creator {creator.username} - no weekly activity")
+                    continue
+
+                # Create weekly report embed
+                embed = self._create_weekly_report_embed(creator, weekly_stats, start_date, end_date)
+
+                # Send DM
+                success = self.discord_service.send_dm_to_user(
+                    discord_id=discord_id,
+                    embed=embed,
+                    creator=creator.username,
+                    triggered_by='weekly_report',
+                    batch_id=batch_id
+                )
+
+                if success:
+                    results['dms_sent'] += 1
+                    logger.info(f"✅ Weekly report sent to {creator.username}")
+                else:
+                    results['dms_queued'] += 1
+                    logger.info(f"⏳ Weekly report queued for {creator.username} (rate limited)")
+
+                results['creators_messaged'] += 1
+                results['creator_details'].append({
+                    'creator': creator.username,
+                    'discord_id': discord_id,
+                    'update_count': weekly_stats['update_count'],
+                    'gmv': float(weekly_stats['gmv']),
+                    'status': 'sent' if success else 'queued'
+                })
+
+            except Exception as e:
+                results['dms_failed'] += 1
+                logger.error(f"❌ Failed to send weekly report to {creator.username}: {e}")
+                results['creator_details'].append({
+                    'creator': creator.username,
+                    'status': 'failed',
+                    'error': str(e)
+                })
+
+        logger.info(f"📤 Weekly reports completed: {results['dms_sent']} sent, {results['dms_queued']} queued, {results['dms_failed']} failed")
+        return results
+
+    def _get_creator_weekly_stats(self, creator, start_date, end_date) -> Dict[str, Any]:
+        """Get weekly statistics for a specific creator."""
+        from tiktok.models import ShowcaseUpdate
+        from services.creator_metrics_service import CreatorMetricsService
+
+        # Build query to match creator by both discord_id and username
+        query = Q()
+
+        if creator.discord_id and creator.discord_id.discord_id:
+            query |= Q(discord_id=str(creator.discord_id.discord_id))
+
+        if creator.username:
+            query |= Q(creator=creator.username)
+
+        if not query:
+            return {'update_count': 0, 'gmv': Decimal('0.00')}
+
+        # Get successful updates from this week
+        weekly_updates = ShowcaseUpdate.objects.filter(
+            query,
+            replacement_completed_at__gte=start_date,
+            replacement_completed_at__lt=end_date,
+            replacement_status='COMPLETED',
+            remove_api_success=True,
+            add_api_success=True
+        )
+
+        update_count = weekly_updates.count()
+
+        # Calculate GMV
+        metrics_service = CreatorMetricsService()
+        gmv = metrics_service.calculate_gmv_from_updates(weekly_updates)
+
+        return {
+            'update_count': update_count,
+            'gmv': gmv
+        }
+
+    def _create_weekly_report_embed(self, creator, weekly_stats, start_date, end_date) -> Dict[str, Any]:
+        """Create embed for weekly report."""
+
+        update_count = weekly_stats['update_count']
+        gmv = weekly_stats['gmv']
+
+        # Format dates for display
+        week_start_str = start_date.strftime('%b %d')
+        week_end_str = end_date.strftime('%b %d, %Y')
+
+        # Determine emoji based on performance
+        if update_count >= 10:
+            performance_emoji = "🔥"
+            performance_text = "Outstanding week!"
+        elif update_count >= 5:
+            performance_emoji = "⭐"
+            performance_text = "Great progress!"
+        elif update_count >= 1:
+            performance_emoji = "✨"
+            performance_text = "Keep it up!"
+        else:
+            performance_emoji = "📊"
+            performance_text = "Let's boost those numbers!"
+
+        embed = {
+            "title": f"📈 Weekly Report ({week_start_str} - {week_end_str})",
+            "description": f"{performance_emoji} **{performance_text}**\n\nHere's your weekly showcase performance summary:",
+            "color": 0x5865F2,  # Discord blurple
+            "fields": [
+                {
+                    "name": "🔄 Showcase Updates",
+                    "value": f"**{update_count}** products optimized",
+                    "inline": True
+                },
+                {
+                    "name": "💰 GMV Generated",
+                    "value": f"**${gmv:,.2f}**",
+                    "inline": True
+                }
+            ],
+            "footer": {
+                "text": "MomentIQ • Weekly Performance Report"
+            },
+            "timestamp": timezone.now().isoformat()
+        }
+
+        # Add comparison or encouragement based on performance
+        if update_count > 0:
+            avg_gmv_per_product = gmv / update_count if update_count > 0 else Decimal('0')
+            embed["fields"].append({
+                "name": "📊 Avg GMV per Product",
+                "value": f"**${avg_gmv_per_product:,.2f}**",
+                "inline": True
+            })
+
+        return embed

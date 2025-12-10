@@ -1063,3 +1063,47 @@ def collect_daily_metrics():
             "error": str(e),
             "message": "Unexpected error during daily metrics collection"
         }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:send_weekly_report_dms")
+def send_weekly_report_dms():
+    """
+    Weekly task to send performance report DMs to all creators.
+    This task runs automatically every Sunday at GMT+0 09:00 AM.
+
+    Includes:
+    - Weekly total showcase update count
+    - Weekly GMV generated
+    """
+    logger.info("📊 Starting weekly report DM task")
+
+    from services.creator_dm_service import CreatorDMService
+
+    try:
+        dm_service = CreatorDMService()
+        results = dm_service.send_weekly_report_to_creators()
+
+        logger.info(f"✅ Weekly report DMs completed:")
+        logger.info(f"   👥 Creators messaged: {results['creators_messaged']}")
+        logger.info(f"   📤 DMs sent: {results['dms_sent']}")
+        logger.info(f"   ⏳ DMs queued: {results['dms_queued']}")
+        logger.info(f"   ❌ DMs failed: {results['dms_failed']}")
+
+        return {
+            "status": "completed",
+            "creators_messaged": results['creators_messaged'],
+            "dms_sent": results['dms_sent'],
+            "dms_queued": results['dms_queued'],
+            "dms_failed": results['dms_failed'],
+            "batch_id": results['batch_id'],
+            "week_start": results['week_start'],
+            "week_end": results['week_end']
+        }
+
+    except Exception as e:
+        logger.error(f"❌ Error sending weekly report DMs: {str(e)}")
+        return {
+            "status": "error",
+            "error": str(e),
+            "message": "Failed to send weekly report DMs"
+        }
