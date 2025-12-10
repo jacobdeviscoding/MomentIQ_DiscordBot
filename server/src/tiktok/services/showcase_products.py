@@ -210,12 +210,12 @@ class ShowcaseProductService:
                         logger.warning(f"⚠️ Skipping product with no ID: {product_data}")
                         continue
 
-                    # Extract fields from API response
-                    commission_info = product_data.get('commission', {})
+                    # Extract fields from API response (handle None values)
+                    commission_info = product_data.get('commission') or {}
                     commission_rate = commission_info.get('rate')
-                    collaboration_info = product_data.get('collaboration', {})
+                    collaboration_info = product_data.get('collaboration') or {}
                     collaboration_id = (collaboration_info.get('id', '') or '')[:100]
-                    main_images = product_data.get('main_images', [])
+                    main_images = product_data.get('main_images') or []
                     main_image = (main_images[0].get('url', '') if main_images else '')[:500]
 
                     # Try to get existing product

@@ -22,6 +22,10 @@ class TikTokAccessTokenRefreshService:
             raise Exception(f"Failed to refresh token for shop: {refresh_response}")
 
         data = refresh_response.get("data")
+        if not data:
+            logger.error(f"❌ No data in refresh response: {refresh_response}")
+            raise Exception(f"Token refresh failed - no data in response: {refresh_response}")
+
         user_credentials.access_token = data.get("access_token")
         user_credentials.refresh_token = data.get("refresh_token")
         user_credentials.access_expiry_time = unix_to_datetime(
