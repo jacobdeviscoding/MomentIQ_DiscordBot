@@ -132,6 +132,10 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
             logger.info(f"Created new creator with auth tokens: {creator}")
         else:
             logger.info(f"Updated auth tokens for creator {creator}")
+
+        # Sync to Replit DB
+        self._sync_creator_to_replit(creator)
+
         return creator
 
     @transaction.atomic
@@ -197,7 +201,19 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         )
 
         logger.info(f"Created new creator without user link: {creator_user_name}, Creator User ID: {creator_user_id}")
+
+        # Sync to Replit DB
+        self._sync_creator_to_replit(creator)
+
         return creator
+
+    def _sync_creator_to_replit(self, creator):
+        """Sync creator auth info to Replit DB (non-blocking)."""
+        try:
+            from tiktok.services.replit_sync import ReplitDBSyncService
+            ReplitDBSyncService().sync_creator_auth(creator)
+        except Exception as e:
+            logger.error(f"Failed to sync creator to Replit DB: {e}")
 
     def get_creator_info_by_discord_id(self, discord_id: str) -> dict:
         """
@@ -305,7 +321,19 @@ class SellerAuthService(TikTokAccessTokenRefreshService):
             logger.info(f"Created new seller auth info: {seller_auth_info}")
         else:
             logger.info(f"Updated seller auth info: {seller_auth_info}")
+
+        # Sync to Replit DB
+        self._sync_seller_to_replit(seller_auth_info)
+
         return seller_auth_info
+
+    def _sync_seller_to_replit(self, seller_auth_info):
+        """Sync seller auth info to Replit DB (non-blocking)."""
+        try:
+            from tiktok.services.replit_sync import ReplitDBSyncService
+            ReplitDBSyncService().sync_seller_auth(seller_auth_info)
+        except Exception as e:
+            logger.error(f"Failed to sync seller to Replit DB: {e}")
 
     def get_authorized_shops(self, access_token):
         """

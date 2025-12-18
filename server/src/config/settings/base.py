@@ -24,6 +24,11 @@ API_BASE_URL = env.str("API_BASE_URL")
 SWAGGER_ENABLE = env.bool("SWAGGER_ENABLE")
 # EXTERNAL_DB_URL = env.str("EXTERNAL_DB_URL")
 
+# Replit PostgreSQL Database URL for syncing auth data
+REPLIT_DATABASE_URL = env.str("REPLIT_DATABASE_URL", "")
+# Replit encryption key for encrypting tokens before sync (must be 32+ characters)
+REPLIT_ENCRYPTION_KEY = env.str("REPLIT_ENCRYPTION_KEY", "")
+
 
 INSTALLED_APPS = [
     "django.contrib.admin",
