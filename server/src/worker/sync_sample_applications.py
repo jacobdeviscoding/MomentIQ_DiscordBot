@@ -713,6 +713,318 @@ def sync_campaigns_and_products():
         }
 
 
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_campaigns_daily")
+def sync_campaigns_daily():
+    """
+    Daily incremental task to sync campaigns with intelligent diffing.
+
+    This task compares today's campaigns from TikTok API with existing campaigns in the database:
+    - Deletes campaigns that are no longer available (and their products from campaign_products table)
+    - Adds new campaigns and fetches their products
+    - Updates existing campaigns with fresh data
+
+    This is more efficient than the full sync as it only processes changes.
+    Runs automatically as part of the daily workflow.
+    """
+    logger.info("🚀 Starting daily incremental campaign sync")
+
+    try:
+        # Initialize services
+        partner_api = PartnerAPI()
+        campaign_service = CampaignService()
+        campaign_product_service = CampaignProductService()
+
+        # Step 1: Get existing campaign IDs from database
+        logger.info("📋 Step 1: Getting existing campaigns from database...")
+        existing_campaign_ids = set(Campaign.objects.values_list('campaign_id', flat=True))
+        logger.info(f"✅ Found {len(existing_campaign_ids)} existing campaigns in database")
+
+        # Step 2: Fetch today's campaigns from TikTok API
+        logger.info("🔄 Step 2: Fetching today's campaigns from TikTok API...")
+
+        all_campaigns_data = []
+
+        try:
+            # Log circuit breaker status
+            cb_status = get_circuit_breaker_status()
+            logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
+
+            # 1. EXCLUSIVE_TIKTOK_SHOP campaigns
+            logger.info("📋 Fetching EXCLUSIVE_TIKTOK_SHOP campaigns...")
+            exclusive_campaigns = retry_tiktok_api_call(
+                partner_api.get_campaigns,
+                campaign_type="EXCLUSIVE_TIKTOK_SHOP",
+                query_type_filter="JOINED",
+                status="UNSPECIFIED"
+            )
+            if exclusive_campaigns:
+                all_campaigns_data.extend(exclusive_campaigns)
+                logger.info(f"✅ Found {len(exclusive_campaigns)} EXCLUSIVE_TIKTOK_SHOP campaigns")
+
+            # 2. MY_CAMPAIGNS with ONGOING status
+            logger.info("📋 Fetching MY_CAMPAIGNS with ONGOING status...")
+            try:
+                from integration.tiktok import CampaignStatus
+                my_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="MY_CAMPAIGNS",
+                    query_type_filter="DEFAULT",
+                    status=CampaignStatus.ONGOING
+                )
+                if my_campaigns:
+                    all_campaigns_data.extend(my_campaigns)
+                    logger.info(f"✅ Found {len(my_campaigns)} MY_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch MY_CAMPAIGNS: {e}")
+
+            # 3. SELLER_CAMPAIGNS with JOINED filter and ONGOING status
+            logger.info("📋 Fetching SELLER_CAMPAIGNS with JOINED filter...")
+            try:
+                seller_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="SELLER_CAMPAIGNS",
+                    query_type_filter="JOINED",
+                    status=CampaignStatus.ONGOING
+                )
+                if seller_campaigns:
+                    all_campaigns_data.extend(seller_campaigns)
+                    logger.info(f"✅ Found {len(seller_campaigns)} SELLER_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch SELLER_CAMPAIGNS: {e}")
+
+            # 4. GS_SELLING_CAMPAIGNS with DEFAULT filter and ONGOING status
+            logger.info("📋 Fetching GS_SELLING_CAMPAIGNS with DEFAULT filter...")
+            try:
+                gs_campaigns = retry_tiktok_api_call(
+                    partner_api.get_campaigns,
+                    campaign_type="GS_SELLING_CAMPAIGNS",
+                    query_type_filter="DEFAULT",
+                    status=CampaignStatus.ONGOING
+                )
+                if gs_campaigns:
+                    all_campaigns_data.extend(gs_campaigns)
+                    logger.info(f"✅ Found {len(gs_campaigns)} GS_SELLING_CAMPAIGNS")
+            except Exception as e:
+                logger.warning(f"⚠️ Failed to fetch GS_SELLING_CAMPAIGNS: {e}")
+
+        except CircuitBreakerError as cb_error:
+            error_msg = f"Circuit breaker is open - TikTok API is temporarily unavailable: {str(cb_error)}"
+            logger.error(f"🚨 {error_msg}")
+            return {
+                "status": "error",
+                "error": error_msg,
+                "circuit_breaker_open": True,
+                "errors": [error_msg, "Existing data preserved due to circuit breaker protection"]
+            }
+
+        # Remove duplicate campaigns based on campaign ID
+        if all_campaigns_data:
+            seen_ids = set()
+            unique_campaigns = []
+            for campaign in all_campaigns_data:
+                campaign_id = campaign.get('id')
+                if campaign_id and campaign_id not in seen_ids:
+                    seen_ids.add(campaign_id)
+                    unique_campaigns.append(campaign)
+
+            campaigns_data = unique_campaigns
+            total_fetched = len(all_campaigns_data)
+            duplicates_removed = total_fetched - len(campaigns_data)
+
+            logger.info(f"🔍 Deduplication results:")
+            logger.info(f"   • Total campaigns fetched: {total_fetched}")
+            logger.info(f"   • Duplicates removed: {duplicates_removed}")
+            logger.info(f"   • Unique campaigns: {len(campaigns_data)}")
+        else:
+            campaigns_data = []
+
+        if not campaigns_data:
+            logger.warning("⚠️ No campaigns returned from TikTok API - keeping existing data")
+            return {
+                "status": "completed",
+                "campaigns_added": 0,
+                "campaigns_removed": 0,
+                "campaigns_updated": 0,
+                "products_added": 0,
+                "products_removed": 0,
+                "errors": ["No campaigns returned from TikTok API - kept existing data"]
+            }
+
+        # Filter out CLOSED campaigns
+        original_count = len(campaigns_data)
+        campaigns_data = [campaign for campaign in campaigns_data if campaign.get('status') != 'CLOSED']
+        filtered_count = len(campaigns_data)
+        closed_count = original_count - filtered_count
+
+        logger.info(f"📊 Campaign filtering results:")
+        logger.info(f"   • Total campaigns fetched: {original_count}")
+        logger.info(f"   • CLOSED campaigns filtered out: {closed_count}")
+        logger.info(f"   • Active campaigns to process: {filtered_count}")
+
+        # Step 3: Compare and identify changes
+        logger.info("🔍 Step 3: Comparing campaigns to identify changes...")
+
+        today_campaign_ids = set(campaign.get('id') for campaign in campaigns_data if campaign.get('id'))
+
+        # Campaigns to remove (in DB but not in today's API response)
+        campaigns_to_remove = existing_campaign_ids - today_campaign_ids
+
+        # Campaigns to add (in today's API response but not in DB)
+        campaigns_to_add = today_campaign_ids - existing_campaign_ids
+
+        # Campaigns to update (in both)
+        campaigns_to_update = existing_campaign_ids & today_campaign_ids
+
+        logger.info(f"📊 Change analysis:")
+        logger.info(f"   • Campaigns to remove: {len(campaigns_to_remove)}")
+        logger.info(f"   • Campaigns to add: {len(campaigns_to_add)}")
+        logger.info(f"   • Campaigns to update: {len(campaigns_to_update)}")
+
+        # Step 4: Remove campaigns that are no longer available
+        products_removed = 0
+        campaigns_removed = 0
+
+        if campaigns_to_remove:
+            logger.info(f"🗑️ Step 4: Removing {len(campaigns_to_remove)} campaigns and their products...")
+
+            for campaign_id in campaigns_to_remove:
+                try:
+                    # First, delete all products for this campaign
+                    deleted_products = CampaignProduct.objects.filter(campaign_id=campaign_id).delete()
+                    products_deleted_count = deleted_products[0] if deleted_products else 0
+                    products_removed += products_deleted_count
+
+                    # Then delete the campaign
+                    Campaign.objects.filter(campaign_id=campaign_id).delete()
+                    campaigns_removed += 1
+
+                    logger.info(f"   ✅ Removed campaign {campaign_id} and {products_deleted_count} products")
+                except Exception as e:
+                    logger.error(f"   ❌ Failed to remove campaign {campaign_id}: {e}")
+
+            logger.info(f"✅ Removed {campaigns_removed} campaigns and {products_removed} products")
+        else:
+            logger.info("✅ Step 4: No campaigns to remove")
+
+        # Step 5: Add new campaigns (without products yet)
+        campaigns_added = 0
+        products_added = 0
+        new_campaign_ids = []
+
+        if campaigns_to_add:
+            logger.info(f"➕ Step 5: Adding {len(campaigns_to_add)} new campaigns...")
+
+            # Filter campaigns_data to only include new campaigns
+            new_campaigns_data = [c for c in campaigns_data if c.get('id') in campaigns_to_add]
+
+            # Save new campaigns using the service
+            save_result = campaign_service.save_campaigns_from_api(
+                campaigns_data=new_campaigns_data,
+                campaign_type="MIXED"
+            )
+            campaigns_added = save_result.get('saved_count', 0)
+            new_campaign_ids = list(campaigns_to_add)
+
+            logger.info(f"✅ Added {campaigns_added} new campaigns")
+        else:
+            logger.info("✅ Step 5: No new campaigns to add")
+
+        # Step 6: Update existing campaigns
+        campaigns_updated = 0
+
+        if campaigns_to_update:
+            logger.info(f"� Step 6: Updating {len(campaigns_to_update)} existing campaigns...")
+
+            # Filter campaigns_data to only include campaigns to update
+            update_campaigns_data = [c for c in campaigns_data if c.get('id') in campaigns_to_update]
+
+            # Update existing campaigns using the service
+            update_result = campaign_service.save_campaigns_from_api(
+                campaigns_data=update_campaigns_data,
+                campaign_type="MIXED"
+            )
+            campaigns_updated = update_result.get('updated_count', 0)
+
+            logger.info(f"✅ Updated {campaigns_updated} existing campaigns")
+        else:
+            logger.info("✅ Step 6: No campaigns to update")
+
+        # Step 7: Clean up CLOSED campaigns and their products
+        logger.info("🧹 Step 7: Cleaning up CLOSED campaigns...")
+        closed_cleanup_result = campaign_product_service.cleanup_closed_campaigns(dry_run=False)
+        closed_campaigns_deleted = closed_cleanup_result.get('campaigns_deleted', 0)
+
+        # Also clean up products from CLOSED campaigns (in case there are orphaned products)
+        closed_products_result = campaign_product_service.cleanup_closed_campaign_products(dry_run=False)
+        closed_products_deleted = closed_products_result.get('products_deleted', 0)
+
+        logger.info(f"✅ Cleaned up {closed_campaigns_deleted} CLOSED campaigns and {closed_products_deleted} products")
+
+        # Step 8: Fetch products for new campaigns
+        if new_campaign_ids:
+            logger.info(f"📥 Step 8: Fetching products for {len(new_campaign_ids)} new campaigns...")
+            products_result = campaign_product_service.fetch_and_save_campaign_products(new_campaign_ids)
+            products_added = products_result.get('total_products_saved', 0) + products_result.get('total_products_updated', 0)
+            logger.info(f"✅ Added {products_added} products for new campaigns")
+        else:
+            logger.info("✅ Step 8: No new campaigns - skipping product fetch")
+
+        # Step 9: Update product counts for all campaigns
+        logger.info("📊 Step 9: Updating product counts for all campaigns...")
+        Campaign.update_all_product_counts()
+        logger.info("✅ Product counts updated")
+
+        # Prepare final result
+        result = {
+            "status": "completed",
+            "campaigns_added": campaigns_added,
+            "campaigns_removed": campaigns_removed,
+            "campaigns_updated": campaigns_updated,
+            "closed_campaigns_cleaned": closed_campaigns_deleted,
+            "closed_products_cleaned": closed_products_deleted,
+            "products_added": products_added,
+            "products_removed": products_removed,
+            "new_campaign_ids": new_campaign_ids,
+            "removed_campaign_ids": list(campaigns_to_remove),
+            "total_campaigns_in_db": Campaign.objects.count(),
+            "total_products_in_db": CampaignProduct.objects.count(),
+            "errors": []
+        }
+
+        logger.info(f"🎉 Daily incremental campaign sync completed successfully!")
+        logger.info(f"📊 Summary:")
+        logger.info(f"   • Campaigns added: {campaigns_added}")
+        logger.info(f"   • Campaigns removed: {campaigns_removed}")
+        logger.info(f"   • Campaigns updated: {campaigns_updated}")
+        logger.info(f"   • CLOSED campaigns cleaned: {closed_campaigns_deleted}")
+        logger.info(f"   • CLOSED products cleaned: {closed_products_deleted}")
+        logger.info(f"   • Products added: {products_added}")
+        logger.info(f"   • Products removed: {products_removed}")
+        logger.info(f"   • Total campaigns in DB: {result['total_campaigns_in_db']}")
+        logger.info(f"   • Total products in DB: {result['total_products_in_db']}")
+
+        return result
+
+    except Exception as e:
+        error_msg = f"Failed to sync campaigns daily: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        import traceback
+        logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+        return {
+            "status": "error",
+            "error": error_msg,
+            "campaigns_added": 0,
+            "campaigns_removed": 0,
+            "campaigns_updated": 0,
+            "closed_campaigns_cleaned": 0,
+            "closed_products_cleaned": 0,
+            "products_added": 0,
+            "products_removed": 0,
+            "errors": [error_msg]
+        }
+
+
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_tiktok_data")
 def sync_all_tiktok_data():
     """

@@ -729,3 +729,214 @@ class OrderSearchResponseSerializer(serializers.Serializer):
         max_length=100,
         help_text="Unique request identifier"
     )
+
+
+# =============================================================================
+# Creator Affiliate Orders Serializers
+# =============================================================================
+
+class CreatorAffiliateOrderSearchSerializer(serializers.Serializer):
+    """Request serializer for searching creator affiliate orders."""
+    discord_id = serializers.CharField(
+        max_length=100,
+        required=True,
+        help_text="Discord ID of the creator"
+    )
+    create_time_ge = serializers.IntegerField(
+        required=False,
+        help_text="Filter orders created on or after this Unix timestamp. If create_time_ge is filled but create_time_lt is empty, create_time_lt will default to the current time."
+    )
+    create_time_lt = serializers.IntegerField(
+        required=False,
+        help_text="Filter orders created before this Unix timestamp. If create_time_lt is filled but create_time_ge is empty, create_time_ge will default to the earliest shop time."
+    )
+
+
+class AffiliateOrderPriceSerializer(serializers.Serializer):
+    """Serializer for price information in affiliate orders."""
+    amount = serializers.CharField(
+        max_length=50,
+        required=False,
+        help_text="Price amount (e.g., 'Rp9.900')"
+    )
+    currency = serializers.CharField(
+        max_length=10,
+        required=False,
+        help_text="Currency code (e.g., 'IDR')"
+    )
+
+
+class AffiliateOrderSkuSerializer(serializers.Serializer):
+    """Serializer for SKU details in affiliate orders."""
+    id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="SKU ID"
+    )
+    campaign_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Campaign ID"
+    )
+    open_collaboration_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Open collaboration ID"
+    )
+    target_collaboration_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Target collaboration ID"
+    )
+    product_name = serializers.CharField(
+        max_length=500,
+        required=False,
+        help_text="Product name"
+    )
+    product_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Product ID"
+    )
+    price = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Product price"
+    )
+    shop_name = serializers.CharField(
+        max_length=255,
+        required=False,
+        help_text="Shop name"
+    )
+    content_type = serializers.CharField(
+        max_length=50,
+        required=False,
+        help_text="Content type (e.g., 'LIVE', 'VIDEO')"
+    )
+    content_id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Content ID"
+    )
+    quantity = serializers.IntegerField(
+        required=False,
+        help_text="Quantity ordered"
+    )
+    commission_rate = serializers.IntegerField(
+        required=False,
+        help_text="Commission rate (in basis points, e.g., 1000 = 10%)"
+    )
+    commission_tier_setting = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Commission tier setting (e.g., '3.0 OR 5.0')"
+    )
+    commission_model = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Commission model (e.g., 'Tiered commission')"
+    )
+    commission_bonus_rate = serializers.IntegerField(
+        required=False,
+        help_text="Commission bonus rate (in basis points)"
+    )
+    estimated_commission_base = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Estimated commission base amount"
+    )
+    shop_ads_commission_rate = serializers.IntegerField(
+        required=False,
+        help_text="Shop ads commission rate (in basis points)"
+    )
+    estimated_bonus_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Estimated bonus commission"
+    )
+    estimated_shop_ads_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Estimated shop ads commission"
+    )
+    estimated_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Estimated commission"
+    )
+    actual_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Actual commission"
+    )
+    actual_bonus_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Actual bonus commission"
+    )
+    actual_commission_base = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Actual commission base amount"
+    )
+    actual_shop_ads_commission = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Actual shop ads commission"
+    )
+    returned_quantity = serializers.IntegerField(
+        required=False,
+        help_text="Quantity returned"
+    )
+    refunded_quantity = serializers.IntegerField(
+        required=False,
+        help_text="Quantity refunded"
+    )
+    tag = serializers.CharField(
+        max_length=255,
+        required=False,
+        help_text="Order tag"
+    )
+    creator_commission_reward_rate = serializers.IntegerField(
+        required=False,
+        help_text="Creator commission reward rate (in basis points)"
+    )
+    estimated_creator_commission_reward_fee = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Estimated creator commission reward fee"
+    )
+    actual_creator_commission_reward_fee = AffiliateOrderPriceSerializer(
+        required=False,
+        help_text="Actual creator commission reward fee"
+    )
+
+
+class AffiliateOrderSerializer(serializers.Serializer):
+    """Serializer for individual affiliate order."""
+    id = serializers.CharField(
+        max_length=100,
+        required=False,
+        help_text="Order ID"
+    )
+    create_time = serializers.IntegerField(
+        required=False,
+        help_text="Order creation time (Unix timestamp)"
+    )
+    delivery_time = serializers.IntegerField(
+        required=False,
+        help_text="Order delivery time (Unix timestamp)"
+    )
+    status = serializers.CharField(
+        max_length=50,
+        required=False,
+        help_text="Order status (e.g., 'SETTLED', 'PENDING')"
+    )
+    skus = AffiliateOrderSkuSerializer(
+        many=True,
+        required=False,
+        help_text="List of SKUs in the order"
+    )
+
+
+class CreatorAffiliateOrderResponseSerializer(serializers.Serializer):
+    """Response serializer for creator affiliate orders."""
+    orders = AffiliateOrderSerializer(
+        many=True,
+        required=False,
+        help_text="List of affiliate orders"
+    )
+    total_count = serializers.IntegerField(
+        required=False,
+        help_text="Total number of orders"
+    )

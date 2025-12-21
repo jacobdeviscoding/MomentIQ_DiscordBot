@@ -1,5 +1,5 @@
 from django.urls import path
-from .campaigns import GetCampaignsView, GetCampaignProductsView, GetAllCampaignsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView, BulkCommissionRateCalculationView, DeleteCampaignProductsView
+from .campaigns import GetCampaignsView, GetCampaignProductsView, GetAllCampaignsView, SyncAllCampaignsView, SyncAllCampaignProductsView, SyncExclusiveTikTokShopProductsView, SyncSellerCampaignsProductsView, SyncGSSellingCampaignsProductsView, SyncOtherCampaignTypesProductsView, MatchSampleProductsView, GenerateAffiliateLinkView, GetAllCampaignProductsView, CleanupDuplicateCampaignProductsView, CleanupClosedCampaignProductsView, CleanupClosedCampaignsView, CleanupAllClosedDataView, SyncSingleCampaignProductsView, ClearAllCampaignProductsView, TimeoutCampaignsListView, RetryTimeoutCampaignsView, UpdateCampaignProductCountsView, CircuitBreakerStatusView, CircuitBreakerResetView, CleanupNonApprovedProductsView, BulkCommissionRateCalculationView, DeleteCampaignProductsView, SyncCampaignsDailyView
 # REMOVED APIs: SyncAllCampaignProductsAsyncView, GetAsyncTaskStatusView, GetBlacklistedCampaignsView
 from .category_assets import GetAndSaveCategoryAssetsView, GetSavedCategoryAssetsView
 
@@ -163,5 +163,10 @@ urlpatterns = [
         "campaigns/products/delete/",
         DeleteCampaignProductsView.as_view(),
         name="partner_delete_campaign_products",
+    ),
+    path(
+        "campaigns/sync-daily/",
+        SyncCampaignsDailyView.as_view(),
+        name="partner_sync_campaigns_daily",
     ),
 ]

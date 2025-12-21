@@ -3,6 +3,7 @@ from worker.sync_sample_applications import (
     sync_creator_sample_applications,
     sync_all_showcase_products,
     sync_campaigns_and_products,
+    sync_campaigns_daily,
     sync_all_tiktok_data,
     sync_campaign_products_async,
     collect_daily_metrics
@@ -15,6 +16,7 @@ __all__ = [
     "sync_creator_sample_applications",
     "sync_all_showcase_products",
     "sync_campaigns_and_products",
+    "sync_campaigns_daily",
     "sync_campaign_products_async",
     "collect_daily_metrics",
     "update_creator_metrics",

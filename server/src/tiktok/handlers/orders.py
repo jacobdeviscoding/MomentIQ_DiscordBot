@@ -3,8 +3,12 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from integration.tiktok import SellerAPI
-from tiktok.serializers.orders import OrderSearchSerializer
+from integration.tiktok import SellerAPI, CreatorAPI
+from tiktok.serializers.orders import (
+    OrderSearchSerializer,
+    CreatorAffiliateOrderSearchSerializer,
+    CreatorAffiliateOrderResponseSerializer
+)
 from tiktok.services.user import UserService
 from tiktok.commons import prepare_creator_auth_link
 
@@ -97,6 +101,90 @@ class OrderHandler(ResponseMixin):
             )
         except Exception as e:
             logger.error(f"Error in search_orders: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+
+class CreatorAffiliateOrderHandler(ResponseMixin):
+    """Handler for creator affiliate orders."""
+
+    def __init__(self) -> None:
+        self.creator_api = CreatorAPI()
+
+    def search_affiliate_orders(self, request):
+        """
+        Search affiliate orders for a TikTok creator.
+
+        Args:
+            request: HTTP request containing discord_id and optional time filters
+
+        Returns:
+            Response with affiliate orders data or error
+        """
+        try:
+            serializer = CreatorAffiliateOrderSearchSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+
+            discord_id = serializer.validated_data.get("discord_id")
+            create_time_ge = serializer.validated_data.get("create_time_ge")
+            create_time_lt = serializer.validated_data.get("create_time_lt")
+
+            # Check if user exists and is authenticated
+            if not UserService().check_if_user_exists(discord_id):
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="Please Auth the creator with TikTok App first.",
+                )
+
+            # Call the TikTok API
+            result = self.creator_api.search_affiliate_orders(
+                discord_id=discord_id,
+                create_time_ge=create_time_ge,
+                create_time_lt=create_time_lt
+            )
+
+            # Extract order IDs for logging and response
+            order_ids = []
+            orders = result.get("orders", [])
+
+            for order in orders:
+                if isinstance(order, dict) and 'id' in order:
+                    order_ids.append(order['id'])
+
+            logger.info(f"Successfully searched affiliate orders for creator {discord_id}")
+            logger.info(f"Found {len(order_ids)} affiliate orders with IDs: {order_ids}")
+
+            # Serialize the response
+            response_serializer = CreatorAffiliateOrderResponseSerializer(data=result)
+            if response_serializer.is_valid():
+                return self.success_response(
+                    data=response_serializer.validated_data,
+                    message=f"Affiliate orders retrieved successfully. Found {len(order_ids)} orders with IDs: {', '.join(order_ids) if order_ids else 'None'}"
+                )
+            else:
+                logger.error(f"Response serialization error: {response_serializer.errors}")
+                return self.success_response(
+                    data=result,
+                    message=f"Affiliate orders retrieved successfully (raw data). Found {len(order_ids)} orders."
+                )
+
+        except ValidationError as e:
+            logger.error(f"Validation error in search_affiliate_orders: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"validation_error": str(e)},
+            )
+        except Exception as e:
+            logger.error(f"Error in search_affiliate_orders: {str(e)}")
             return Response(
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
