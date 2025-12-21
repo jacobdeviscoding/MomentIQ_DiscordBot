@@ -70,6 +70,12 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="0", hour="9", day_of_week="0"),  # Every Sunday at GMT+0 09:00 AM
         "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
+    # Daily incremental campaign sync - compares and updates campaigns
+    "sync_campaigns_daily": {
+        "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_daily",
+        "schedule": crontab(minute="30", hour="2"),  # Daily at GMT+0 02:30 AM (after all other sync tasks)
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
+    },
     # "sync_campaigns_and_products": {
     #     "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products",
     #     "schedule": crontab(minute="10", hour="0"),  # Daily at GMT+0 00:10 AM (10 minutes after showcase sync)

@@ -2960,3 +2960,85 @@ class DeleteCampaignProductsView(APIView):
         """
         handler = CampaignHandler()
         return handler.delete_campaign_products(request)
+
+
+class SyncCampaignsDailyView(APIView):
+    """
+    Trigger daily incremental campaign sync.
+
+    This endpoint compares today's campaigns from TikTok API with existing campaigns:
+    - Deletes campaigns that are no longer available (and their products)
+    - Adds new campaigns and fetches their products
+    - Updates existing campaigns with fresh data
+
+    This is more efficient than the full sync as it only processes changes.
+    """
+    permission_classes = [AllowAny]
+
+    class EmptySerializer(serializers.Serializer):
+        pass
+    serializer_class = EmptySerializer
+
+    @extend_schema(
+        tags=[TIKTOK_CAMPAIGNS],
+        operation_id="tt_partner_sync_campaigns_daily",
+        summary="🔄 Sync Campaigns Daily (Incremental)",
+        description="""
+        **Daily Incremental Campaign Sync**
+
+        This endpoint performs an intelligent diff-based sync:
+
+        1. **Fetches today's campaigns** from TikTok API (all 4 sources)
+        2. **Compares** with existing campaigns in database
+        3. **Removes** campaigns no longer available (and their products)
+        4. **Adds** new campaigns and fetches their products
+        5. **Updates** existing campaigns with fresh data
+
+        **Benefits over full sync:**
+        - More efficient - only processes changes
+        - Preserves existing product data for unchanged campaigns
+        - Provides detailed change tracking
+
+        **Scheduled:** Runs automatically daily at GMT+0 02:30 AM (prod) / 05:30 AM (dev)
+        """,
+        responses={
+            200: OpenApiResponse(
+                description="✅ Daily sync completed successfully",
+                examples={
+                    "application/json": {
+                        "success": True,
+                        "data": {
+                            "status": "completed",
+                            "campaigns_added": 5,
+                            "campaigns_removed": 2,
+                            "campaigns_updated": 43,
+                            "products_added": 1250,
+                            "products_removed": 500,
+                            "new_campaign_ids": ["123", "456", "789"],
+                            "removed_campaign_ids": ["111", "222"],
+                            "total_campaigns_in_db": 50,
+                            "total_products_in_db": 15000
+                        },
+                        "message": "Daily incremental campaign sync completed"
+                    }
+                }
+            ),
+            500: OpenApiResponse(
+                description="❌ Internal server error during sync",
+                examples={
+                    "application/json": {
+                        "success": False,
+                        "errors": {"error": "TikTok API connection failed"},
+                        "message": "Daily campaign sync failed"
+                    }
+                }
+            ),
+        },
+    )
+    def post(self, request):
+        """
+        🔄 Sync Campaigns Daily (Incremental)
+
+        Performs intelligent diff-based sync comparing today's campaigns with existing data.
+        """
+        return CampaignHandler().sync_campaigns_daily(request)

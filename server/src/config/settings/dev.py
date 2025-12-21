@@ -38,10 +38,18 @@ CELERY_BEAT_SCHEDULE = {
     },
     "sync_all_sample_applications": {
         "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
-        "schedule": crontab(minute="0", hour="3"),  # Daily at GMT+0 01:00 AM (1 hour after showcase sync)
+        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 01:00 AM (1 hour after showcase sync)
         # For testing: uncomment next line to run every 2 minutes
         # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
+    },
+    # Daily incremental campaign sync - compares and updates campaigns
+    "sync_campaigns_daily": {
+        "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_daily",
+        "schedule": crontab(minute="0", hour="4"),  # Daily at GMT+0 05:30 AM (after all other sync tasks)
+        # For testing: uncomment next line to run every 10 minutes
+        # "schedule": crontab(minute="*/10"),  # Every 10 minutes for testing
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
     "match_sample_products": {
         "task": f"{CeleryQueue.DEFAULT}:match_sample_products",

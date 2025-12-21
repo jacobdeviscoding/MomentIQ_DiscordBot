@@ -403,6 +403,88 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to search sample applications: {str(e)}")
 
+    def search_affiliate_orders(
+        self,
+        discord_id: str,
+        create_time_ge: Optional[int] = None,
+        create_time_lt: Optional[int] = None
+    ) -> Dict[str, Any]:
+        """
+        Search affiliate orders for a TikTok creator.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            create_time_ge: Filter orders created on or after this Unix timestamp.
+            create_time_lt: Filter orders created before this Unix timestamp.
+
+        Returns:
+            Dict containing the API response with affiliate orders
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self._set_user_from_discord_id(discord_id)
+
+            affiliate_orders_url = (
+                f"{self.BASE_URL}affiliate_creator/202410/orders/search"
+            )
+            orders = []
+            next_page_token = None
+
+            while True:
+                # Build the request payload
+                payload = {}
+                if create_time_ge is not None:
+                    payload["create_time_ge"] = create_time_ge
+                if create_time_lt is not None:
+                    payload["create_time_lt"] = create_time_lt
+
+                # Build additional parameters for URL (pagination goes here)
+                additional_params = {"page_size": 20}
+                if next_page_token:
+                    additional_params["page_token"] = next_page_token
+
+                payload_json = json.dumps(payload, separators=(",", ":"))
+
+                signed_url = self.get_signed_url(
+                    base_url=affiliate_orders_url,
+                    body=payload_json,
+                    additional_params=additional_params,
+                )
+
+                response = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=self.base_headers,
+                    data=payload_json,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                response_json = response.json()
+                response_data = response_json.get("data", {})
+
+                # Extract orders from response
+                page_orders = response_data.get("orders", [])
+                orders.extend(page_orders)
+
+                # Check for next page
+                next_page_token = response_data.get("next_page_token")
+                if not next_page_token:
+                    break
+
+                logger.debug(f"Fetching next page with token: {next_page_token}")
+
+            logger.debug(f"Total affiliate orders found: {len(orders)}")
+
+            return {
+                "orders": orders,
+                "total_count": len(orders)
+            }
+
+        except Exception as e:
+            raise RequestException(f"Failed to search affiliate orders: {str(e)}")
+
 
 class SellerAPI(TikTokAuthMixin):
     """API client for TikTok Seller operations."""

@@ -1816,3 +1816,54 @@ class CampaignHandler(ResponseMixin):
                 errors={"error": str(e)},
                 message=f"Failed to delete campaign products for campaign {campaign_id}"
             )
+
+    def sync_campaigns_daily(self, request):
+        """
+        Trigger daily incremental campaign sync.
+
+        This method compares today's campaigns from TikTok API with existing campaigns:
+        - Deletes campaigns that are no longer available (and their products)
+        - Adds new campaigns and fetches their products
+        - Updates existing campaigns with fresh data
+        """
+        logger.info("🚀 Starting daily incremental campaign sync via API")
+
+        try:
+            from tiktok.tasks import sync_campaigns_daily as sync_campaigns_daily_task
+
+            # Execute the task synchronously for API call
+            result = sync_campaigns_daily_task()
+
+            if result.get('status') == 'completed':
+                return Response(
+                    success=True,
+                    status_code=status.HTTP_200_OK,
+                    data=result,
+                    message="Daily incremental campaign sync completed successfully"
+                )
+            elif result.get('status') == 'error':
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    errors={"error": result.get('error', 'Unknown error')},
+                    message="Daily campaign sync failed"
+                )
+            else:
+                return Response(
+                    success=True,
+                    status_code=status.HTTP_200_OK,
+                    data=result,
+                    message="Daily campaign sync completed with warnings"
+                )
+
+        except Exception as e:
+            logger.error(f"❌ Error during daily campaign sync: {str(e)}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
+
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+                message="Failed to execute daily campaign sync"
+            )
