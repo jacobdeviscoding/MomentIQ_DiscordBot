@@ -454,6 +454,9 @@ def sync_campaigns_and_products():
                 status="UNSPECIFIED"  # String value for EXCLUSIVE_TIKTOK_SHOP
             )
             if exclusive_campaigns:
+                # Add campaign_type to each campaign for proper categorization
+                for campaign in exclusive_campaigns:
+                    campaign['campaign_type'] = 'EXCLUSIVE_TIKTOK_SHOP'
                 all_campaigns_data.extend(exclusive_campaigns)
                 logger.info(f"✅ Found {len(exclusive_campaigns)} EXCLUSIVE_TIKTOK_SHOP campaigns")
 
@@ -468,6 +471,9 @@ def sync_campaigns_and_products():
                     status=CampaignStatus.ONGOING
                 )
                 if my_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in my_campaigns:
+                        campaign['campaign_type'] = 'MY_CAMPAIGNS'
                     all_campaigns_data.extend(my_campaigns)
                     logger.info(f"✅ Found {len(my_campaigns)} MY_CAMPAIGNS")
             except Exception as e:
@@ -483,6 +489,9 @@ def sync_campaigns_and_products():
                     status=CampaignStatus.ONGOING
                 )
                 if seller_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in seller_campaigns:
+                        campaign['campaign_type'] = 'SELLER_CAMPAIGNS'
                     all_campaigns_data.extend(seller_campaigns)
                     logger.info(f"✅ Found {len(seller_campaigns)} SELLER_CAMPAIGNS")
             except Exception as e:
@@ -498,6 +507,9 @@ def sync_campaigns_and_products():
                     status=CampaignStatus.ONGOING
                 )
                 if gs_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in gs_campaigns:
+                        campaign['campaign_type'] = 'GS_SELLING_CAMPAIGNS'
                     all_campaigns_data.extend(gs_campaigns)
                     logger.info(f"✅ Found {len(gs_campaigns)} GS_SELLING_CAMPAIGNS")
             except Exception as e:
@@ -758,6 +770,9 @@ def sync_campaigns_daily():
                 status="UNSPECIFIED"
             )
             if exclusive_campaigns:
+                # Add campaign_type to each campaign for proper categorization
+                for campaign in exclusive_campaigns:
+                    campaign['campaign_type'] = 'EXCLUSIVE_TIKTOK_SHOP'
                 all_campaigns_data.extend(exclusive_campaigns)
                 logger.info(f"✅ Found {len(exclusive_campaigns)} EXCLUSIVE_TIKTOK_SHOP campaigns")
 
@@ -772,6 +787,9 @@ def sync_campaigns_daily():
                     status=CampaignStatus.ONGOING
                 )
                 if my_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in my_campaigns:
+                        campaign['campaign_type'] = 'MY_CAMPAIGNS'
                     all_campaigns_data.extend(my_campaigns)
                     logger.info(f"✅ Found {len(my_campaigns)} MY_CAMPAIGNS")
             except Exception as e:
@@ -787,6 +805,9 @@ def sync_campaigns_daily():
                     status=CampaignStatus.ONGOING
                 )
                 if seller_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in seller_campaigns:
+                        campaign['campaign_type'] = 'SELLER_CAMPAIGNS'
                     all_campaigns_data.extend(seller_campaigns)
                     logger.info(f"✅ Found {len(seller_campaigns)} SELLER_CAMPAIGNS")
             except Exception as e:
@@ -802,6 +823,9 @@ def sync_campaigns_daily():
                     status=CampaignStatus.ONGOING
                 )
                 if gs_campaigns:
+                    # Add campaign_type to each campaign for proper categorization
+                    for campaign in gs_campaigns:
+                        campaign['campaign_type'] = 'GS_SELLING_CAMPAIGNS'
                     all_campaigns_data.extend(gs_campaigns)
                     logger.info(f"✅ Found {len(gs_campaigns)} GS_SELLING_CAMPAIGNS")
             except Exception as e:
