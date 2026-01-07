@@ -880,7 +880,7 @@ async function createAndSendEmbed(
 
       validProducts.forEach((product, index) => {
         // Format: Product Title, Price, Earn, Rating with sold count
-        let productInfo = `\n`;
+        let productInfo = `${product.name}\n`;
         if (product.price) productInfo += `Price: ${product.price}\n`;
         if (product.commission) productInfo += `Earn: ${product.commission} 💸\n`;
 
