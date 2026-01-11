@@ -381,22 +381,22 @@ class CreatorDMService:
 
         embed = {
             "title": f"📈 Weekly Report ({week_start_str} - {week_end_str})",
-            "description": f"{performance_emoji} **{performance_text}**\n\nHere's your weekly showcase performance summary:",
+            "description": f"{performance_emoji} **{performance_text}**\n\nHere's your weekly showcase optimization summary:",
             "color": 0x5865F2,  # Discord blurple
             "fields": [
                 {
-                    "name": "🔄 Showcase Updates",
-                    "value": f"**{update_count}** products optimized",
+                    "name": "🔄 Products Optimized",
+                    "value": f"**{update_count}** upgraded to higher commission",
                     "inline": True
                 },
                 {
-                    "name": "💰 GMV Generated",
+                    "name": "💰 GMV from Optimized Products",
                     "value": f"**${gmv:,.2f}**",
                     "inline": True
                 }
             ],
             "footer": {
-                "text": "MomentIQ • Weekly Performance Report"
+                "text": "MomentIQ • Weekly Optimization Report"
             },
             "timestamp": timezone.now().isoformat()
         }
@@ -405,7 +405,7 @@ class CreatorDMService:
         if update_count > 0:
             avg_gmv_per_product = gmv / update_count if update_count > 0 else Decimal('0')
             embed["fields"].append({
-                "name": "📊 Avg GMV per Product",
+                "name": "📊 Avg GMV per Optimized Product",
                 "value": f"**${avg_gmv_per_product:,.2f}**",
                 "inline": True
             })
