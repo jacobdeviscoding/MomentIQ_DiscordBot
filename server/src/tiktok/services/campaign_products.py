@@ -763,41 +763,61 @@ class CampaignProductService:
 
     def fetch_and_save_products_for_campaign(self, campaign_id: str, **api_params) -> Dict[str, Any]:
         """
-        Fetch and save products for a single campaign with specific API parameters.
+        Fetch and save products for a single campaign using the same logic as
+        sync_single_campaign_products API (handles all pages and problematic campaigns).
 
         Args:
             campaign_id: The campaign ID to fetch products for
-            **api_params: API parameters like query_type_filter, status, etc.
+            **api_params: API parameters like query_type_filter, status, etc. (for logging only)
 
         Returns:
             Dict with success status, products_saved, products_updated, and error info
         """
+        import time
+
         try:
-            logger.info(f"🎯 Fetching products for campaign {campaign_id}")
+            logger.info(f"🎯 Fetching ALL pages of products for campaign {campaign_id}")
             logger.info(f"📋 Campaign filtering was done with params: {api_params} (these don't affect product fetching)")
 
-            # Use the TikTok API to get campaign products
-            # Note: get_campaign_products only accepts campaign_id and product filters
-            # The query_type_filter and status parameters are for campaigns API, not products API
-            from utils.api_retry import retry_tiktok_campaign_products_call
+            start_time = time.time()
 
-            products_data = retry_tiktok_campaign_products_call(
-                self.partner_api.get_campaign_products,
-                campaign_id=campaign_id
-                # Don't pass api_params here - they're not valid for get_campaign_products
-            )
+            # Initialize variables
+            is_partial_result = False
+            timeout_reason = None
+            total_pages = "N/A"
+
+            # Check if this campaign is in the problematic campaigns list
+            if campaign_id in self.PROBLEMATIC_CAMPAIGNS:
+                failure_count = self.PROBLEMATIC_CAMPAIGNS[campaign_id]
+                logger.info(f"🔄 Campaign {campaign_id} is in problematic list (failures: {failure_count}) - using small page strategy")
+                products_data = self._get_campaign_products_with_small_pages(campaign_id, initial_page_size=50)
+            else:
+                # Use the method that fetches ALL pages and returns request_id
+                result = self.partner_api.get_campaign_products_with_request_id(
+                    campaign_id=campaign_id
+                )
+                products_data = result["products"]
+                total_pages = result["total_pages"]
+                is_partial_result = result.get("partial_result", False)
+                timeout_reason = result.get("timeout_reason", None)
+
+            processing_time = time.time() - start_time
 
             if products_data:
                 # Save products to database
                 save_result = self.save_products_from_api(campaign_id, products_data)
 
-                logger.info(f"✅ Campaign {campaign_id}: {save_result['saved_count']} new, {save_result['updated_count']} updated")
+                logger.info(f"✅ Campaign {campaign_id}: {save_result['saved_count']} new, {save_result['updated_count']} updated (pages: {total_pages}, time: {processing_time:.2f}s)")
 
                 return {
                     "success": True,
                     "products_saved": save_result['saved_count'],
                     "products_updated": save_result['updated_count'],
                     "total_products": len(products_data),
+                    "total_pages": total_pages,
+                    "processing_time": round(processing_time, 2),
+                    "partial_result": is_partial_result,
+                    "timeout_reason": timeout_reason,
                     "errors": save_result.get('errors', [])
                 }
             else:
@@ -807,12 +827,16 @@ class CampaignProductService:
                     "products_saved": 0,
                     "products_updated": 0,
                     "total_products": 0,
+                    "total_pages": total_pages,
+                    "processing_time": round(processing_time, 2),
                     "errors": []
                 }
 
         except Exception as e:
             error_msg = f"Failed to fetch products for campaign {campaign_id}: {str(e)}"
             logger.error(f"❌ {error_msg}")
+            import traceback
+            logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
             return {
                 "success": False,
                 "products_saved": 0,
