@@ -418,7 +418,7 @@ class CreatorAPI(TikTokAuthMixin):
             create_time_lt: Filter orders created before this Unix timestamp.
 
         Returns:
-            Dict containing the API response with affiliate orders
+            Dict containing the full API response with affiliate orders
 
         Raises:
             RequestException: If the API request fails
@@ -431,6 +431,8 @@ class CreatorAPI(TikTokAuthMixin):
             )
             orders = []
             next_page_token = None
+            last_response_json = None
+            api_total_count = 0
 
             while True:
                 # Build the request payload
@@ -461,8 +463,12 @@ class CreatorAPI(TikTokAuthMixin):
                     timeout=30,
                 )
                 response.raise_for_status()
-                response_json = response.json()
-                response_data = response_json.get("data", {})
+                last_response_json = response.json()
+                response_data = last_response_json.get("data", {})
+
+                # Get total_count from first response (TikTok returns total across all pages)
+                if api_total_count == 0:
+                    api_total_count = response_data.get("total_count", 0)
 
                 # Extract orders from response
                 page_orders = response_data.get("orders", [])
@@ -477,9 +483,15 @@ class CreatorAPI(TikTokAuthMixin):
 
             logger.debug(f"Total affiliate orders found: {len(orders)}")
 
+            # Return full response structure matching TikTok API format
             return {
-                "orders": orders,
-                "total_count": len(orders)
+                "code": last_response_json.get("code", 0) if last_response_json else 0,
+                "message": last_response_json.get("message", "Success") if last_response_json else "Success",
+                "request_id": last_response_json.get("request_id", "") if last_response_json else "",
+                "data": {
+                    "orders": orders,
+                    "total_count": api_total_count if api_total_count > 0 else len(orders)
+                }
             }
 
         except Exception as e:
