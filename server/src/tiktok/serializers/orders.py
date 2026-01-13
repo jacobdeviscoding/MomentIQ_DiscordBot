@@ -750,6 +750,11 @@ class CreatorAffiliateOrderSearchSerializer(serializers.Serializer):
         required=False,
         help_text="Filter orders created before this Unix timestamp. If create_time_lt is filled but create_time_ge is empty, create_time_ge will default to the earliest shop time."
     )
+    status = serializers.ChoiceField(
+        choices=["SETTLED", "PENDING", "CANCELLED"],
+        required=False,
+        help_text="Filter by order status. Valid values: SETTLED (paid), PENDING (pending), CANCELLED. If not provided, returns all statuses."
+    )
 
 
 class AffiliateOrderPriceSerializer(serializers.Serializer):

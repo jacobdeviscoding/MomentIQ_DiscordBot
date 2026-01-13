@@ -136,6 +136,7 @@ class CreatorAffiliateOrderHandler(ResponseMixin):
             discord_id = serializer.validated_data.get("discord_id")
             create_time_ge = serializer.validated_data.get("create_time_ge")
             create_time_lt = serializer.validated_data.get("create_time_lt")
+            status = serializer.validated_data.get("status")
 
             # Check if user exists and is authenticated
             if not UserService().check_if_user_exists(discord_id):
@@ -148,7 +149,8 @@ class CreatorAffiliateOrderHandler(ResponseMixin):
             result = self.creator_api.search_affiliate_orders(
                 discord_id=discord_id,
                 create_time_ge=create_time_ge,
-                create_time_lt=create_time_lt
+                create_time_lt=create_time_lt,
+                status=status
             )
 
             # Handle None result
