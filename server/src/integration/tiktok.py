@@ -407,7 +407,8 @@ class CreatorAPI(TikTokAuthMixin):
         self,
         discord_id: str,
         create_time_ge: Optional[int] = None,
-        create_time_lt: Optional[int] = None
+        create_time_lt: Optional[int] = None,
+        status: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Search affiliate orders for a TikTok creator.
@@ -416,6 +417,8 @@ class CreatorAPI(TikTokAuthMixin):
             discord_id: The Discord ID of the user.
             create_time_ge: Filter orders created on or after this Unix timestamp.
             create_time_lt: Filter orders created before this Unix timestamp.
+            status: Filter by order status. Valid values: SETTLED, PENDING, CANCELLED.
+                    If not provided, returns all statuses.
 
         Returns:
             Dict containing the full API response with affiliate orders
@@ -441,6 +444,8 @@ class CreatorAPI(TikTokAuthMixin):
                     payload["create_time_ge"] = create_time_ge
                 if create_time_lt is not None:
                     payload["create_time_lt"] = create_time_lt
+                if status is not None:
+                    payload["status"] = status
 
                 # Build additional parameters for URL (pagination goes here)
                 additional_params = {"page_size": 20}
