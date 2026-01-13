@@ -151,9 +151,23 @@ class CreatorAffiliateOrderHandler(ResponseMixin):
                 create_time_lt=create_time_lt
             )
 
+            # Handle None result
+            if result is None:
+                logger.warning(f"TikTok API returned None for creator {discord_id}")
+                return self.success_response(
+                    data={
+                        "code": 0,
+                        "message": "Success",
+                        "request_id": "",
+                        "data": {"orders": [], "total_count": 0}
+                    },
+                    message="No affiliate orders found (API returned empty response)"
+                )
+
             # Extract order IDs for logging and response
             order_ids = []
-            orders = result.get("orders", [])
+            data = result.get("data", {}) if isinstance(result, dict) else {}
+            orders = data.get("orders", []) if isinstance(data, dict) else []
 
             for order in orders:
                 if isinstance(order, dict) and 'id' in order:
@@ -162,19 +176,11 @@ class CreatorAffiliateOrderHandler(ResponseMixin):
             logger.info(f"Successfully searched affiliate orders for creator {discord_id}")
             logger.info(f"Found {len(order_ids)} affiliate orders with IDs: {order_ids}")
 
-            # Serialize the response
-            response_serializer = CreatorAffiliateOrderResponseSerializer(data=result)
-            if response_serializer.is_valid():
-                return self.success_response(
-                    data=response_serializer.validated_data,
-                    message=f"Affiliate orders retrieved successfully. Found {len(order_ids)} orders with IDs: {', '.join(order_ids) if order_ids else 'None'}"
-                )
-            else:
-                logger.error(f"Response serialization error: {response_serializer.errors}")
-                return self.success_response(
-                    data=result,
-                    message=f"Affiliate orders retrieved successfully (raw data). Found {len(order_ids)} orders."
-                )
+            # Return full TikTok API response structure
+            return self.success_response(
+                data=result,
+                message=f"Affiliate orders retrieved successfully. Found {len(order_ids)} orders."
+            )
 
         except ValidationError as e:
             logger.error(f"Validation error in search_affiliate_orders: {str(e)}")
