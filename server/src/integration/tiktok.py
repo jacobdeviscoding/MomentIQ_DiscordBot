@@ -463,15 +463,31 @@ class CreatorAPI(TikTokAuthMixin):
                     timeout=30,
                 )
                 response.raise_for_status()
-                last_response_json = response.json()
-                response_data = last_response_json.get("data", {})
+                last_response_json = response.json() or {}
+                response_data = last_response_json.get("data") or {}
+
+                # Check for API error
+                api_code = last_response_json.get("code", 0)
+                if api_code != 0:
+                    error_message = last_response_json.get("message", "Unknown TikTok API error")
+                    logger.error(f"TikTok API error: code={api_code}, message={error_message}")
+                    # Return error response instead of raising exception
+                    return {
+                        "code": api_code,
+                        "message": error_message,
+                        "request_id": last_response_json.get("request_id", ""),
+                        "data": {
+                            "orders": [],
+                            "total_count": 0
+                        }
+                    }
 
                 # Get total_count from first response (TikTok returns total across all pages)
                 if api_total_count == 0:
-                    api_total_count = response_data.get("total_count", 0)
+                    api_total_count = response_data.get("total_count", 0) or 0
 
                 # Extract orders from response
-                page_orders = response_data.get("orders", [])
+                page_orders = response_data.get("orders") or []
                 orders.extend(page_orders)
 
                 # Check for next page
