@@ -2,7 +2,7 @@ from django.urls import path
 from .showcase_products import AddShowcaseProductsView, GetShowcaseProductsView
 from .creator_info import CreatorInfoView
 from .sample_applications import SearchSampleApplicationsView
-from .affiliate_orders import SearchCreatorAffiliateOrdersView
+from .affiliate_orders import SearchCreatorAffiliateOrdersView, GetOpenCollaborationProductsView
 
 urlpatterns = [
     path(
@@ -29,5 +29,10 @@ urlpatterns = [
         "affiliate-orders/search/",
         SearchCreatorAffiliateOrdersView.as_view(),
         name="search_creator_affiliate_orders",
+    ),
+    path(
+        "open-collaboration-products/",
+        GetOpenCollaborationProductsView.as_view(),
+        name="get_open_collaboration_products",
     ),
 ]

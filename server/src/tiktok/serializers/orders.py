@@ -945,3 +945,22 @@ class CreatorAffiliateOrderResponseSerializer(serializers.Serializer):
         required=False,
         help_text="Total number of orders"
     )
+
+
+# =============================================================================
+# Open Collaboration Products Serializers
+# =============================================================================
+
+class OpenCollaborationProductsSearchSerializer(serializers.Serializer):
+    """Request serializer for getting open collaboration products by product IDs."""
+    discord_id = serializers.CharField(
+        max_length=100,
+        required=True,
+        help_text="Discord ID of the creator"
+    )
+    product_ids = serializers.ListField(
+        child=serializers.CharField(max_length=50),
+        required=True,
+        min_length=1,
+        help_text="List of product IDs to fetch"
+    )

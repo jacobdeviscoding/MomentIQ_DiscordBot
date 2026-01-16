@@ -7,7 +7,8 @@ from integration.tiktok import SellerAPI, CreatorAPI
 from tiktok.serializers.orders import (
     OrderSearchSerializer,
     CreatorAffiliateOrderSearchSerializer,
-    CreatorAffiliateOrderResponseSerializer
+    CreatorAffiliateOrderResponseSerializer,
+    OpenCollaborationProductsSearchSerializer
 )
 from tiktok.services.user import UserService
 from tiktok.commons import prepare_creator_auth_link
@@ -193,6 +194,81 @@ class CreatorAffiliateOrderHandler(ResponseMixin):
             )
         except Exception as e:
             logger.error(f"Error in search_affiliate_orders: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                errors={"error": str(e)},
+            )
+
+    def get_open_collaboration_products(self, request):
+        """
+        Get open collaboration products by product IDs for a TikTok creator.
+
+        Args:
+            request: HTTP request containing discord_id and product_ids
+
+        Returns:
+            Response with product details or error
+        """
+        try:
+            serializer = OpenCollaborationProductsSearchSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+
+            discord_id = serializer.validated_data.get("discord_id")
+            product_ids = serializer.validated_data.get("product_ids")
+
+            # Check if user exists and is authenticated
+            if not UserService().check_if_user_exists(discord_id):
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="Please Auth the creator with TikTok App first.",
+                )
+
+            # Call the TikTok API
+            result = self.creator_api.get_open_collaboration_products(
+                discord_id=discord_id,
+                product_ids=product_ids
+            )
+
+            # Handle None result
+            if result is None:
+                logger.warning(f"TikTok API returned None for creator {discord_id}")
+                return self.success_response(
+                    data={
+                        "code": 0,
+                        "message": "Success",
+                        "request_id": "",
+                        "data": {"products": []}
+                    },
+                    message="No products found (API returned empty response)"
+                )
+
+            # Extract product count for logging
+            data = result.get("data") or {}
+            products = data.get("products") or []
+
+            logger.info(f"Successfully fetched open collaboration products for creator {discord_id}")
+            logger.info(f"Found {len(products)} products")
+
+            return self.success_response(
+                data=result,
+                message=f"Open collaboration products retrieved successfully. Found {len(products)} products."
+            )
+
+        except ValidationError as e:
+            logger.error(f"Validation error in get_open_collaboration_products: {str(e)}")
+            return Response(
+                success=False,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                errors={"validation_error": str(e)},
+            )
+        except Exception as e:
+            logger.error(f"Error in get_open_collaboration_products: {str(e)}")
             return Response(
                 success=False,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
