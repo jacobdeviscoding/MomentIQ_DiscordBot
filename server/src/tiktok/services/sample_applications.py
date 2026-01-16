@@ -418,6 +418,17 @@ class SampleApplicationService:
         Update commission rates for NewSampleApplication records using data from
         the open collaboration products API.
 
+        Response structure from API:
+        {
+            "id": "1731704345428267282",
+            "commission": {
+                "amount": "9.98 - 24.00",
+                "currency": "USD",
+                "rate": 500  # 500 = 5%
+            },
+            ...
+        }
+
         Args:
             discord_id: Discord ID of the creator
             products_data: List of product data from open collaboration API
@@ -432,10 +443,15 @@ class SampleApplicationService:
             errors = []
 
             for product in products_data:
-                product_id = str(product.get('product_id', ''))
-                commission_rate = product.get('commission_rate')
+                # Product ID is in 'id' field
+                product_id = str(product.get('id', ''))
+
+                # Commission rate is nested under 'commission.rate'
+                commission = product.get('commission') or {}
+                commission_rate = commission.get('rate')
 
                 if not product_id or commission_rate is None:
+                    logger.debug(f"Skipping product {product_id}: no commission rate found")
                     continue
 
                 try:
@@ -447,7 +463,9 @@ class SampleApplicationService:
                     ).update(commission_rate=commission_rate)
 
                     if updated > 0:
-                        logger.info(f"💰 Updated commission rate {commission_rate} for product {product_id} ({updated} records)")
+                        # Rate is in basis points (500 = 5%, 1500 = 15%)
+                        rate_percent = commission_rate / 100
+                        logger.info(f"💰 Updated commission rate {commission_rate} ({rate_percent}%) for product {product_id} ({updated} records)")
                         updated_count += updated
 
                 except Exception as e:
