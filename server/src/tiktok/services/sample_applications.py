@@ -224,6 +224,17 @@ class SampleApplicationService:
 
                 logger.info(f"🆕 Saved {new_saved_count} NEW sample applications to NewSampleApplication model")
 
+                # STEP 5.2: Fetch missing commission rates from Open Collaboration Products API
+                logger.info(f"🔄 Checking for products with missing commission rates...")
+                missing_rates_result = self.fetch_and_update_missing_commission_rates(discord_id)
+                if missing_rates_result['success']:
+                    if missing_rates_result['updated_count'] > 0:
+                        logger.info(f"✅ Updated {missing_rates_result['updated_count']} commission rates from Open Collaboration API")
+                    else:
+                        logger.info(f"ℹ️ No commission rates updated (missing: {missing_rates_result['missing_count']}, fetched: {missing_rates_result.get('fetched_count', 0)})")
+                else:
+                    logger.warning(f"⚠️ Failed to fetch missing commission rates: {missing_rates_result['message']}")
+
             # Return comprehensive results with NEW applications info
             # For first time: new_count = all applications (everything is new)
             # For subsequent times: new_count = only truly new applications
@@ -375,4 +386,177 @@ class SampleApplicationService:
                 'total_from_api': 0
             }
 
+    def get_missing_commission_rate_products(self, discord_id: str) -> list:
+        """
+        Get list of product IDs that have no commission rate (N/A) for a creator.
 
+        Args:
+            discord_id: Discord ID of the creator
+
+        Returns:
+            List of product IDs with missing commission rates
+        """
+        try:
+            from tiktok.models import NewSampleApplication
+
+            # Get all NewSampleApplication records with null commission_rate for this creator
+            missing_apps = NewSampleApplication.objects.filter(
+                discord_id=discord_id,
+                commission_rate__isnull=True
+            ).values_list('sample_product_id', flat=True)
+
+            product_ids = list(set([pid for pid in missing_apps if pid]))
+            logger.info(f"Found {len(product_ids)} products with missing commission rates for creator {discord_id}")
+            return product_ids
+
+        except Exception as e:
+            logger.error(f"Error getting products with missing commission rates: {e}")
+            return []
+
+    def update_commission_rates_from_open_collab(self, discord_id: str, products_data: list) -> dict:
+        """
+        Update commission rates for NewSampleApplication records using data from
+        the open collaboration products API.
+
+        Args:
+            discord_id: Discord ID of the creator
+            products_data: List of product data from open collaboration API
+
+        Returns:
+            Dict with update statistics
+        """
+        try:
+            from tiktok.models import NewSampleApplication
+
+            updated_count = 0
+            errors = []
+
+            for product in products_data:
+                product_id = str(product.get('product_id', ''))
+                commission_rate = product.get('commission_rate')
+
+                if not product_id or commission_rate is None:
+                    continue
+
+                try:
+                    # Update all NewSampleApplication records with this product_id
+                    updated = NewSampleApplication.objects.filter(
+                        discord_id=discord_id,
+                        sample_product_id=product_id,
+                        commission_rate__isnull=True
+                    ).update(commission_rate=commission_rate)
+
+                    if updated > 0:
+                        logger.info(f"💰 Updated commission rate {commission_rate} for product {product_id} ({updated} records)")
+                        updated_count += updated
+
+                except Exception as e:
+                    errors.append(f"Error updating product {product_id}: {str(e)}")
+                    logger.error(f"Error updating commission rate for product {product_id}: {e}")
+
+            return {
+                'success': True,
+                'updated_count': updated_count,
+                'errors': errors
+            }
+
+        except Exception as e:
+            logger.error(f"Error updating commission rates from open collab: {e}")
+            return {
+                'success': False,
+                'updated_count': 0,
+                'errors': [str(e)]
+            }
+
+    def fetch_and_update_missing_commission_rates(self, discord_id: str) -> dict:
+        """
+        Fetch commission rates from Open Collaboration Products API for products
+        that have N/A (null) commission rates and update them in the database.
+
+        Args:
+            discord_id: Discord ID of the creator
+
+        Returns:
+            Dict with fetch and update statistics
+        """
+        try:
+            from integration.tiktok import CreatorAPI
+
+            # Step 1: Get product IDs with missing commission rates
+            missing_product_ids = self.get_missing_commission_rate_products(discord_id)
+
+            if not missing_product_ids:
+                logger.info(f"✅ No products with missing commission rates for creator {discord_id}")
+                return {
+                    'success': True,
+                    'message': 'No products with missing commission rates',
+                    'missing_count': 0,
+                    'updated_count': 0
+                }
+
+            logger.info(f"🔍 Found {len(missing_product_ids)} products with missing commission rates for creator {discord_id}")
+            logger.info(f"🔍 Product IDs: {missing_product_ids}")
+
+            # Step 2: Call Open Collaboration Products API
+            creator_api = CreatorAPI()
+            try:
+                result = creator_api.get_open_collaboration_products(
+                    discord_id=discord_id,
+                    product_ids=missing_product_ids
+                )
+            except Exception as api_error:
+                logger.error(f"❌ Failed to call Open Collaboration Products API: {api_error}")
+                return {
+                    'success': False,
+                    'message': f'API call failed: {str(api_error)}',
+                    'missing_count': len(missing_product_ids),
+                    'updated_count': 0
+                }
+
+            # Step 3: Check API response
+            api_code = result.get('code', 0)
+            if api_code != 0:
+                error_message = result.get('message', 'Unknown API error')
+                logger.error(f"❌ Open Collaboration Products API error: {error_message}")
+                return {
+                    'success': False,
+                    'message': f'API error: {error_message}',
+                    'missing_count': len(missing_product_ids),
+                    'updated_count': 0
+                }
+
+            # Step 4: Extract products data from response
+            data = result.get('data') or {}
+            products = data.get('products') or []
+
+            if not products:
+                logger.warning(f"⚠️ Open Collaboration Products API returned no products for creator {discord_id}")
+                return {
+                    'success': True,
+                    'message': 'API returned no products',
+                    'missing_count': len(missing_product_ids),
+                    'updated_count': 0
+                }
+
+            logger.info(f"📦 Received {len(products)} products from Open Collaboration API")
+
+            # Step 5: Update commission rates in database
+            update_result = self.update_commission_rates_from_open_collab(discord_id, products)
+
+            return {
+                'success': True,
+                'message': f"Updated {update_result['updated_count']} commission rates",
+                'missing_count': len(missing_product_ids),
+                'fetched_count': len(products),
+                'updated_count': update_result['updated_count'],
+                'errors': update_result.get('errors', [])
+            }
+
+        except Exception as e:
+            logger.error(f"❌ Error fetching and updating missing commission rates: {e}")
+            return {
+                'success': False,
+                'message': str(e),
+                'missing_count': 0,
+                'updated_count': 0
+            }
