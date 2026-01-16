@@ -518,6 +518,79 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to search affiliate orders: {str(e)}")
 
+    def get_open_collaboration_products(
+        self,
+        discord_id: str,
+        product_ids: List[str]
+    ) -> Dict[str, Any]:
+        """
+        Get open collaboration product list by product IDs.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            product_ids: List of product IDs to fetch (comma-separated in URL).
+
+        Returns:
+            Dict containing the full API response with product details
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            self._set_user_from_discord_id(discord_id)
+
+            open_collab_products_url = (
+                f"{self.BASE_URL}affiliate_creator/202509/open_collaborations/products"
+            )
+
+            # Build additional parameters for URL (product_ids goes in query params)
+            additional_params = {"product_ids": ",".join(product_ids)}
+
+            # Empty body for this API
+            payload_json = "{}"
+
+            signed_url = self.get_signed_url(
+                base_url=open_collab_products_url,
+                body=payload_json,
+                additional_params=additional_params,
+            )
+
+            logger.debug(
+                f"Fetching open collaboration products for creator {discord_id}, "
+                f"product_ids: {product_ids}"
+            )
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=self.base_headers,
+                data=payload_json,
+                timeout=30,
+            )
+            response.raise_for_status()
+            response_json = response.json() or {}
+
+            # Check for API error
+            api_code = response_json.get("code", 0)
+            if api_code != 0:
+                error_message = response_json.get("message", "Unknown TikTok API error")
+                logger.error(f"TikTok API error: code={api_code}, message={error_message}")
+                return {
+                    "code": api_code,
+                    "message": error_message,
+                    "request_id": response_json.get("request_id", ""),
+                    "data": {
+                        "products": []
+                    }
+                }
+
+            logger.debug(f"Successfully fetched open collaboration products for creator {discord_id}")
+
+            return response_json
+
+        except Exception as e:
+            raise RequestException(f"Failed to get open collaboration products: {str(e)}")
+
 
 class SellerAPI(TikTokAuthMixin):
     """API client for TikTok Seller operations."""

@@ -5,7 +5,8 @@ from tiktok.handlers.orders import CreatorAffiliateOrderHandler
 from core.constants import TIKTOK_ORDERS
 from tiktok.serializers.orders import (
     CreatorAffiliateOrderSearchSerializer,
-    CreatorAffiliateOrderResponseSerializer
+    CreatorAffiliateOrderResponseSerializer,
+    OpenCollaborationProductsSearchSerializer
 )
 
 
@@ -45,4 +46,32 @@ class SearchCreatorAffiliateOrdersView(APIView):
     )
     def post(self, request):
         return CreatorAffiliateOrderHandler().search_affiliate_orders(request)
+
+
+class GetOpenCollaborationProductsView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        tags=[TIKTOK_ORDERS],
+        operation_id="tt_creator_get_open_collaboration_products",
+        summary="Get Open Collaboration Products",
+        description="""Get open collaboration product list by product IDs.
+
+**Request:**
+- `discord_id`: Discord ID of the creator
+- `product_ids`: List of product IDs to fetch
+
+**Response includes:**
+- Product details for the specified product IDs
+- Commission rates and pricing information
+""",
+        request=OpenCollaborationProductsSearchSerializer,
+        responses={
+            200: OpenApiResponse(description="Products retrieved successfully"),
+            400: OpenApiResponse(description="Invalid request data"),
+            500: OpenApiResponse(description="Internal server error"),
+        },
+    )
+    def post(self, request):
+        return CreatorAffiliateOrderHandler().get_open_collaboration_products(request)
 
