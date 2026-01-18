@@ -386,27 +386,36 @@ class SampleApplicationService:
                 'total_from_api': 0
             }
 
-    def get_missing_commission_rate_products(self, discord_id: str) -> list:
+    def get_missing_commission_rate_products(self, discord_id: str, hours_back: int = 24) -> list:
         """
         Get list of product IDs that have no commission rate (N/A) for a creator.
+        Only returns products created within the last X hours (default 24).
 
         Args:
             discord_id: Discord ID of the creator
+            hours_back: Only look at products created in the last X hours (default: 24)
 
         Returns:
             List of product IDs with missing commission rates
         """
         try:
             from tiktok.models import NewSampleApplication
+            from django.utils import timezone
+            from datetime import timedelta
 
-            # Get all NewSampleApplication records with null commission_rate for this creator
+            # Calculate cutoff time
+            cutoff_time = timezone.now() - timedelta(hours=hours_back)
+
+            # Get NewSampleApplication records with null commission_rate
+            # that were created in the last X hours
             missing_apps = NewSampleApplication.objects.filter(
                 discord_id=discord_id,
-                commission_rate__isnull=True
+                commission_rate__isnull=True,
+                created_at__gte=cutoff_time  # Only recent products
             ).values_list('sample_product_id', flat=True)
 
             product_ids = list(set([pid for pid in missing_apps if pid]))
-            logger.info(f"Found {len(product_ids)} products with missing commission rates for creator {discord_id}")
+            logger.info(f"Found {len(product_ids)} products with missing commission rates for creator {discord_id} (last {hours_back} hours)")
             return product_ids
 
         except Exception as e:
@@ -486,13 +495,18 @@ class SampleApplicationService:
                 'errors': [str(e)]
             }
 
-    def fetch_and_update_missing_commission_rates(self, discord_id: str) -> dict:
+    def fetch_and_update_missing_commission_rates(self, discord_id: str, hours_back: int = 24, batch_size: int = 20) -> dict:
         """
         Fetch commission rates from Open Collaboration Products API for products
         that have N/A (null) commission rates and update them in the database.
 
+        Only fetches for products created in the last X hours (default: 24) to avoid
+        URL length limits. Also batches API calls to avoid request size limits.
+
         Args:
             discord_id: Discord ID of the creator
+            hours_back: Only look at products created in the last X hours (default: 24)
+            batch_size: Maximum number of product IDs per API call (default: 20)
 
         Returns:
             Dict with fetch and update statistics
@@ -500,11 +514,11 @@ class SampleApplicationService:
         try:
             from integration.tiktok import CreatorAPI
 
-            # Step 1: Get product IDs with missing commission rates
-            missing_product_ids = self.get_missing_commission_rate_products(discord_id)
+            # Step 1: Get product IDs with missing commission rates (only recent ones)
+            missing_product_ids = self.get_missing_commission_rate_products(discord_id, hours_back=hours_back)
 
             if not missing_product_ids:
-                logger.info(f"✅ No products with missing commission rates for creator {discord_id}")
+                logger.info(f"✅ No products with missing commission rates for creator {discord_id} (last {hours_back} hours)")
                 return {
                     'success': True,
                     'message': 'No products with missing commission rates',
@@ -512,42 +526,43 @@ class SampleApplicationService:
                     'updated_count': 0
                 }
 
-            logger.info(f"🔍 Found {len(missing_product_ids)} products with missing commission rates for creator {discord_id}")
+            logger.info(f"🔍 Found {len(missing_product_ids)} products with missing commission rates for creator {discord_id} (last {hours_back} hours)")
             logger.info(f"🔍 Product IDs: {missing_product_ids}")
 
-            # Step 2: Call Open Collaboration Products API
+            # Step 2: Batch the API calls to avoid URL length limits
             creator_api = CreatorAPI()
-            try:
-                result = creator_api.get_open_collaboration_products(
-                    discord_id=discord_id,
-                    product_ids=missing_product_ids
-                )
-            except Exception as api_error:
-                logger.error(f"❌ Failed to call Open Collaboration Products API: {api_error}")
-                return {
-                    'success': False,
-                    'message': f'API call failed: {str(api_error)}',
-                    'missing_count': len(missing_product_ids),
-                    'updated_count': 0
-                }
+            all_products = []
+            total_batches = (len(missing_product_ids) + batch_size - 1) // batch_size
 
-            # Step 3: Check API response
-            api_code = result.get('code', 0)
-            if api_code != 0:
-                error_message = result.get('message', 'Unknown API error')
-                logger.error(f"❌ Open Collaboration Products API error: {error_message}")
-                return {
-                    'success': False,
-                    'message': f'API error: {error_message}',
-                    'missing_count': len(missing_product_ids),
-                    'updated_count': 0
-                }
+            for i in range(0, len(missing_product_ids), batch_size):
+                batch = missing_product_ids[i:i + batch_size]
+                batch_num = (i // batch_size) + 1
+                logger.info(f"📡 Calling Open Collaboration API batch {batch_num}/{total_batches} ({len(batch)} products)")
 
-            # Step 4: Extract products data from response
-            data = result.get('data') or {}
-            products = data.get('products') or []
+                try:
+                    result = creator_api.get_open_collaboration_products(
+                        discord_id=discord_id,
+                        product_ids=batch
+                    )
 
-            if not products:
+                    # Check API response
+                    api_code = result.get('code', 0)
+                    if api_code != 0:
+                        error_message = result.get('message', 'Unknown API error')
+                        logger.warning(f"⚠️ Batch {batch_num} API error: {error_message}")
+                        continue
+
+                    # Extract products from response
+                    data = result.get('data') or {}
+                    products = data.get('products') or []
+                    all_products.extend(products)
+                    logger.info(f"   ✅ Batch {batch_num}: received {len(products)} products")
+
+                except Exception as api_error:
+                    logger.warning(f"⚠️ Batch {batch_num} failed: {api_error}")
+                    continue
+
+            if not all_products:
                 logger.warning(f"⚠️ Open Collaboration Products API returned no products for creator {discord_id}")
                 return {
                     'success': True,
@@ -556,16 +571,16 @@ class SampleApplicationService:
                     'updated_count': 0
                 }
 
-            logger.info(f"📦 Received {len(products)} products from Open Collaboration API")
+            logger.info(f"📦 Received total {len(all_products)} products from Open Collaboration API")
 
-            # Step 5: Update commission rates in database
-            update_result = self.update_commission_rates_from_open_collab(discord_id, products)
+            # Step 3: Update commission rates in database
+            update_result = self.update_commission_rates_from_open_collab(discord_id, all_products)
 
             return {
                 'success': True,
                 'message': f"Updated {update_result['updated_count']} commission rates",
                 'missing_count': len(missing_product_ids),
-                'fetched_count': len(products),
+                'fetched_count': len(all_products),
                 'updated_count': update_result['updated_count'],
                 'errors': update_result.get('errors', [])
             }
