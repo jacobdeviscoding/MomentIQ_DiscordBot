@@ -17,85 +17,108 @@ class AffiliateLinkService:
     def generate_links_for_better_commissions(self, limit: Optional[int] = None) -> Dict[str, Any]:
         """
         Generate affiliate links for matches where campaign commission > sample commission.
-        
+
         Args:
             limit: Optional limit on number of matches to process
-            
+
         Returns:
             Dict with generation statistics
         """
         logger.info("🔗 Starting affiliate link generation for better commissions")
-        
+
         # ✅ FIXED: Find matches where calculated commission is higher than sample commission
         # Note: campaign_total_commission_rate now contains the calculated commission rate
+        # Also exclude matches that already have an AffiliateLink record by checking the table directly
+        existing_link_keys = set(
+            AffiliateLink.objects.values_list('product_id', 'creator', 'campaign_id')
+        )
+        logger.info(f"📊 Found {len(existing_link_keys)} existing affiliate links")
+
         matches_query = SampleProductMatch.objects.filter(
             sample_commission_rate__isnull=False,
             campaign_total_commission_rate__isnull=False,
             campaign_total_commission_rate__gt=models.F('sample_commission_rate'),
             match_status='ACTIVE'
-        ).exclude(
-            # Exclude matches that already have affiliate links
-            affiliate_links__isnull=False
         )
-        
+
         if limit:
             matches_query = matches_query[:limit]
             logger.info(f"📊 Limited to {limit} matches for processing")
-        
-        matches = list(matches_query)
-        
+
+        # Filter out matches that already have affiliate links
+        matches = [
+            m for m in matches_query
+            if (m.product_id, m.creator, m.campaign_id) not in existing_link_keys
+        ]
+
         if not matches:
-            logger.warning("⚠️ No matches found with better campaign commissions")
+            logger.warning("⚠️ No matches found with better campaign commissions (or all already have links)")
             return {
                 "total_matches": 0,
                 "links_generated": 0,
                 "links_failed": 0,
+                "links_skipped_duplicate": 0,
                 "errors": []
             }
-        
+
         logger.info(f"📋 Processing {len(matches)} matches with better campaign commissions")
-        
+
         links_generated = 0
         links_failed = 0
+        links_skipped = 0
         errors = []
-        
+
         # Import here to avoid circular imports
         from integration.tiktok import PartnerAPI
-        
-        partner_api = PartnerAPI()
-        
-        with transaction.atomic():
-            for i, match in enumerate(matches, 1):
-                try:
-                    logger.info(f"🔗 Processing match {i}/{len(matches)}: {match.creator} - {match.product_name[:50]}")
-                    logger.info(f"💰 Sample rate: {match.sample_commission_rate/100:.2f}%, Calculated rate: {match.campaign_total_commission_rate/100:.2f}%")
 
-                    # ✅ FIXED: Use the calculated commission rate (stored in campaign_total_commission_rate)
-                    commission_rate_to_use = match.campaign_total_commission_rate
-                    
-                    # Generate the affiliate link
-                    link_result = partner_api.generate_affiliate_link(
-                        campaign_id=match.campaign_id,
-                        product_id=match.product_id,
-                        creator_commission_rate=commission_rate_to_use
-                    )
-                    
-                    # Create AffiliateLink record
+        partner_api = PartnerAPI()
+
+        # Process each match in its own transaction to avoid one failure breaking all
+        for i, match in enumerate(matches, 1):
+            try:
+                logger.info(f"🔗 Processing match {i}/{len(matches)}: {match.creator} - {match.product_name[:50]}")
+                logger.info(f"💰 Sample rate: {match.sample_commission_rate/100:.2f}%, Calculated rate: {match.campaign_total_commission_rate/100:.2f}%")
+
+                # Double-check if affiliate link already exists (in case of race condition)
+                existing_link = AffiliateLink.objects.filter(
+                    product_id=match.product_id,
+                    creator=match.creator,
+                    campaign_id=match.campaign_id
+                ).first()
+
+                if existing_link:
+                    logger.info(f"⏭️ Skipping - affiliate link already exists for {match.creator} - {match.product_id}")
+                    links_skipped += 1
+                    continue
+
+                # ✅ FIXED: Use the calculated commission rate (stored in campaign_total_commission_rate)
+                commission_rate_to_use = match.campaign_total_commission_rate
+
+                # Generate the affiliate link
+                link_result = partner_api.generate_affiliate_link(
+                    campaign_id=match.campaign_id,
+                    product_id=match.product_id,
+                    creator_commission_rate=commission_rate_to_use
+                )
+
+                # Create AffiliateLink record in its own transaction
+                with transaction.atomic():
                     affiliate_link = self._create_affiliate_link_record(match, link_result, commission_rate_to_use)
-                    
-                    links_generated += 1
-                    logger.info(f"✅ Generated affiliate link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
-                    
-                except Exception as link_error:
-                    error_msg = f"Failed to generate link for {match.creator} - {match.product_id}: {str(link_error)}"
-                    logger.error(f"❌ {error_msg}")
-                    errors.append(error_msg)
-                    links_failed += 1
-        
+
+                links_generated += 1
+                logger.info(f"✅ Generated affiliate link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
+
+            except Exception as link_error:
+                error_msg = f"Failed to generate link for {match.creator} - {match.product_id}: {str(link_error)}"
+                logger.error(f"❌ {error_msg}")
+                errors.append(error_msg)
+                links_failed += 1
+
         result = {
             "total_matches": len(matches),
             "links_generated": links_generated,
             "links_failed": links_failed,
+            "links_skipped_duplicate": links_skipped,
             "errors": errors
         }
 
