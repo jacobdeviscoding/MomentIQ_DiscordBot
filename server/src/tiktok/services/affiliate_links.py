@@ -272,9 +272,11 @@ class AffiliateLinkService:
         Replace showcase products with higher commission versions after generating affiliate links.
 
         This method:
-        1. Finds affiliate links with better commission rates
-        2. Removes the old product from showcase
-        3. Adds the same product back with new affiliate link and higher commission
+        1. Validates creator tokens before processing
+        2. Finds affiliate links with better commission rates
+        3. Removes the old product from showcase
+        4. Adds the same product back with new affiliate link and higher commission
+        5. Creates ShowcaseUpdate records for tracking
 
         Args:
             limit: Optional limit on number of products to process
@@ -287,10 +289,33 @@ class AffiliateLinkService:
         start_time = timezone.now()
         total_processed = 0
         products_replaced = 0
+        skipped_invalid_token = 0
         errors = []
 
         try:
-            # Find affiliate links that have better commission rates than original sample rates
+            from tiktok.models import TTCreator, ShowcaseUpdate, ShowcaseProduct
+
+            # Step 1: Pre-validate creator tokens
+            valid_discord_ids = set()
+            invalid_discord_ids = set()
+
+            creators = TTCreator.objects.select_related('discord_id').all()
+            for creator in creators:
+                discord_id = creator.discord_id.discord_id if creator.discord_id else None
+                if not discord_id:
+                    continue
+
+                # Check if token is valid
+                if not creator.access_token:
+                    invalid_discord_ids.add(discord_id)
+                elif creator.access_token_expires_at and creator.access_token_expires_at < timezone.now():
+                    invalid_discord_ids.add(discord_id)
+                else:
+                    valid_discord_ids.add(discord_id)
+
+            logger.info(f"🔐 Valid tokens: {len(valid_discord_ids)}, Invalid tokens: {len(invalid_discord_ids)}")
+
+            # Step 2: Find affiliate links that have better commission rates
             affiliate_links_query = AffiliateLink.objects.filter(
                 sample_product_match__isnull=False,
                 sample_product_match__sample_commission_rate__isnull=False,
@@ -312,40 +337,107 @@ class AffiliateLinkService:
                     discord_id = match.discord_id
                     product_id = match.product_id
 
-                    # logger.info(f"🔄 Processing product {product_id} for user {match.creator} (Discord: {discord_id})")
-                    # logger.info(f"💰 Commission upgrade: {match.sample_commission_rate/100:.2f}% → {affiliate_link.used_commission_rate/100:.2f}%")
+                    # Skip if creator has invalid token
+                    if discord_id in invalid_discord_ids:
+                        skipped_invalid_token += 1
+                        logger.debug(f"⏭️ Skipping {match.creator} - invalid/expired token")
+                        continue
+
+                    # Calculate commission values
+                    old_commission = match.sample_commission_rate or 0
+                    new_commission = affiliate_link.used_commission_rate
+                    commission_improvement = new_commission - old_commission
+
+                    logger.info(f"🔄 Processing {match.creator}: {product_id}")
+                    logger.info(f"💰 Commission: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
+
+                    # Get main image from ShowcaseProduct if available
+                    main_image = None
+                    try:
+                        showcase_product = ShowcaseProduct.objects.filter(
+                            discord_id=discord_id, product_id=product_id
+                        ).first()
+                        if showcase_product and showcase_product.main_image:
+                            main_image = showcase_product.main_image
+                    except Exception:
+                        pass
+
+                    # Create ShowcaseUpdate record
+                    showcase_update = ShowcaseUpdate.objects.create(
+                        creator=match.creator,
+                        discord_id=discord_id,
+                        product_id=product_id,
+                        product_name=match.product_name,
+                        shop_name=match.shop_name,
+                        old_commission_rate=old_commission,
+                        new_commission_rate=new_commission,
+                        commission_improvement=commission_improvement,
+                        affiliate_link=affiliate_link.affiliate_link,
+                        link_id=affiliate_link.link_id,
+                        main_image=main_image,
+                        lowest_price_formatted=match.lowest_price_formatted,
+                        replacement_status='IN_PROGRESS',
+                        replacement_method='AUTOMATIC',
+                        affiliate_link_record=affiliate_link,
+                        sample_product_match=match
+                    )
 
                     # Initialize TikTok Creator API
                     creator_api = CreatorAPI()
-
-                    # Set the user for authentication
                     creator_api._set_user_from_discord_id(discord_id)
 
                     # Step 1: Remove the old product from showcase
-                    # logger.info(f"🗑️ Removing product {product_id} from showcase")
-                    remove_result = creator_api.remove_the_showcase_product(
-                        discord_id=discord_id,
-                        product_ids=[product_id]
-                    )
-                    logger.info(f"✅ Remove result: {remove_result}")
+                    try:
+                        remove_result = creator_api.remove_the_showcase_product(
+                            discord_id=discord_id,
+                            product_ids=[product_id]
+                        )
+                        if isinstance(remove_result, dict):
+                            showcase_update.remove_api_success = remove_result.get('code') == 0
+                            showcase_update.remove_api_response = remove_result
+                        else:
+                            showcase_update.remove_api_success = bool(remove_result)
+                        logger.info(f"🗑️ Remove: {'✅' if showcase_update.remove_api_success else '❌'}")
+                    except Exception as remove_error:
+                        showcase_update.remove_api_success = False
+                        showcase_update.remove_api_response = {'error': str(remove_error)}
+                        logger.error(f"🗑️ Remove failed: {remove_error}")
+
+                    showcase_update.save()
 
                     # Step 2: Add the product back with new affiliate link
-                    logger.info(f"➕ Adding product {product_id} back to showcase with affiliate link")
-                    add_result = creator_api.add_product_to_showcase(
-                        affiliate_link.affiliate_link,  # Pass as first positional parameter
-                        discord_id  # Pass discord_id as second parameter
-                    )
-                    logger.info(f"✅ Add result: {add_result}")
+                    try:
+                        add_result = creator_api.add_product_to_showcase(
+                            affiliate_link.affiliate_link,
+                            discord_id
+                        )
+                        if isinstance(add_result, dict):
+                            showcase_update.add_api_success = add_result.get('code') == 0
+                            showcase_update.add_api_response = add_result
+                        else:
+                            showcase_update.add_api_success = bool(add_result)
+                        logger.info(f"➕ Add: {'✅' if showcase_update.add_api_success else '❌'}")
+                    except Exception as add_error:
+                        showcase_update.add_api_success = False
+                        showcase_update.add_api_response = {'error': str(add_error)}
+                        logger.error(f"➕ Add failed: {add_error}")
 
-                    # Update the affiliate link record to mark it as used in showcase
+                    # Update ShowcaseUpdate status
+                    if showcase_update.remove_api_success and showcase_update.add_api_success:
+                        showcase_update.replacement_status = 'COMPLETED'
+                        showcase_update.replacement_completed_at = timezone.now()
+                        products_replaced += 1
+                        logger.info(f"🎉 Successfully replaced product {product_id}")
+                    else:
+                        showcase_update.replacement_status = 'FAILED'
+                        showcase_update.error_message = f"Remove: {showcase_update.remove_api_success}, Add: {showcase_update.add_api_success}"
+
+                    showcase_update.save()
+
+                    # Mark affiliate link as used
                     affiliate_link.used_in_showcase = True
                     affiliate_link.showcase_updated_at = timezone.now()
                     affiliate_link.save()
-
-                    logger.info(f"📝 Showcase updated with affiliate link: {affiliate_link.affiliate_link[:50]}...")
-
-                    products_replaced += 1
-                    logger.info(f"🎉 Successfully replaced product {product_id} with {affiliate_link.used_commission_rate/100:.2f}% commission")
 
                 except Exception as e:
                     error_msg = f"Failed to replace product {affiliate_link.product_id}: {str(e)}"
@@ -363,6 +455,7 @@ class AffiliateLinkService:
         logger.info(f"🏁 Showcase replacement completed:")
         logger.info(f"   📊 Total processed: {total_processed}")
         logger.info(f"   🔄 Products replaced: {products_replaced}")
+        logger.info(f"   ⏭️ Skipped (invalid token): {skipped_invalid_token}")
         logger.info(f"   ❌ Errors: {len(errors)}")
         logger.info(f"   ⏱️ Processing time: {processing_time:.2f}s")
 
@@ -370,7 +463,6 @@ class AffiliateLinkService:
         if products_replaced > 0:
             try:
                 from services.discord_notifications import DiscordNotificationService
-                from tiktok.models import ShowcaseUpdate
 
                 # Get recent ShowcaseUpdate records for this batch
                 recent_updates = ShowcaseUpdate.objects.filter(
@@ -397,6 +489,7 @@ class AffiliateLinkService:
         return {
             'total_processed': total_processed,
             'products_replaced': products_replaced,
+            'skipped_invalid_token': skipped_invalid_token,
             'errors': errors,
             'processing_time': f"{processing_time:.2f}s"
         }
