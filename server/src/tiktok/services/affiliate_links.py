@@ -305,10 +305,10 @@ class AffiliateLinkService:
                 if not discord_id:
                     continue
 
-                # Check if token is valid
+                # Check if token is valid (field is access_expiry_time)
                 if not creator.access_token:
                     invalid_discord_ids.add(discord_id)
-                elif creator.access_token_expires_at and creator.access_token_expires_at < timezone.now():
+                elif creator.access_expiry_time and creator.access_expiry_time < timezone.now():
                     invalid_discord_ids.add(discord_id)
                 else:
                     valid_discord_ids.add(discord_id)
