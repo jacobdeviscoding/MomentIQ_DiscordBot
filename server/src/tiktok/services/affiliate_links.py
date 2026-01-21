@@ -399,7 +399,7 @@ class AffiliateLinkService:
                     logger.info(f"💰 Commission: {old_commission/100:.2f}% → {new_commission/100:.2f}% (+{commission_improvement/100:.2f}%)")
 
                     # Get main image from ShowcaseProduct if available
-                    main_image = None
+                    main_image = ''  # Default to empty string (NOT None - field is NOT NULL)
                     try:
                         showcase_product = ShowcaseProduct.objects.filter(
                             discord_id=discord_id, product_id=product_id
@@ -421,7 +421,7 @@ class AffiliateLinkService:
                         commission_improvement=commission_improvement,
                         affiliate_link=affiliate_link.affiliate_link,
                         link_id=affiliate_link.link_id,
-                        main_image=main_image,
+                        main_image=main_image,  # Empty string if not found (field is NOT NULL)
                         lowest_price_formatted=match.lowest_price_formatted,
                         replacement_status='IN_PROGRESS',
                         replacement_method='AUTOMATIC',
