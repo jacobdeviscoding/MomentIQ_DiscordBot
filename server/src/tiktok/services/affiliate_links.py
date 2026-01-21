@@ -58,14 +58,43 @@ class AffiliateLinkService:
                 "links_generated": 0,
                 "links_failed": 0,
                 "links_skipped_duplicate": 0,
+                "links_skipped_unavailable": 0,
                 "errors": []
             }
+
+        # Pre-filter: Check which campaign products are still available
+        from tiktok.models import CampaignProduct, Campaign
+
+        # Get unavailable product+campaign combinations
+        unavailable_products = set(
+            CampaignProduct.objects.filter(
+                models.Q(is_available=False) | models.Q(review_status='REJECTED')
+            ).values_list('product_id', 'campaign_id')
+        )
+
+        # Get CLOSED campaigns
+        closed_campaigns = set(
+            Campaign.objects.filter(status='CLOSED').values_list('campaign_id', flat=True)
+        )
+
+        # Filter matches to only process available products in non-closed campaigns
+        original_count = len(matches)
+        matches = [
+            m for m in matches
+            if (m.product_id, m.campaign_id) not in unavailable_products
+            and m.campaign_id not in closed_campaigns
+        ]
+        unavailable_count = original_count - len(matches)
+
+        if unavailable_count > 0:
+            logger.info(f"⏭️ Skipping {unavailable_count} matches with unavailable products or closed campaigns")
 
         logger.info(f"📋 Processing {len(matches)} matches with better campaign commissions")
 
         links_generated = 0
         links_failed = 0
         links_skipped = 0
+        links_skipped_unavailable = unavailable_count
         errors = []
 
         # Import here to avoid circular imports
@@ -94,6 +123,23 @@ class AffiliateLinkService:
                 # ✅ FIXED: Use the calculated commission rate (stored in campaign_total_commission_rate)
                 commission_rate_to_use = match.campaign_total_commission_rate
 
+                # Validate commission rate against campaign product's max rate
+                campaign_product = CampaignProduct.objects.filter(
+                    product_id=match.product_id,
+                    campaign_id=match.campaign_id
+                ).first()
+
+                if campaign_product and campaign_product.total_commission_rate:
+                    max_rate = campaign_product.total_commission_rate
+                    if commission_rate_to_use > max_rate:
+                        logger.warning(f"⚠️ Capping commission rate from {commission_rate_to_use/100:.2f}% to max {max_rate/100:.2f}%")
+                        commission_rate_to_use = max_rate
+
+                # Ensure minimum commission rate (TikTok requires at least 100 = 1%)
+                if commission_rate_to_use < 100:
+                    logger.warning(f"⚠️ Commission rate {commission_rate_to_use} is below minimum, setting to 100")
+                    commission_rate_to_use = 100
+
                 # Generate the affiliate link
                 link_result = partner_api.generate_affiliate_link(
                     campaign_id=match.campaign_id,
@@ -119,6 +165,7 @@ class AffiliateLinkService:
             "links_generated": links_generated,
             "links_failed": links_failed,
             "links_skipped_duplicate": links_skipped,
+            "links_skipped_unavailable": links_skipped_unavailable,
             "errors": errors
         }
 
