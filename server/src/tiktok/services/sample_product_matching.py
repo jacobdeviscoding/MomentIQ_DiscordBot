@@ -163,13 +163,11 @@ class SampleProductMatchingService:
 
                         matches_found += 1
 
-                    # Check if we should generate an affiliate link (outside the transaction)
-                    if match_result.get('match'):
-                        try:
-                            self._check_and_generate_affiliate_link(match_result['match'])
-                        except Exception as affiliate_error:
-                            logger.error(f"❌ Failed to generate affiliate link for match {match_result['match'].id}: {str(affiliate_error)}")
-                            # Don't add to errors - the match was still created successfully
+                    # NOTE: Affiliate link generation is now handled by a separate scheduled task
+                    # This separation ensures TikTok API has time to process between operations:
+                    # 1. match_sample_products (02:00) - Creates SampleProductMatch records (THIS METHOD)
+                    # 2. generate_affiliate_links (02:30) - Generates affiliate links
+                    # 3. replace_showcase_products (03:00) - Removes old + adds new products to showcase
 
                 except Exception as match_error:
                     error_msg = f"Failed to create match for sample app {sample_app.sample_application_id} and product {campaign_product.product_id}: {str(match_error)}"
