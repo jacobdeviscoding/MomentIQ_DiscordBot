@@ -53,21 +53,33 @@ CELERY_BEAT_SCHEDULE = {
     },
     "match_sample_products": {
         "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
-        "schedule": crontab(minute="0", hour="5"),  # Daily at GMT+0 02:00 AM (2 hours after showcase sync, 1 hour after sample apps)
+        "schedule": crontab(minute="0", hour="5"),  # Daily at GMT+0 05:00 AM (creates SampleProductMatch records)
         # For testing: uncomment next line to run every 4 minutes
         # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
+    # NEW: Separate task for generating affiliate links (30 min delay for TikTok API)
+    "generate_affiliate_links": {
+        "task": f"{CeleryQueue.DEFAULT}:generate_affiliate_links",
+        "schedule": crontab(minute="30", hour="5"),  # Daily at GMT+0 05:30 AM (30 min after match_sample_products)
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
+    },
+    # NEW: Separate task for replacing showcase products (30 min delay for TikTok API)
+    "replace_showcase_products": {
+        "task": f"{CeleryQueue.DEFAULT}:replace_showcase_products",
+        "schedule": crontab(minute="0", hour="6"),  # Daily at GMT+0 06:00 AM (30 min after generate_affiliate_links)
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
+    },
     "collect_daily_metrics": {
         "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="20", hour="5"),  # Daily at GMT+0 02:10 AM (after all sync tasks complete)
+        "schedule": crontab(minute="30", hour="6"),  # Daily at GMT+0 06:30 AM (after showcase replacement)
         # For testing: uncomment next line to run every 6 minutes
         # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
     "update_creator_metrics": {
         "task": f"{CeleryQueue.DEFAULT}:update_creator_metrics",
-        "schedule": crontab(minute="25", hour="5"),  # Daily at GMT+0 02:10 AM (after showcase updates complete)
+        "schedule": crontab(minute="35", hour="6"),  # Daily at GMT+0 06:45 AM (after metrics collection)
         # For testing: uncomment next line to run every 8 minutes
         # "schedule": crontab(minute="*/8"),  # Every 8 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string

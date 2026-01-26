@@ -6,7 +6,9 @@ from worker.sync_sample_applications import (
     sync_campaigns_daily,
     sync_all_tiktok_data,
     sync_campaign_products_async,
-    collect_daily_metrics
+    collect_daily_metrics,
+    generate_affiliate_links,
+    replace_showcase_products,
 )
 from worker.update_creator_metrics import update_creator_metrics
 
@@ -20,4 +22,6 @@ __all__ = [
     "sync_campaign_products_async",
     "collect_daily_metrics",
     "update_creator_metrics",
+    "generate_affiliate_links",
+    "replace_showcase_products",
 ]

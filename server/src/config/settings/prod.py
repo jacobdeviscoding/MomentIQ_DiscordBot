@@ -53,14 +53,26 @@ CELERY_BEAT_SCHEDULE = {
     },
     "match_sample_products": {
         "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
-        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 02:00 AM (2 hours after showcase sync, 1 hour after sample apps)
+        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 02:00 AM (creates SampleProductMatch records)
         # For testing: uncomment next line to run every 4 minutes
         # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
+    # NEW: Separate task for generating affiliate links (30 min delay for TikTok API)
+    "generate_affiliate_links": {
+        "task": f"{CeleryQueue.DEFAULT}:generate_affiliate_links",
+        "schedule": crontab(minute="30", hour="2"),  # Daily at GMT+0 02:30 AM (30 min after match_sample_products)
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
+    },
+    # NEW: Separate task for replacing showcase products (30 min delay for TikTok API)
+    "replace_showcase_products": {
+        "task": f"{CeleryQueue.DEFAULT}:replace_showcase_products",
+        "schedule": crontab(minute="0", hour="3"),  # Daily at GMT+0 03:00 AM (30 min after generate_affiliate_links)
+        "options": {"queue": str(CeleryQueue.DEFAULT)},
+    },
     "collect_daily_metrics": {
         "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="10", hour="2"),  # Daily at GMT+0 03:00 AM (after all sync tasks complete)
+        "schedule": crontab(minute="30", hour="3"),  # Daily at GMT+0 03:30 AM (after showcase replacement)
         # For testing: uncomment next line to run every 6 minutes
         # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
         "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
@@ -73,7 +85,7 @@ CELERY_BEAT_SCHEDULE = {
     # Daily incremental campaign sync - compares and updates campaigns
     "sync_campaigns_daily": {
         "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_daily",
-        "schedule": crontab(minute="30", hour="2"),  # Daily at GMT+0 02:30 AM (after all other sync tasks)
+        "schedule": crontab(minute="0", hour="4"),  # Daily at GMT+0 04:00 AM (after all showcase tasks complete)
         "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
     # "sync_campaigns_and_products": {

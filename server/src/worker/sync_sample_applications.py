@@ -390,6 +390,92 @@ def match_sample_products():
         }
 
 
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:generate_affiliate_links")
+def generate_affiliate_links():
+    """
+    Daily task to generate affiliate links for matches with better commission rates.
+
+    This task runs 30 minutes after match_sample_products to ensure:
+    - All SampleProductMatch records are created
+    - TikTok API has time to process previous operations
+
+    Schedule: 02:30 GMT+0 (30 min after match_sample_products at 02:00)
+
+    Note: Showcase product replacement is handled by a separate task
+    (replace_showcase_products) that runs 30 minutes after this one.
+    """
+    logger.info("🔗 Starting daily affiliate link generation")
+
+    try:
+        affiliate_service = AffiliateLinkService()
+        result = affiliate_service.generate_links_for_better_commissions()
+
+        logger.info(f"✅ Affiliate link generation completed: {result['links_generated']} links generated")
+
+        return {
+            "status": "completed",
+            "links_generated": result.get("links_generated", 0),
+            "links_failed": result.get("links_failed", 0),
+            "links_skipped_duplicate": result.get("links_skipped_duplicate", 0),
+            "links_skipped_unavailable": result.get("links_skipped_unavailable", 0),
+            "total_matches": result.get("total_matches", 0),
+            "errors": result.get("errors", [])
+        }
+
+    except Exception as e:
+        error_msg = f"Failed to generate affiliate links: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        return {
+            "status": "error",
+            "error": error_msg,
+            "links_generated": 0
+        }
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:replace_showcase_products")
+def replace_showcase_products():
+    """
+    Daily task to replace showcase products with higher commission versions.
+
+    This task runs 30 minutes after generate_affiliate_links to ensure:
+    - All AffiliateLink records are created
+    - TikTok API has time to process previous operations
+    - Proper delay between remove and add API calls
+
+    Schedule: 03:00 GMT+0 (30 min after generate_affiliate_links at 02:30)
+
+    Operations:
+    1. Remove old product from showcase
+    2. Add same product back with new affiliate link (higher commission)
+    3. Create ShowcaseUpdate records for tracking
+    """
+    logger.info("🔄 Starting daily showcase product replacement")
+
+    try:
+        affiliate_service = AffiliateLinkService()
+        result = affiliate_service.replace_showcase_products_with_better_commissions()
+
+        logger.info(f"✅ Showcase replacement completed: {result['products_replaced']} products replaced")
+
+        return {
+            "status": "completed",
+            "products_replaced": result.get("products_replaced", 0),
+            "total_processed": result.get("total_processed", 0),
+            "skipped_invalid_token": result.get("skipped_invalid_token", 0),
+            "processing_time": result.get("processing_time", 0),
+            "errors": result.get("errors", [])
+        }
+
+    except Exception as e:
+        error_msg = f"Failed to replace showcase products: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        return {
+            "status": "error",
+            "error": error_msg,
+            "products_replaced": 0
+        }
+
+
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products")
 def sync_campaigns_and_products():
     """

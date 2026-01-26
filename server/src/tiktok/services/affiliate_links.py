@@ -169,19 +169,11 @@ class AffiliateLinkService:
             "errors": errors
         }
 
-        # Automatically replace showcase products with better commission versions
-        if links_generated > 0:
-            logger.info("🔄 Starting automatic showcase product replacement...")
-            try:
-                replacement_result = self.replace_showcase_products_with_better_commissions()
-                result["showcase_replacements"] = replacement_result['products_replaced']
-                logger.info(f"✅ Showcase replacement: {replacement_result['products_replaced']} products updated")
-            except Exception as e:
-                logger.error(f"❌ Showcase replacement failed: {str(e)}")
-                errors.append(f"Showcase replacement failed: {str(e)}")
-                result["showcase_replacements"] = 0
-        else:
-            result["showcase_replacements"] = 0
+        # NOTE: Showcase product replacement is now handled by a separate scheduled task
+        # This separation ensures TikTok API has time to process between operations:
+        # 1. match_sample_products (02:00) - Creates SampleProductMatch records
+        # 2. generate_affiliate_links (02:30) - Generates affiliate links (THIS METHOD)
+        # 3. replace_showcase_products (03:00) - Removes old + adds new products to showcase
 
         logger.info(f"🎉 Affiliate link generation completed: {result}")
         return result
