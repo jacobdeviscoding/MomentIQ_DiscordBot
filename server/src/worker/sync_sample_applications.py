@@ -1,4 +1,4 @@
-from celery import shared_task
+from celery import shared_task, chain
 from typing import Dict, Any, List
 from core.logger import logger
 from core.constants import CeleryQueue
@@ -12,6 +12,95 @@ from integration.tiktok import CreatorAPI, PartnerAPI
 from django.core import serializers
 import json
 from utils.api_retry import retry_tiktok_api_call, CircuitBreakerError, get_circuit_breaker_status
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:daily_sample_workflow")
+def daily_sample_workflow():
+    """
+    Master task that runs the ENTIRE daily workflow SEQUENTIALLY.
+
+    This task chains ALL daily tasks in order, waiting for each to complete:
+    1. sync_all_showcase_products - Gets commission rates from TikTok (needed first)
+    2. sync_all_sample_applications - Syncs all sample applications (takes 5+ hours)
+    3. sync_campaigns_daily - Syncs campaigns and products (needs fresh sample data)
+    4. match_sample_products - Creates SampleProductMatch records
+    5. generate_affiliate_links - Generates affiliate links for better commissions
+    6. replace_showcase_products - Replaces showcase products with higher commissions
+    7. collect_daily_metrics - Collects system-wide daily metrics
+    8. update_creator_metrics - Updates per-creator metrics (GMV, products substituted)
+
+    Schedule: 00:00 GMT+0 (starts the entire workflow at midnight)
+
+    Using Celery's chain() ensures each task waits for the previous one to complete,
+    solving the issue where fixed-time scheduling caused tasks to overlap.
+    """
+    logger.info("🚀 Starting daily workflow - running ALL tasks sequentially")
+
+    try:
+        # Import tasks by name to avoid circular imports
+        from config.celery import app
+
+        # Get task signatures for ALL daily tasks
+        sync_showcase_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_showcase_products")
+        sync_sample_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_sample_applications")
+        sync_campaigns_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_campaigns_daily")
+        match_task = app.signature(f"{CeleryQueue.DEFAULT}:match_sample_products")
+        generate_task = app.signature(f"{CeleryQueue.DEFAULT}:generate_affiliate_links")
+        replace_task = app.signature(f"{CeleryQueue.DEFAULT}:replace_showcase_products")
+        collect_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:collect_daily_metrics")
+        update_creator_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:update_creator_metrics")
+
+        # Create and execute the chain
+        # Each task will wait for the previous one to complete
+        workflow = chain(
+            sync_showcase_task,
+            sync_sample_task,
+            sync_campaigns_task,
+            match_task,
+            generate_task,
+            replace_task,
+            collect_metrics_task,
+            update_creator_metrics_task
+        )
+
+        logger.info("📋 Workflow chain created:")
+        logger.info("   1️⃣ sync_all_showcase_products")
+        logger.info("   2️⃣ sync_all_sample_applications")
+        logger.info("   3️⃣ sync_campaigns_daily")
+        logger.info("   4️⃣ match_sample_products")
+        logger.info("   5️⃣ generate_affiliate_links")
+        logger.info("   6️⃣ replace_showcase_products")
+        logger.info("   7️⃣ collect_daily_metrics")
+        logger.info("   8️⃣ update_creator_metrics")
+
+        # Execute the chain asynchronously
+        result = workflow.apply_async()
+
+        logger.info(f"✅ Workflow chain started with task ID: {result.id}")
+
+        return {
+            "status": "started",
+            "message": "Daily workflow chain started (8 tasks)",
+            "chain_id": result.id,
+            "tasks": [
+                "sync_all_showcase_products",
+                "sync_all_sample_applications",
+                "sync_campaigns_daily",
+                "match_sample_products",
+                "generate_affiliate_links",
+                "replace_showcase_products",
+                "collect_daily_metrics",
+                "update_creator_metrics"
+            ]
+        }
+
+    except Exception as e:
+        error_msg = f"Failed to start daily workflow: {str(e)}"
+        logger.error(f"❌ {error_msg}")
+        return {
+            "status": "error",
+            "error": error_msg
+        }
 
 
 @shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:sync_all_sample_applications")
