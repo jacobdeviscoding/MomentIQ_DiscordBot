@@ -29,80 +29,35 @@ CELERY_TASK_ROUTES = (route_task,)
 
 # Celery Beat Schedule for Development
 CELERY_BEAT_SCHEDULE = {
-    "sync_all_showcase_products": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
-        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM (FIRST - to get latest commission rates)
-        # For testing: uncomment next line to run every 3 minutes
-        # "schedule": crontab(minute="*/3"),  # Every 3 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
-    "sync_all_sample_applications": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_all_sample_applications",
-        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 01:00 AM (1 hour after showcase sync)
-        # For testing: uncomment next line to run every 2 minutes
-        # "schedule": crontab(minute="*/2"),  # Every 2 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
-    # Daily incremental campaign sync - compares and updates campaigns
-    "sync_campaigns_daily": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_daily",
-        "schedule": crontab(minute="0", hour="4"),  # Daily at GMT+0 05:30 AM (after all other sync tasks)
-        # For testing: uncomment next line to run every 10 minutes
-        # "schedule": crontab(minute="*/10"),  # Every 10 minutes for testing
+    # Master workflow that chains ALL 8 daily tasks SEQUENTIALLY:
+    # 1. sync_all_showcase_products - Gets commission rates (needed first)
+    # 2. sync_all_sample_applications (takes 5+ hours)
+    # 3. sync_campaigns_daily (waits for #2 to complete)
+    # 4. match_sample_products (waits for #3 to complete)
+    # 5. generate_affiliate_links (waits for #4 to complete)
+    # 6. replace_showcase_products (waits for #5 to complete)
+    # 7. collect_daily_metrics (waits for #6 to complete)
+    # 8. update_creator_metrics (waits for #7 to complete)
+    # This ensures each task runs AFTER the previous one finishes, not at fixed times
+    "daily_sample_workflow": {
+        "task": f"{CeleryQueue.DEFAULT}:daily_sample_workflow",
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM (starts the chain)
         "options": {"queue": str(CeleryQueue.DEFAULT)},
-    },
-    "match_sample_products": {
-        "task": f"{CeleryQueue.DEFAULT}:match_sample_products",
-        "schedule": crontab(minute="0", hour="5"),  # Daily at GMT+0 05:00 AM (creates SampleProductMatch records)
-        # For testing: uncomment next line to run every 4 minutes
-        # "schedule": crontab(minute="*/4"),  # Every 4 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
-    # NEW: Separate task for generating affiliate links (30 min delay for TikTok API)
-    "generate_affiliate_links": {
-        "task": f"{CeleryQueue.DEFAULT}:generate_affiliate_links",
-        "schedule": crontab(minute="30", hour="5"),  # Daily at GMT+0 05:30 AM (30 min after match_sample_products)
-        "options": {"queue": str(CeleryQueue.DEFAULT)},
-    },
-    # NEW: Separate task for replacing showcase products (30 min delay for TikTok API)
-    "replace_showcase_products": {
-        "task": f"{CeleryQueue.DEFAULT}:replace_showcase_products",
-        "schedule": crontab(minute="0", hour="6"),  # Daily at GMT+0 06:00 AM (30 min after generate_affiliate_links)
-        "options": {"queue": str(CeleryQueue.DEFAULT)},
-    },
-    "collect_daily_metrics": {
-        "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="30", hour="6"),  # Daily at GMT+0 06:30 AM (after showcase replacement)
-        # For testing: uncomment next line to run every 6 minutes
-        # "schedule": crontab(minute="*/6"),  # Every 6 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    },
-    "update_creator_metrics": {
-        "task": f"{CeleryQueue.DEFAULT}:update_creator_metrics",
-        "schedule": crontab(minute="35", hour="6"),  # Daily at GMT+0 06:45 AM (after metrics collection)
-        # For testing: uncomment next line to run every 8 minutes
-        # "schedule": crontab(minute="*/8"),  # Every 8 minutes for testing
-        "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
     },
     "send_weekly_report_dms": {
         "task": f"{CeleryQueue.DEFAULT}:send_weekly_report_dms",
-        "schedule": crontab(minute="0", hour="9", day_of_week="0"),  # Every Sunday at GMT+0 09:00 AM
-        # For testing: uncomment next line to run every 10 minutes
-        # "schedule": crontab(minute="*/10"),  # Every 10 minutes for testing
+        "schedule": crontab(minute="0", hour="10", day_of_week="0"),  # Every Sunday at GMT+0 10:00 AM
         "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
-    # "sync_campaigns_and_products": {
-    #     "task": f"{CeleryQueue.DEFAULT}:sync_campaigns_and_products",
-    #     "schedule": crontab(minute="10", hour="0"),  # Daily at GMT+0 00:10 AM (10 minutes after showcase sync)
-    #     "options": {"queue": str(CeleryQueue.DEFAULT)},  # Convert enum to string
-    # },
-    # ALTERNATIVE: Comprehensive sync (replaces individual sync tasks above)
-    # Uncomment this and comment out the three tasks above to use comprehensive sync
-    # "sync_all_tiktok_data": {
-    #     "task": f"{CeleryQueue.DEFAULT}:sync_all_tiktok_data",
-    #     "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
-    #     "options": {"queue": str(CeleryQueue.DEFAULT)},
-    # }
+    # DISABLED: All individual tasks now handled by daily_sample_workflow chain
+    # "sync_all_showcase_products": {...},    # Now part of daily_sample_workflow (step 1)
+    # "sync_all_sample_applications": {...},  # Now part of daily_sample_workflow (step 2)
+    # "sync_campaigns_daily": {...},          # Now part of daily_sample_workflow (step 3)
+    # "match_sample_products": {...},         # Now part of daily_sample_workflow (step 4)
+    # "generate_affiliate_links": {...},      # Now part of daily_sample_workflow (step 5)
+    # "replace_showcase_products": {...},     # Now part of daily_sample_workflow (step 6)
+    # "collect_daily_metrics": {...},         # Now part of daily_sample_workflow (step 7)
+    # "update_creator_metrics": {...},        # Now part of daily_sample_workflow (step 8)
 }
 
 # Debug: Print the schedule to confirm it's loaded

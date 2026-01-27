@@ -9,6 +9,7 @@ from worker.sync_sample_applications import (
     collect_daily_metrics,
     generate_affiliate_links,
     replace_showcase_products,
+    daily_sample_workflow,
 )
 from worker.update_creator_metrics import update_creator_metrics
 
@@ -24,4 +25,5 @@ __all__ = [
     "update_creator_metrics",
     "generate_affiliate_links",
     "replace_showcase_products",
+    "daily_sample_workflow",
 ]
