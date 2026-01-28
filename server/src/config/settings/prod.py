@@ -37,28 +37,19 @@ CELERY_TASK_ROUTES = (route_task,)
 # CELERY BEAT #
 ###############
 CELERY_BEAT_SCHEDULE = {
-    # STEP 1: Sync showcase products first to get latest commission rates
-    "sync_all_showcase_products": {
-        "task": f"{CeleryQueue.DEFAULT}:sync_all_showcase_products",
-        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM
-        "options": {"queue": str(CeleryQueue.DEFAULT)},
-    },
-    # STEP 2: Master workflow that chains 5 tasks SEQUENTIALLY:
-    # 1. sync_all_sample_applications (takes 5+ hours)
-    # 2. sync_campaigns_daily (waits for #1 to complete)
-    # 3. match_sample_products (waits for #2 to complete)
-    # 4. generate_affiliate_links (waits for #3 to complete)
-    # 5. replace_showcase_products (waits for #4 to complete)
+    # Master workflow that chains ALL 8 daily tasks SEQUENTIALLY:
+    # 1. sync_all_showcase_products - Gets commission rates (needed first)
+    # 2. sync_all_sample_applications (takes 5+ hours)
+    # 3. sync_campaigns_daily (waits for #2 to complete)
+    # 4. match_sample_products (waits for #3 to complete)
+    # 5. generate_affiliate_links (waits for #4 to complete)
+    # 6. replace_showcase_products (waits for #5 to complete)
+    # 7. collect_daily_metrics (waits for #6 to complete)
+    # 8. update_creator_metrics (waits for #7 to complete)
     # This ensures each task runs AFTER the previous one finishes, not at fixed times
     "daily_sample_workflow": {
         "task": f"{CeleryQueue.DEFAULT}:daily_sample_workflow",
-        "schedule": crontab(minute="0", hour="2"),  # Daily at GMT+0 01:00 AM (starts the chain)
-        "options": {"queue": str(CeleryQueue.DEFAULT)},
-    },
-    # These run independently after the workflow completes (estimated ~7+ hours after workflow starts)
-    "collect_daily_metrics": {
-        "task": f"{CeleryQueue.DEFAULT}:collect_daily_metrics",
-        "schedule": crontab(minute="0", hour="9"),  # Daily at GMT+0 09:00 AM (after workflow expected to complete)
+        "schedule": crontab(minute="0", hour="0"),  # Daily at GMT+0 00:00 AM (starts the chain)
         "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
     "send_weekly_report_dms": {
@@ -66,10 +57,13 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(minute="0", hour="10", day_of_week="0"),  # Every Sunday at GMT+0 10:00 AM
         "options": {"queue": str(CeleryQueue.DEFAULT)},
     },
-    # DISABLED: Individual tasks now handled by daily_sample_workflow chain
-    # "sync_all_sample_applications": {...},  # Now part of daily_sample_workflow
-    # "sync_campaigns_daily": {...},          # Now part of daily_sample_workflow
-    # "match_sample_products": {...},         # Now part of daily_sample_workflow
-    # "generate_affiliate_links": {...},      # Now part of daily_sample_workflow
-    # "replace_showcase_products": {...},     # Now part of daily_sample_workflow
+    # DISABLED: All individual tasks now handled by daily_sample_workflow chain
+    # "sync_all_showcase_products": {...},    # Now part of daily_sample_workflow (step 1)
+    # "sync_all_sample_applications": {...},  # Now part of daily_sample_workflow (step 2)
+    # "sync_campaigns_daily": {...},          # Now part of daily_sample_workflow (step 3)
+    # "match_sample_products": {...},         # Now part of daily_sample_workflow (step 4)
+    # "generate_affiliate_links": {...},      # Now part of daily_sample_workflow (step 5)
+    # "replace_showcase_products": {...},     # Now part of daily_sample_workflow (step 6)
+    # "collect_daily_metrics": {...},         # Now part of daily_sample_workflow (step 7)
+    # "update_creator_metrics": {...},        # Now part of daily_sample_workflow (step 8)
 }

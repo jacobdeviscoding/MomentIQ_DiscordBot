@@ -31,27 +31,26 @@ def daily_sample_workflow():
 
     Schedule: 00:00 GMT+0 (starts the entire workflow at midnight)
 
-    Using Celery's chain() ensures each task waits for the previous one to complete,
-    solving the issue where fixed-time scheduling caused tasks to overlap.
+    Using Celery's chain() with si() (immutable signatures) ensures each task waits
+    for the previous one to complete WITHOUT passing results between tasks.
     """
-    logger.info("🚀 Starting daily workflow - running ALL tasks sequentially")
-
     try:
         # Import tasks by name to avoid circular imports
         from config.celery import app
 
-        # Get task signatures for ALL daily tasks
-        sync_showcase_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_showcase_products")
-        sync_sample_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_sample_applications")
-        sync_campaigns_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_campaigns_daily")
-        match_task = app.signature(f"{CeleryQueue.DEFAULT}:match_sample_products")
-        generate_task = app.signature(f"{CeleryQueue.DEFAULT}:generate_affiliate_links")
-        replace_task = app.signature(f"{CeleryQueue.DEFAULT}:replace_showcase_products")
-        collect_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:collect_daily_metrics")
-        update_creator_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:update_creator_metrics")
+        # Use si() (immutable signature) to prevent passing results between tasks
+        # This is required because our tasks don't accept arguments from previous tasks
+        sync_showcase_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_showcase_products").si()
+        sync_sample_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_all_sample_applications").si()
+        sync_campaigns_task = app.signature(f"{CeleryQueue.DEFAULT}:sync_campaigns_daily").si()
+        match_task = app.signature(f"{CeleryQueue.DEFAULT}:match_sample_products").si()
+        generate_task = app.signature(f"{CeleryQueue.DEFAULT}:generate_affiliate_links").si()
+        replace_task = app.signature(f"{CeleryQueue.DEFAULT}:replace_showcase_products").si()
+        collect_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:collect_daily_metrics").si()
+        update_creator_metrics_task = app.signature(f"{CeleryQueue.DEFAULT}:update_creator_metrics").si()
 
         # Create and execute the chain
-        # Each task will wait for the previous one to complete
+        # Each task will wait for the previous one to complete (but won't pass results)
         workflow = chain(
             sync_showcase_task,
             sync_sample_task,
@@ -63,20 +62,8 @@ def daily_sample_workflow():
             update_creator_metrics_task
         )
 
-        logger.info("📋 Workflow chain created:")
-        logger.info("   1️⃣ sync_all_showcase_products")
-        logger.info("   2️⃣ sync_all_sample_applications")
-        logger.info("   3️⃣ sync_campaigns_daily")
-        logger.info("   4️⃣ match_sample_products")
-        logger.info("   5️⃣ generate_affiliate_links")
-        logger.info("   6️⃣ replace_showcase_products")
-        logger.info("   7️⃣ collect_daily_metrics")
-        logger.info("   8️⃣ update_creator_metrics")
-
         # Execute the chain asynchronously
         result = workflow.apply_async()
-
-        logger.info(f"✅ Workflow chain started with task ID: {result.id}")
 
         return {
             "status": "started",
@@ -109,20 +96,15 @@ def sync_all_sample_applications():
     Daily task to sync sample applications for all TikTok creators.
     This task runs automatically at GMT+0 00:00 AM every day.
     """
-    logger.info("Starting daily sync of sample applications for all creators")
-    
     creator_api = CreatorAPI()
     sample_app_service = SampleApplicationService()
-    
+
     # Get all TikTok creators with valid User records
     creators = TTCreator.objects.select_related('discord_id').filter(discord_id__isnull=False)
     total_creators = creators.count()
 
     if total_creators == 0:
-        logger.info("No TikTok creators found to sync")
         return {"status": "completed", "creators_processed": 0, "total_applications": 0}
-
-    logger.info(f"Found {total_creators} creators to sync sample applications")
 
     # Get unique Discord IDs to avoid processing duplicates
     processed_discord_ids = set()
@@ -138,27 +120,18 @@ def sync_all_sample_applications():
             # Skip if we've already processed this Discord ID
             if discord_id in processed_discord_ids:
                 skipped_duplicates += 1
-                logger.info(f"Skipping duplicate Discord ID: {discord_id} (Creator: {creator.username})")
                 continue
 
             # Add to processed set
             processed_discord_ids.add(discord_id)
 
-            logger.info(f"Syncing sample applications for creator: {creator.username} (Discord ID: {discord_id})")
-
             # STEP 1: Sync showcase products first to get commission rates
-            logger.info(f"📦 Syncing showcase products for {creator.username}...")
             try:
                 from tiktok.services.showcase_products import ShowcaseProductService
                 showcase_service = ShowcaseProductService()
                 showcase_result = showcase_service.sync_showcase_products_for_creator(discord_id)
 
-                if showcase_result['success']:
-                    saved_count = showcase_result.get('saved_count', 0)
-                    removed_count = showcase_result.get('removed_count', 0)
-                    total_from_api = showcase_result.get('total_from_api', 0)
-                    logger.info(f"✅ Showcase products synced: {saved_count} new products created (replaced {removed_count} old products), {total_from_api} total from API")
-                else:
+                if not showcase_result['success']:
                     logger.warning(f"⚠️ Showcase products sync failed: {showcase_result['message']}")
             except Exception as e:
                 logger.error(f"❌ Error syncing showcase products for {creator.username}: {e}")
@@ -168,7 +141,7 @@ def sync_all_sample_applications():
                 discord_id=discord_id,
                 application_statuses=["PENDING", "AWAITING_SHIPMENT"]
             )
-            
+
             # Save to database and detect NEW applications
             sample_applications_list = sample_applications_data.get('sample_applications', [])
             save_result = sample_app_service.save_sample_applications(
@@ -178,19 +151,9 @@ def sync_all_sample_applications():
 
             processed_creators += 1
             saved_count = save_result.get('saved_count', 0)
-            new_count = save_result.get('new_count', 0)
-            new_app_ids = save_result.get('new_application_ids', [])
-            new_product_ids = save_result.get('new_product_ids', [])
 
             total_applications_synced += saved_count
 
-            logger.info(f"Successfully synced {saved_count} sample applications for creator {creator.username}")
-
-            if new_count > 0:
-                logger.info(f"🚨 ALERT: {new_count} NEW sample applications found for {creator.username}!")
-                logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
-                logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
-            
         except Exception as e:
             logger.error(f"Failed to sync sample applications for creator {creator.username} (Discord ID: {discord_id}): {e}")
             failed_creators.append({
@@ -199,18 +162,11 @@ def sync_all_sample_applications():
                 "error": str(e)
             })
             continue
-    
-    # Log summary
-    success_rate = (processed_creators / total_creators) * 100 if total_creators > 0 else 0
-    logger.info(f"Daily sync completed: {processed_creators}/{total_creators} creators processed ({success_rate:.1f}% success rate)")
-    logger.info(f"Total sample applications synced: {total_applications_synced}")
-
-    if skipped_duplicates > 0:
-        logger.info(f"Skipped {skipped_duplicates} duplicate Discord IDs")
 
     if failed_creators:
         logger.warning(f"Failed to sync {len(failed_creators)} creators: {failed_creators}")
 
+    success_rate = (processed_creators / total_creators) * 100 if total_creators > 0 else 0
     return {
         "status": "completed",
         "creators_processed": processed_creators,
@@ -228,25 +184,23 @@ def sync_creator_sample_applications(discord_id: str):
     """
     Task to sync sample applications for a specific creator.
     Can be called manually or as part of other workflows.
-    
+
     Args:
         discord_id: Discord ID of the creator to sync
     """
-    logger.info(f"Starting sample applications sync for creator with Discord ID: {discord_id}")
-    
     try:
         creator_api = CreatorAPI()
         sample_app_service = SampleApplicationService()
-        
+
         # Get creator info
         creator = TTCreator.objects.select_related('discord_id').get(discord_id__discord_id=discord_id)
-        
+
         # Fetch sample applications from TikTok API
         sample_applications_data = creator_api.search_sample_applications(
             discord_id=discord_id,
             application_statuses=["PENDING", "AWAITING_SHIPMENT"]
         )
-        
+
         # Save to database and detect NEW applications
         sample_applications_list = sample_applications_data.get('sample_applications', [])
         save_result = sample_app_service.save_sample_applications(
@@ -259,13 +213,6 @@ def sync_creator_sample_applications(discord_id: str):
         new_app_ids = save_result.get('new_application_ids', [])
         new_product_ids = save_result.get('new_product_ids', [])
 
-        logger.info(f"Successfully synced {saved_count} sample applications for creator {creator.username}")
-
-        if new_count > 0:
-            logger.info(f"🚨 ALERT: {new_count} NEW sample applications found for {creator.username}!")
-            logger.info(f"🆔 NEW Application IDs: {new_app_ids}")
-            logger.info(f"🛍️ NEW Product IDs: {new_product_ids}")
-
         return {
             "status": "success",
             "creator": creator.username,
@@ -275,12 +222,12 @@ def sync_creator_sample_applications(discord_id: str):
             "new_application_ids": new_app_ids,
             "new_product_ids": new_product_ids
         }
-        
+
     except TTCreator.DoesNotExist:
         error_msg = f"Creator with Discord ID {discord_id} not found"
         logger.error(error_msg)
         return {"status": "error", "error": error_msg}
-        
+
     except Exception as e:
         error_msg = f"Failed to sync sample applications for Discord ID {discord_id}: {e}"
         logger.error(error_msg)
@@ -308,29 +255,16 @@ def sync_all_showcase_products(clear_all_first=False, use_upsert=True):
                                Default is now False to preserve historical products.
         use_upsert (bool): If True, uses upsert logic to preserve historical products (default: True)
     """
-    logger.info("🚀 Starting daily sync of showcase products for all creators")
-
-    if use_upsert:
-        logger.info("📊 Using UPSERT mode - preserving existing products, updating/adding from API")
-        logger.info("💡 This builds up complete product list over time (works around 2000 product API limit)")
-    elif clear_all_first:
-        logger.info("🗑️ LEGACY MODE: Clearing all existing showcase products first")
+    if not use_upsert and clear_all_first:
         from utils.database_helpers import clear_and_reset_showcase_products
-        deletion_stats = clear_and_reset_showcase_products()
-        total_deleted = deletion_stats.get('tiktok_showcase_products', 0)
-        logger.info(f"✅ Cleared {total_deleted} showcase products with sequence reset")
-    else:
-        logger.info("🔄 Using per-creator deletion (preserves ID sequence)")
+        clear_and_reset_showcase_products()
 
     # Get all TikTok creators with valid User records
     creators = TTCreator.objects.select_related('discord_id').filter(discord_id__isnull=False)
     total_creators = creators.count()
 
     if total_creators == 0:
-        logger.info("No TikTok creators found to sync showcase products")
         return {"status": "completed", "creators_processed": 0, "total_products": 0}
-
-    logger.info(f"📊 Found {total_creators} TikTok creators to sync showcase products")
 
     # Get unique Discord IDs to avoid processing duplicates
     processed_discord_ids = set()
@@ -347,13 +281,10 @@ def sync_all_showcase_products(clear_all_first=False, use_upsert=True):
             # Skip if we've already processed this Discord ID
             if discord_id in processed_discord_ids:
                 skipped_duplicates += 1
-                logger.info(f"Skipping duplicate Discord ID: {discord_id} (Creator: {creator.username})")
                 continue
 
             # Add to processed set
             processed_discord_ids.add(discord_id)
-
-            logger.info(f"📦 Syncing showcase products for creator: {creator.username} (Discord ID: {discord_id})")
 
             # Sync showcase products
             from tiktok.services.showcase_products import ShowcaseProductService
@@ -368,18 +299,9 @@ def sync_all_showcase_products(clear_all_first=False, use_upsert=True):
                 processed_creators += 1
                 saved_count = showcase_result.get('saved_count', 0)
                 updated_count = showcase_result.get('updated_count', 0)
-                total_from_api = showcase_result.get('total_from_api', 0)
 
                 total_products_saved += saved_count
                 total_products_updated += updated_count
-
-                if use_upsert:
-                    net_change = showcase_result.get('net_change', 0)
-                    total_after = showcase_result.get('total_after_sync', 0)
-                    logger.info(f"✅ {creator.username}: +{saved_count} new, {updated_count} updated, {total_after} total (net: {net_change:+d})")
-                else:
-                    removed_count = showcase_result.get('removed_count', 0)
-                    logger.info(f"✅ {creator.username}: {saved_count} created (replaced {removed_count}), {total_from_api} from API")
             else:
                 failed_creators.append(creator.username)
                 logger.error(f"❌ Failed to sync showcase products for {creator.username}: {showcase_result.get('message', 'Unknown error')}")
@@ -391,18 +313,6 @@ def sync_all_showcase_products(clear_all_first=False, use_upsert=True):
 
     # Calculate success rate
     success_rate = (processed_creators / len(processed_discord_ids)) * 100 if processed_discord_ids else 0
-
-    logger.info(f"🎉 Showcase products sync completed!")
-    logger.info(f"📊 Summary:")
-    logger.info(f"   - Mode: {'UPSERT (preserving history)' if use_upsert else 'REPLACE (legacy)'}")
-    logger.info(f"   - Total creators found: {total_creators}")
-    logger.info(f"   - Unique Discord IDs: {len(processed_discord_ids)}")
-    logger.info(f"   - Successfully processed: {processed_creators}")
-    logger.info(f"   - Failed: {len(failed_creators)}")
-    logger.info(f"   - Skipped duplicates: {skipped_duplicates}")
-    logger.info(f"   - Success rate: {success_rate:.1f}%")
-    logger.info(f"   - New products saved: {total_products_saved}")
-    logger.info(f"   - Products updated: {total_products_updated}")
 
     if failed_creators:
         logger.warning(f"⚠️ Failed creators: {failed_creators}")
@@ -434,23 +344,12 @@ def match_sample_products():
     Note: Only processes sample applications detected in the last 24 hours,
     not all historical records in the NewSampleApplication table.
     """
-    logger.info("🔍 Starting daily sample product matching process")
-
     try:
         # Initialize the matching service
         matching_service = SampleProductMatchingService()
 
         # Run the matching process
         result = matching_service.match_new_sample_applications()
-
-        # Log results
-        logger.info(f"🎉 Sample product matching completed:")
-        logger.info(f"   📊 Total sample apps processed: {result['total_sample_apps']}")
-        logger.info(f"   🎯 Matches found: {result['matches_found']}")
-        logger.info(f"   ✅ New matches created: {result['matches_created']}")
-        logger.info(f"   🔄 Existing matches updated: {result['matches_updated']}")
-        logger.info(f"   ❌ No matches found: {result['no_matches']}")
-        logger.info(f"   🚨 Errors: {len(result['errors'])}")
 
         if result['errors']:
             logger.warning("⚠️ Errors encountered during matching:")
@@ -493,13 +392,9 @@ def generate_affiliate_links():
     Note: Showcase product replacement is handled by a separate task
     (replace_showcase_products) that runs 30 minutes after this one.
     """
-    logger.info("🔗 Starting daily affiliate link generation")
-
     try:
         affiliate_service = AffiliateLinkService()
         result = affiliate_service.generate_links_for_better_commissions()
-
-        logger.info(f"✅ Affiliate link generation completed: {result['links_generated']} links generated")
 
         return {
             "status": "completed",
@@ -538,13 +433,9 @@ def replace_showcase_products():
     2. Add same product back with new affiliate link (higher commission)
     3. Create ShowcaseUpdate records for tracking
     """
-    logger.info("🔄 Starting daily showcase product replacement")
-
     try:
         affiliate_service = AffiliateLinkService()
         result = affiliate_service.replace_showcase_products_with_better_commissions()
-
-        logger.info(f"✅ Showcase replacement completed: {result['products_replaced']} products replaced")
 
         return {
             "status": "completed",
@@ -589,9 +480,6 @@ def sync_campaigns_and_products():
     3. Only delete old data if API calls succeed
     4. Restore backup if API calls fail after deletion
     """
-    logger.info("🚀 Starting daily sync of campaigns and campaign products")
-    logger.info("🛡️ Using backup-and-restore approach for API failure safety")
-
     try:
         # Initialize services
         partner_api = PartnerAPI()
@@ -599,29 +487,16 @@ def sync_campaigns_and_products():
         campaign_product_service = CampaignProductService()
 
         # Step 1: Create backup of existing data before any changes
-        logger.info("💾 Step 1: Creating backup of existing campaigns and campaign products...")
         backup_data = _create_campaigns_backup()
 
         campaigns_count = backup_data['campaigns_count']
         campaign_products_count = backup_data['campaign_products_count']
 
-        logger.info(f"✅ Backup created: {campaigns_count} campaigns, {campaign_products_count} campaign products")
-
         # Step 2: Test API connectivity BEFORE deleting any data
-        logger.info("🔍 Step 2: Testing TikTok API connectivity with enhanced retry mechanism...")
-
         try:
-            # Log circuit breaker status
-            cb_status = get_circuit_breaker_status()
-            logger.info(f"🔧 Circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
-
-            # Test API call with enhanced retry - fetch campaigns from multiple sources
-            logger.info("🔄 Fetching campaigns from multiple campaign types...")
-
             all_campaigns_data = []
 
             # 1. EXCLUSIVE_TIKTOK_SHOP campaigns
-            logger.info("📋 Fetching EXCLUSIVE_TIKTOK_SHOP campaigns...")
             exclusive_campaigns = retry_tiktok_api_call(
                 partner_api.get_campaigns,
                 campaign_type="EXCLUSIVE_TIKTOK_SHOP",
@@ -633,10 +508,8 @@ def sync_campaigns_and_products():
                 for campaign in exclusive_campaigns:
                     campaign['campaign_type'] = 'EXCLUSIVE_TIKTOK_SHOP'
                 all_campaigns_data.extend(exclusive_campaigns)
-                logger.info(f"✅ Found {len(exclusive_campaigns)} EXCLUSIVE_TIKTOK_SHOP campaigns")
 
             # 2. MY_CAMPAIGNS with ONGOING status
-            logger.info("📋 Fetching MY_CAMPAIGNS with ONGOING status...")
             try:
                 from integration.tiktok import CampaignStatus
                 my_campaigns = retry_tiktok_api_call(
@@ -650,12 +523,10 @@ def sync_campaigns_and_products():
                     for campaign in my_campaigns:
                         campaign['campaign_type'] = 'MY_CAMPAIGNS'
                     all_campaigns_data.extend(my_campaigns)
-                    logger.info(f"✅ Found {len(my_campaigns)} MY_CAMPAIGNS")
             except Exception as e:
                 logger.warning(f"⚠️ Failed to fetch MY_CAMPAIGNS: {e}")
 
             # 3. SELLER_CAMPAIGNS with JOINED filter and ONGOING status
-            logger.info("📋 Fetching SELLER_CAMPAIGNS with JOINED filter...")
             try:
                 seller_campaigns = retry_tiktok_api_call(
                     partner_api.get_campaigns,
@@ -668,12 +539,10 @@ def sync_campaigns_and_products():
                     for campaign in seller_campaigns:
                         campaign['campaign_type'] = 'SELLER_CAMPAIGNS'
                     all_campaigns_data.extend(seller_campaigns)
-                    logger.info(f"✅ Found {len(seller_campaigns)} SELLER_CAMPAIGNS")
             except Exception as e:
                 logger.warning(f"⚠️ Failed to fetch SELLER_CAMPAIGNS: {e}")
 
             # 4. GS_SELLING_CAMPAIGNS with DEFAULT filter and ONGOING status
-            logger.info("📋 Fetching GS_SELLING_CAMPAIGNS with DEFAULT filter...")
             try:
                 gs_campaigns = retry_tiktok_api_call(
                     partner_api.get_campaigns,
@@ -686,7 +555,6 @@ def sync_campaigns_and_products():
                     for campaign in gs_campaigns:
                         campaign['campaign_type'] = 'GS_SELLING_CAMPAIGNS'
                     all_campaigns_data.extend(gs_campaigns)
-                    logger.info(f"✅ Found {len(gs_campaigns)} GS_SELLING_CAMPAIGNS")
             except Exception as e:
                 logger.warning(f"⚠️ Failed to fetch GS_SELLING_CAMPAIGNS: {e}")
 
@@ -701,13 +569,6 @@ def sync_campaigns_and_products():
                         unique_campaigns.append(campaign)
 
                 campaigns_data = unique_campaigns
-                total_fetched = len(all_campaigns_data)
-                duplicates_removed = total_fetched - len(campaigns_data)
-
-                logger.info(f"🔍 Deduplication results:")
-                logger.info(f"   • Total campaigns fetched: {total_fetched}")
-                logger.info(f"   • Duplicates removed: {duplicates_removed}")
-                logger.info(f"   • Unique campaigns: {len(campaigns_data)}")
             else:
                 campaigns_data = []
 
@@ -729,12 +590,6 @@ def sync_campaigns_and_products():
             original_count = len(campaigns_data)
             campaigns_data = [campaign for campaign in campaigns_data if campaign.get('status') != 'CLOSED']
             filtered_count = len(campaigns_data)
-            closed_count = original_count - filtered_count
-
-            logger.info(f"📊 Campaign filtering results:")
-            logger.info(f"   • Total campaigns fetched: {original_count}")
-            logger.info(f"   • CLOSED campaigns filtered out: {closed_count}")
-            logger.info(f"   • Active campaigns to process: {filtered_count}")
 
             if not campaigns_data:
                 logger.warning("⚠️ No active campaigns remaining after filtering out CLOSED campaigns")
@@ -750,36 +605,21 @@ def sync_campaigns_and_products():
                     "errors": [f"All {original_count} campaigns were CLOSED - kept existing data"]
                 }
 
-            logger.info(f"✅ API connectivity test successful: {filtered_count} active campaigns available")
-
             # Step 3: API is working, now safe to remove existing data
-            logger.info("🗑️ Step 3: API confirmed working - removing existing campaigns and campaign products...")
-
             from utils.database_helpers import clear_and_reset_tables
             deletion_stats = clear_and_reset_tables(CampaignProduct, Campaign)
             actual_campaigns_deleted = deletion_stats.get('tiktok_campaigns', 0)
             actual_products_deleted = deletion_stats.get('tiktok_campaign_products', 0)
 
-            logger.info(f"✅ Cleared {actual_products_deleted} campaign products and {actual_campaigns_deleted} campaigns")
-            logger.info("✅ Auto-increment sequences reset - new records will start from ID 1")
-
             # Step 4: Save campaigns to database using the service
-            logger.info("💾 Step 4: Saving active campaigns from all sources to database...")
-
             save_result = campaign_service.save_campaigns_from_api(
                 campaigns_data=campaigns_data,
                 campaign_type="MIXED"  # Mixed campaign types from multiple sources
             )
 
-            logger.info(f"✅ Campaign save result: {save_result.get('saved_count', 0)} saved, {save_result.get('updated_count', 0)} updated")
-
             # Step 5: Fetch and save campaign products using the service directly
-            logger.info("📥 Step 5: Fetching and saving campaign products...")
-
             # Use the CampaignProductService directly to sync all campaign products
             products_result = campaign_product_service.fetch_and_save_all_campaign_products()
-
-            logger.info(f"✅ Campaign products result: {products_result.get('total_products_saved', 0)} saved, {products_result.get('total_products_updated', 0)} updated")
 
             # Prepare final result
             result = {
@@ -797,10 +637,6 @@ def sync_campaigns_and_products():
                 "backup_used": False,
                 "errors": save_result.get('errors', []) + products_result.get('errors', [])
             }
-
-            logger.info(f"🎉 Daily campaigns and products sync completed successfully!")
-            logger.info(f"📊 Summary: Deleted {actual_campaigns_deleted} campaigns + {actual_products_deleted} products, "
-                       f"Saved {save_result.get('saved_count', 0)} campaigns + {products_result.get('total_products_saved', 0)} products")
 
             return result
 
@@ -828,10 +664,6 @@ def sync_campaigns_and_products():
             import traceback
             logger.error(f"🔍 Full traceback: {traceback.format_exc()}")
 
-            # Log final circuit breaker status
-            cb_status = get_circuit_breaker_status()
-            logger.info(f"🔧 Final circuit breaker status: {cb_status['state']} (failures: {cb_status['failure_count']})")
-
             # Check if we already deleted data and need to restore backup
             current_campaigns_count = Campaign.objects.count()
             current_products_count = CampaignProduct.objects.count()
@@ -841,7 +673,6 @@ def sync_campaigns_and_products():
                 restore_result = _restore_campaigns_backup(backup_data)
 
                 if restore_result['success']:
-                    logger.info(f"✅ Successfully restored {restore_result['campaigns_restored']} campaigns and {restore_result['products_restored']} products from backup")
                     return {
                         "status": "error_with_backup_restored",
                         "campaigns_deleted": campaigns_count,
