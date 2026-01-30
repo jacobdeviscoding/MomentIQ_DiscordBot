@@ -1,4 +1,4 @@
-from celery import shared_task, chain
+from celery import shared_task
 from typing import Dict, Any, List
 from core.logger import logger
 from core.constants import CeleryQueue
@@ -19,7 +19,7 @@ def daily_sample_workflow():
     """
     Master task that runs the ENTIRE daily workflow SEQUENTIALLY.
 
-    This task chains ALL daily tasks in order, waiting for each to complete:
+    This task runs ALL daily tasks in order, waiting for each to complete:
     1. sync_all_showcase_products - Gets commission rates from TikTok (needed first)
     2. sync_all_sample_applications - Syncs all sample applications (takes 5+ hours)
     3. sync_campaigns_daily - Syncs campaigns and products (needs fresh sample data)
@@ -31,61 +31,85 @@ def daily_sample_workflow():
 
     Schedule: 00:00 GMT+0 (starts the entire workflow at midnight)
 
-    Using Celery's chain() with si() (immutable signatures) ensures each task waits
-    for the previous one to complete WITHOUT passing results between tasks.
+    Tasks are called DIRECTLY (not via Celery chain) to ensure true sequential execution.
     """
+    from worker.update_creator_metrics import update_creator_metrics as update_creator_metrics_func
+
+    results = {}
+    errors = []
+
     try:
-        from celery import signature
+        # Step 1: sync_all_showcase_products
+        try:
+            results["sync_all_showcase_products"] = sync_all_showcase_products()
+        except Exception as e:
+            logger.error(f"❌ Step 1 failed (sync_all_showcase_products): {str(e)}")
+            errors.append(f"sync_all_showcase_products: {str(e)}")
 
-        # Use signature(..., immutable=True) to prevent passing results between tasks
-        # This is required because our tasks don't accept arguments from previous tasks
-        sync_showcase_task = signature(f"{CeleryQueue.DEFAULT}:sync_all_showcase_products", immutable=True)
-        sync_sample_task = signature(f"{CeleryQueue.DEFAULT}:sync_all_sample_applications", immutable=True)
-        sync_campaigns_task = signature(f"{CeleryQueue.DEFAULT}:sync_campaigns_daily", immutable=True)
-        match_task = signature(f"{CeleryQueue.DEFAULT}:match_sample_products", immutable=True)
-        generate_task = signature(f"{CeleryQueue.DEFAULT}:generate_affiliate_links", immutable=True)
-        replace_task = signature(f"{CeleryQueue.DEFAULT}:replace_showcase_products", immutable=True)
-        collect_metrics_task = signature(f"{CeleryQueue.DEFAULT}:collect_daily_metrics", immutable=True)
-        update_creator_metrics_task = signature(f"{CeleryQueue.DEFAULT}:update_creator_metrics", immutable=True)
+        # Step 2: sync_all_sample_applications
+        try:
+            results["sync_all_sample_applications"] = sync_all_sample_applications()
+        except Exception as e:
+            logger.error(f"❌ Step 2 failed (sync_all_sample_applications): {str(e)}")
+            errors.append(f"sync_all_sample_applications: {str(e)}")
 
-        # Create and execute the chain
-        # Each task will wait for the previous one to complete (but won't pass results)
-        workflow = chain(
-            sync_showcase_task,
-            sync_sample_task,
-            sync_campaigns_task,
-            match_task,
-            generate_task,
-            replace_task,
-            collect_metrics_task,
-            update_creator_metrics_task
-        )
+        # Step 3: sync_campaigns_daily
+        try:
+            results["sync_campaigns_daily"] = sync_campaigns_daily()
+        except Exception as e:
+            logger.error(f"❌ Step 3 failed (sync_campaigns_daily): {str(e)}")
+            errors.append(f"sync_campaigns_daily: {str(e)}")
 
-        # Execute the chain asynchronously
-        result = workflow.apply_async()
+        # Step 4: match_sample_products
+        try:
+            results["match_sample_products"] = match_sample_products()
+        except Exception as e:
+            logger.error(f"❌ Step 4 failed (match_sample_products): {str(e)}")
+            errors.append(f"match_sample_products: {str(e)}")
+
+        # Step 5: generate_affiliate_links
+        try:
+            results["generate_affiliate_links"] = generate_affiliate_links()
+        except Exception as e:
+            logger.error(f"❌ Step 5 failed (generate_affiliate_links): {str(e)}")
+            errors.append(f"generate_affiliate_links: {str(e)}")
+
+        # Step 6: replace_showcase_products
+        try:
+            results["replace_showcase_products"] = replace_showcase_products()
+        except Exception as e:
+            logger.error(f"❌ Step 6 failed (replace_showcase_products): {str(e)}")
+            errors.append(f"replace_showcase_products: {str(e)}")
+
+        # Step 7: collect_daily_metrics
+        try:
+            results["collect_daily_metrics"] = collect_daily_metrics()
+        except Exception as e:
+            logger.error(f"❌ Step 7 failed (collect_daily_metrics): {str(e)}")
+            errors.append(f"collect_daily_metrics: {str(e)}")
+
+        # Step 8: update_creator_metrics
+        try:
+            results["update_creator_metrics"] = update_creator_metrics_func()
+        except Exception as e:
+            logger.error(f"❌ Step 8 failed (update_creator_metrics): {str(e)}")
+            errors.append(f"update_creator_metrics: {str(e)}")
 
         return {
-            "status": "started",
-            "message": "Daily workflow chain started (8 tasks)",
-            "chain_id": result.id,
-            "tasks": [
-                "sync_all_showcase_products",
-                "sync_all_sample_applications",
-                "sync_campaigns_daily",
-                "match_sample_products",
-                "generate_affiliate_links",
-                "replace_showcase_products",
-                "collect_daily_metrics",
-                "update_creator_metrics"
-            ]
+            "status": "completed" if not errors else "completed_with_errors",
+            "message": f"Daily workflow completed ({8 - len(errors)}/8 tasks succeeded)",
+            "results": results,
+            "errors": errors
         }
 
     except Exception as e:
-        error_msg = f"Failed to start daily workflow: {str(e)}"
+        error_msg = f"Failed to run daily workflow: {str(e)}"
         logger.error(f"❌ {error_msg}")
         return {
             "status": "error",
-            "error": error_msg
+            "error": error_msg,
+            "results": results,
+            "errors": errors
         }
 
 
