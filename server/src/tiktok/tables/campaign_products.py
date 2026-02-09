@@ -49,7 +49,7 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
     calculated_commission_rate = models.IntegerField(
         null=True,
         blank=True,
-        help_text="Calculated commission rate using formula: (partner_rate - open_collab_rate) * 0.75 + open_collab_rate"
+        help_text="Calculated commission rate using formula: FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * 0.50) - 50% split"
     )
     
     # SKU information (stored as JSON for flexibility)
@@ -106,21 +106,22 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
             return f"{open_rate:.0f}/{partner_rate:.0f}"
         return None
 
-    def calculate_commission_rate(self, multiplier: float = 0.75) -> int:
+    def calculate_commission_rate(self, multiplier: float = 0.50) -> int:
         """
         Calculate commission rate using the formula:
-        (partner_commission_rate/100 - open_collaboration_commission_rate/100) * multiplier + open_collaboration_commission_rate/100
+        FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * multiplier)
 
         Args:
-            multiplier: The multiplier constant (default: 0.75)
+            multiplier: The multiplier constant (default: 0.50) - 50% split to creator
 
         Returns:
-            Calculated commission rate as integer (e.g., 1900 = 19.00%)
+            Calculated commission rate as integer (e.g., 1700 = 17.00%)
 
         Example:
             open_collaboration_commission_rate = 1500 (15%)
             partner_commission_rate = 2000 (20%)
-            Result: (20-15)*0.75 + 15 = 18.75 → round up to 19 → return 1900
+            Result: 15 + (20-15)*0.50 = 17.5 → floor to 17 → return 1700
+            MomentIQ gets: 20 - 17 = 3%
         """
         import math
 
@@ -131,22 +132,20 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
         open_rate = self.open_collaboration_commission_rate / 100  # 15.00
         partner_rate = self.partner_commission_rate / 100  # 20.00
 
-        # If open collaboration rate is bigger than partner rate, use partner rate
-        if open_rate > partner_rate:
+        # If open collaboration rate is bigger than or equal to partner rate, use partner rate
+        if open_rate >= partner_rate:
             return self.partner_commission_rate
 
-        # Apply the formula: (partner - open) * multiplier + open
-        calculated_rate = (partner_rate - open_rate) * multiplier + open_rate
+        # Apply the formula: open + (partner - open) * multiplier
+        calculated_rate = open_rate + (partner_rate - open_rate) * multiplier
 
-        # Round up and convert back to integer format
-        rounded_rate = math.ceil(calculated_rate)
+        # Round DOWN (floor) and convert back to integer format - MomentIQ gets the rounded up portion
+        rounded_rate = math.floor(calculated_rate)
 
-        # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
-        # This prevents cases where rounding causes calculated rate > partner rate
-        if rounded_rate > partner_rate:
-            rounded_rate = partner_rate
+        # Ensure calculated rate is at least open_collab rate and doesn't exceed partner rate
+        rounded_rate = max(open_rate, min(partner_rate, rounded_rate))
 
-        return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
+        return int(rounded_rate * 100)  # Convert back to integer format (17 → 1700)
     
     @property
     def is_pending_review(self):

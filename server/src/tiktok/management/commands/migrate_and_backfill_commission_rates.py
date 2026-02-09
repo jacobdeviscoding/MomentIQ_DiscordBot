@@ -30,8 +30,8 @@ class Command(BaseCommand):
         parser.add_argument(
             '--multiplier',
             type=float,
-            default=0.75,
-            help='Commission rate multiplier (default: 0.75)',
+            default=0.50,
+            help='Commission rate multiplier (default: 0.50) - 50% split to creator',
         )
 
     def handle(self, *args, **options):
@@ -80,34 +80,34 @@ class Command(BaseCommand):
                 self.style.WARNING(f"  ⚠️ Products needing backfill: {need_backfill}")
             )
 
-    def _calculate_commission_rate(self, partner_rate: int, open_collab_rate: int, multiplier: float = 0.75) -> int:
+    def _calculate_commission_rate(self, partner_rate: int, open_collab_rate: int, multiplier: float = 0.50) -> int:
         """
         Calculate commission rate using the formula:
-        (partner_commission_rate/100 - open_collaboration_commission_rate/100) * multiplier + open_collaboration_commission_rate/100
+        FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * multiplier)
+
+        50% split to creator, MomentIQ gets the rounded up portion.
         """
         if not partner_rate or not open_collab_rate:
             return None
-            
+
         # Convert to percentage values
         open_rate = open_collab_rate / 100  # 15.00
         partner_rate_pct = partner_rate / 100  # 20.00
-        
-        # If open collaboration rate is bigger than partner rate, use partner rate
-        if open_rate > partner_rate_pct:
+
+        # If open collaboration rate is bigger than or equal to partner rate, use partner rate
+        if open_rate >= partner_rate_pct:
             return partner_rate
-            
-        # Apply the formula: (partner - open) * multiplier + open
-        calculated_rate = (partner_rate_pct - open_rate) * multiplier + open_rate
 
-        # Round up and convert back to integer format
-        rounded_rate = math.ceil(calculated_rate)
+        # Apply the formula: open + (partner - open) * multiplier
+        calculated_rate = open_rate + (partner_rate_pct - open_rate) * multiplier
 
-        # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
-        # This prevents cases where rounding causes calculated rate > partner rate
-        if rounded_rate > partner_rate_pct:
-            rounded_rate = partner_rate_pct
+        # Round DOWN (floor) - MomentIQ gets the rounded up portion
+        rounded_rate = math.floor(calculated_rate)
 
-        return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
+        # Ensure calculated rate is within bounds
+        rounded_rate = max(open_rate, min(partner_rate_pct, rounded_rate))
+
+        return int(rounded_rate * 100)  # Convert back to integer format (17 → 1700)
 
     def _simulate_backfill(self, batch_size, multiplier):
         """Simulate the backfill process without making changes."""

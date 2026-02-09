@@ -54,7 +54,7 @@ class CampaignProductSerializer(serializers.Serializer):
     creator_commission_rate = serializers.FloatField(required=False, help_text="Creator commission rate (%)")
     partner_commission_rate = serializers.FloatField(required=False, help_text="Partner commission rate (%)")
     open_collaboration_commission_rate = serializers.FloatField(required=False, help_text="Open collaboration commission rate (%)")
-    calculated_commission_rate = serializers.FloatField(required=False, help_text="Calculated commission rate with 0.75 multiplier (%)")
+    calculated_commission_rate = serializers.FloatField(required=False, help_text="Calculated commission rate with 0.50 multiplier (50% split to creator, floor rounding) (%)")
 
     # Timestamps
     created_at = serializers.DateTimeField(help_text="Record creation timestamp")
