@@ -40,8 +40,8 @@ def add_column_if_not_exists():
             
             # Add comment
             cursor.execute("""
-                COMMENT ON COLUMN tiktok_campaign_products.calculated_commission_rate IS 
-                'Calculated commission rate using formula: (partner_rate - open_collab_rate) * 0.75 + open_collab_rate'
+                COMMENT ON COLUMN tiktok_campaign_products.calculated_commission_rate IS
+                'Calculated commission rate using formula: FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * 0.50) - 50% split'
             """)
             
             print("✅ Column added successfully!")
@@ -51,31 +51,29 @@ def add_column_if_not_exists():
             return False
 
 
-def calculate_commission_rate(partner_rate: int, open_collab_rate: int, multiplier: float = 0.75) -> int:
-    """Calculate commission rate using the formula."""
+def calculate_commission_rate(partner_rate: int, open_collab_rate: int, multiplier: float = 0.50) -> int:
+    """Calculate commission rate using the formula: FLOOR(open_collab + (partner - open_collab) * 0.50)."""
     if not partner_rate or not open_collab_rate:
         return None
-        
+
     # Convert to percentage values
     open_rate = open_collab_rate / 100  # 15.00
     partner_rate_pct = partner_rate / 100  # 20.00
-    
-    # If open collaboration rate is bigger than partner rate, use partner rate
-    if open_rate > partner_rate_pct:
+
+    # If open collaboration rate is bigger than or equal to partner rate, use partner rate
+    if open_rate >= partner_rate_pct:
         return partner_rate
-        
-    # Apply the formula: (partner - open) * multiplier + open
-    calculated_rate = (partner_rate_pct - open_rate) * multiplier + open_rate
 
-    # Round up and convert back to integer format
-    rounded_rate = math.ceil(calculated_rate)
+    # Apply the formula: open + (partner - open) * multiplier
+    calculated_rate = open_rate + (partner_rate_pct - open_rate) * multiplier
 
-    # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
-    # This prevents cases where rounding causes calculated rate > partner rate
-    if rounded_rate > partner_rate_pct:
-        rounded_rate = partner_rate_pct
+    # Round DOWN (floor) - MomentIQ gets the rounded up portion
+    rounded_rate = math.floor(calculated_rate)
 
-    return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
+    # Ensure calculated rate is within bounds
+    rounded_rate = max(open_rate, min(partner_rate_pct, rounded_rate))
+
+    return int(rounded_rate * 100)  # Convert back to integer format (17 → 1700)
 
 
 def populate_calculated_rates():

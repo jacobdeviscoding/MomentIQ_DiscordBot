@@ -899,7 +899,7 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
     sample_commission_percentage_display.short_description = "Sample Commission %"
 
     def campaign_commission_percentage_display(self, obj):
-        """Display calculated commission rate as percentage (with 0.75 multiplier formula)."""
+        """Display calculated commission rate as percentage (with 0.50 multiplier formula)."""
         return obj.campaign_total_commission_percentage
     campaign_commission_percentage_display.short_description = "Calculated Commission %"
 
@@ -908,7 +908,7 @@ class SampleProductMatchAdmin(admin.ModelAdmin):
         if obj.calculated_commission_percentage:
             return f"🧮 {obj.calculated_commission_percentage}"
         return None
-    calculated_commission_percentage_display.short_description = "Calculated Rate (0.75x)"
+    calculated_commission_percentage_display.short_description = "Calculated Rate (0.50x)"
 
     def commission_difference_display(self, obj):
         """Display commission rate difference."""

@@ -27,32 +27,32 @@ from django.db import transaction
 from tiktok.tables.campaign_products import CampaignProduct
 
 
-def calculate_commission_rate_fixed(partner_rate: int, open_collab_rate: int, multiplier: float = 0.75) -> int:
+def calculate_commission_rate_fixed(partner_rate: int, open_collab_rate: int, multiplier: float = 0.50) -> int:
     """
-    Calculate commission rate with the bug fix applied.
-    Ensures calculated rate never exceeds partner rate.
+    Calculate commission rate with 50% split and floor rounding.
+    Formula: FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * 0.50)
+    MomentIQ gets the rounded up portion.
     """
     if not partner_rate or not open_collab_rate:
         return None
-        
+
     # Convert to percentage values
     open_rate = open_collab_rate / 100
     partner_rate_pct = partner_rate / 100
-    
-    # If open collaboration rate is bigger than partner rate, use partner rate
-    if open_rate > partner_rate_pct:
+
+    # If open collaboration rate is bigger than or equal to partner rate, use partner rate
+    if open_rate >= partner_rate_pct:
         return partner_rate
-        
-    # Apply the formula: (partner - open) * multiplier + open
-    calculated_rate = (partner_rate_pct - open_rate) * multiplier + open_rate
-    
-    # Round up and convert back to integer format
-    rounded_rate = math.ceil(calculated_rate)
-    
-    # CRITICAL FIX: Ensure calculated rate never exceeds partner rate
-    if rounded_rate > partner_rate_pct:
-        rounded_rate = partner_rate_pct
-        
+
+    # Apply the formula: open + (partner - open) * multiplier
+    calculated_rate = open_rate + (partner_rate_pct - open_rate) * multiplier
+
+    # Round DOWN (floor) - MomentIQ gets the rounded up portion
+    rounded_rate = math.floor(calculated_rate)
+
+    # Ensure calculated rate is within bounds
+    rounded_rate = max(open_rate, min(partner_rate_pct, rounded_rate))
+
     return int(rounded_rate * 100)
 
 

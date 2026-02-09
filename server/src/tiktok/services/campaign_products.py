@@ -301,22 +301,23 @@ class CampaignProductService:
         else:
             return data
 
-    def _calculate_commission_rate(self, partner_rate: int, open_collab_rate: int, multiplier: float = 0.75) -> int:
+    def _calculate_commission_rate(self, partner_rate: int, open_collab_rate: int, multiplier: float = 0.50) -> int:
         """
         Calculate commission rate using the formula:
-        (partner_commission_rate/100 - open_collaboration_commission_rate/100) * multiplier + open_collaboration_commission_rate/100
+        FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * multiplier)
 
         Args:
             partner_rate: Partner commission rate as integer (e.g., 2000 = 20.00%)
             open_collab_rate: Open collaboration commission rate as integer (e.g., 1500 = 15.00%)
-            multiplier: The multiplier constant (default: 0.75)
+            multiplier: The multiplier constant (default: 0.50) - 50% split to creator
 
         Returns:
-            Calculated commission rate as integer (e.g., 1900 = 19.00%)
+            Calculated commission rate as integer (e.g., 1700 = 17.00%)
 
         Example:
             partner_rate = 2000 (20%), open_collab_rate = 1500 (15%)
-            Result: (20-15)*0.75 + 15 = 18.75 → round up to 19 → return 1900
+            Result: 15 + (20-15)*0.50 = 17.5 → floor to 17 → return 1700
+            MomentIQ gets: 20 - 17 = 3%
         """
         import math
 
@@ -327,16 +328,16 @@ class CampaignProductService:
         open_rate = open_collab_rate / 100  # 15.00
         partner_rate_pct = partner_rate / 100  # 20.00
 
-        # If open collaboration rate is bigger than partner rate, use partner rate
-        if open_rate > partner_rate_pct:
+        # If open collaboration rate is bigger than or equal to partner rate, use partner rate
+        if open_rate >= partner_rate_pct:
             return partner_rate
 
-        # Apply the formula: (partner - open) * multiplier + open
-        calculated_rate = (partner_rate_pct - open_rate) * multiplier + open_rate
+        # Apply the formula: open + (partner - open) * multiplier
+        calculated_rate = open_rate + (partner_rate_pct - open_rate) * multiplier
 
-        # Round up and convert back to integer format
-        rounded_rate = math.ceil(calculated_rate)
-        return int(rounded_rate * 100)  # Convert back to integer format (19 → 1900)
+        # Round DOWN (floor) and convert back to integer format - MomentIQ gets the rounded up portion
+        rounded_rate = math.floor(calculated_rate)
+        return int(rounded_rate * 100)  # Convert back to integer format (17 → 1700)
 
     def save_products_from_api(
         self, 
@@ -417,11 +418,11 @@ class CampaignProductService:
                         'last_synced_at': timezone.now()
                     }
 
-                    # Calculate the custom commission rate using the formula
+                    # Calculate the custom commission rate using the formula (50% split, floor rounding)
                     calculated_rate = self._calculate_commission_rate(
                         partner_rate=product_data.get('partner_commission_rate'),
                         open_collab_rate=product_data.get('open_collaboration_commission_rate'),
-                        multiplier=0.75
+                        multiplier=0.50
                     )
                     if calculated_rate is not None:
                         product_fields['calculated_commission_rate'] = calculated_rate
