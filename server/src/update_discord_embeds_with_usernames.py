@@ -42,7 +42,7 @@ class DiscordEmbedUpdater:
             print(f'✅ Discord bot connected as {self.bot.user}')
             
             # Get the channel
-            channel_id = getattr(settings, 'DISCORD_CHANNEL_ID', None)
+            channel_id = os.getenv('CHANNEL_ID')
             if not channel_id:
                 print("❌ DISCORD_CHANNEL_ID not found in settings")
                 return
@@ -157,7 +157,7 @@ class DiscordEmbedUpdater:
     
     async def run(self):
         """Run the Discord embed updater."""
-        discord_token = getattr(settings, 'DISCORD_BOT_TOKEN', None)
+        discord_token = os.getenv('DISCORD_TOKEN')
         if not discord_token:
             print("❌ DISCORD_BOT_TOKEN not found in settings")
             return

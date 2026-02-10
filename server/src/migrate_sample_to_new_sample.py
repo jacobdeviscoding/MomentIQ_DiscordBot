@@ -141,6 +141,7 @@ def migrate_sample_applications():
                     sku_sale_property_value_names=sample_app.sku_sale_property_value_names,
                     commission_rate=commission_rate,
                     sync_run_id=f"migration_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                    sample_application_record=sample_app
                 )
                 
                 migrated_count += 1
