@@ -26,19 +26,20 @@ class TTCreatorAdmin(admin.ModelAdmin):
         "discord_username_display",
         "username",
         "region",
+        "open_id",
         "creator_user_id",
         "products_substituted",
         "gmv_generated_display",
         "metrics_last_updated_display",
         "discord_username_status",
     )
-    search_fields = ("username", "discord_id", "discord_username")
+    search_fields = ("username", "discord_id__discord_id", "discord_username", "open_id", "creator_user_id")
     list_filter = ("region", "created_at", "updated_at", "metrics_last_updated")
     readonly_fields = ("created_at", "updated_at", "discord_username_status", "metrics_last_updated", "gmv_generated_display", "metrics_last_updated_display")
 
     fieldsets = (
         ("Creator Information", {
-            "fields": ("username", "creator_user_id", "avatar_url", "region")
+            "fields": ("username", "open_id", "creator_user_id", "avatar_url", "region")
         }),
         ("Discord Information", {
             "fields": ("discord_id", "discord_username", "discord_username_status")
