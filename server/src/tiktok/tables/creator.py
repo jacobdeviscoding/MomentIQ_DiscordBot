@@ -15,7 +15,10 @@ class TTCreator(CreatedAndUpdatedAtMixin):
     refresh_expiry_time = models.DateTimeField(null=True, blank=True)
     avatar_url = models.TextField(null=True, blank=True)
     region = models.CharField(max_length=10, choices=Region.choices, default=Region.US)
-    creator_user_id = models.CharField(max_length=255, null=True, blank=True)
+    creator_user_id = models.CharField(max_length=255, null=True, blank=True,
+        help_text="Creator User ID from Creator Profile API (used for Creator API calls)")
+    open_id = models.CharField(max_length=255, null=True, blank=True,
+        help_text="TikTok Open ID from token exchange response (used for auth status checks)")
     discord_id = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="tiktok_creator"
     )
