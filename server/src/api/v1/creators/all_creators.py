@@ -31,7 +31,9 @@ class GetAllCreatorsView(APIView):
           - Discord ID
           - Discord username (fetched from Discord API)
           - Creator username (TikTok username)
+          - Display name (TikTok display name from user.info.basic API)
           - Creator user ID (TikTok user ID)
+          - Open ID (TikTok Open ID from token exchange)
           - Products Substituted (total count of successful product substitutions)
           - GMV Generated (total Gross Merchandise Value generated)
           - Created/Updated timestamps
@@ -57,7 +59,9 @@ class GetAllCreatorsView(APIView):
                                             "discord_id": {"type": "string"},
                                             "discord_username": {"type": "string"},
                                             "creator_username": {"type": "string"},
+                                            "display_name": {"type": "string"},
                                             "creator_user_id": {"type": "string"},
+                                            "open_id": {"type": "string"},
                                             "products_substituted": {"type": "integer"},
                                             "gmv_generated": {"type": "number", "format": "decimal"},
                                             "created_at": {"type": "string", "format": "date-time"},
@@ -91,7 +95,9 @@ class GetAllCreatorsView(APIView):
                     "discord_id": creator.discord_id.discord_id if creator.discord_id else None,
                     "discord_username": creator.discord_username,
                     "creator_username": creator.username,
+                    "display_name": creator.display_name,
                     "creator_user_id": creator.creator_user_id,
+                    "open_id": creator.open_id,
                     "products_substituted": creator.products_substituted,
                     "gmv_generated": float(creator.gmv_generated) if creator.gmv_generated else 0.0,
                     "created_at": creator.created_at.isoformat() if creator.created_at else None,

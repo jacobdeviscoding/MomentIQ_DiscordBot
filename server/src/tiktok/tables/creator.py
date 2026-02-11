@@ -19,6 +19,8 @@ class TTCreator(CreatedAndUpdatedAtMixin):
         help_text="Creator User ID from Creator Profile API (used for Creator API calls)")
     open_id = models.CharField(max_length=255, null=True, blank=True,
         help_text="TikTok Open ID from token exchange response (used for auth status checks)")
+    display_name = models.CharField(max_length=255, null=True, blank=True,
+        help_text="TikTok display name from user.info.basic API")
     discord_id = models.OneToOneField(
         User, on_delete=models.CASCADE, related_name="tiktok_creator"
     )

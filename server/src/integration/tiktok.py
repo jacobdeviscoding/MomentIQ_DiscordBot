@@ -326,6 +326,54 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to get creator profile with token: {str(e)}")
 
+    def get_user_basic_info(self, access_token: str, fields: list = None) -> dict:
+        """
+        Get user basic info from TikTok Display API (/v2/user/info/).
+
+        This endpoint returns basic user information like display_name, avatar_url, etc.
+        Requires scope: user.info.basic
+
+        Args:
+            access_token: User's access token from token exchange
+            fields: List of fields to retrieve. Defaults to ['open_id', 'display_name', 'avatar_url']
+
+        Returns:
+            dict: User info response with structure:
+                {
+                    "data": {
+                        "user": {
+                            "open_id": "...",
+                            "display_name": "...",
+                            "avatar_url": "..."
+                        }
+                    },
+                    "error": {...}
+                }
+
+        Raises:
+            RequestException: If the API request fails
+        """
+        try:
+            if fields is None:
+                fields = ['open_id', 'display_name', 'avatar_url']
+
+            # TikTok Display API base URL (different from Shop API)
+            url = "https://open.tiktokapis.com/v2/user/info/"
+            params = {"fields": ",".join(fields)}
+            headers = {
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json",
+            }
+
+            response = requests.get(url, params=params, headers=headers, timeout=30)
+            response.raise_for_status()
+            return response.json()
+        except Exception as e:
+            from core.logger import logger
+            logger.error(f"Failed to get user basic info: {str(e)}")
+            # Return empty data instead of raising - display_name is optional
+            return {"data": {"user": {}}, "error": {"message": str(e)}}
+
     def search_sample_applications(
         self,
         discord_id: str,
