@@ -83,11 +83,16 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         open_id = data.get("open_id")  # TikTok Open ID from token exchange
 
         # Get creator profile using the access token directly (not from database)
-        creator_profile = CreatorAPI().get_creator_profile_with_token(access_token)
+        creator_api = CreatorAPI()
+        creator_profile = creator_api.get_creator_profile_with_token(access_token)
         creator_user_id = creator_profile.get("data").get("creator_user_id")
         creator_user_name = creator_profile.get("data").get("username")
 
-        logger.info(f"Auth data - Open ID: {open_id}, Creator User ID: {creator_user_id}")
+        # Get user basic info (display_name) from TikTok Display API
+        user_info = creator_api.get_user_basic_info(access_token)
+        display_name = user_info.get("data", {}).get("user", {}).get("display_name")
+
+        logger.info(f"Auth data - Open ID: {open_id}, Creator User ID: {creator_user_id}, Display Name: {display_name}")
 
         # Get Discord username
         from tiktok.services.discord_username import DiscordUsernameService
@@ -107,6 +112,7 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
             existing_creator.username = creator_user_name
             existing_creator.discord_username = discord_username
             existing_creator.open_id = open_id  # Save TikTok Open ID
+            existing_creator.display_name = display_name  # Save TikTok display name
             existing_creator.save()
 
             # Clean up temporary pending user if it was a code-based auth
@@ -114,7 +120,7 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
                 logger.info(f"Cleaning up temporary user: {old_user.discord_id}")
                 old_user.delete()
 
-            logger.info(f"Updated existing creator (from code-based auth) - Username: {creator_user_name}, Open ID: {open_id}, now linked to Discord ID: {user.discord_id}")
+            logger.info(f"Updated existing creator (from code-based auth) - Username: {creator_user_name}, Display Name: {display_name}, Open ID: {open_id}, now linked to Discord ID: {user.discord_id}")
             return existing_creator
 
         # Use update_or_create to atomically update or create the record
@@ -129,6 +135,7 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
                 "username": creator_user_name,
                 "discord_username": discord_username,
                 "open_id": open_id,  # Save TikTok Open ID
+                "display_name": display_name,  # Save TikTok display name
             },
         )
 
@@ -167,11 +174,16 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
         open_id = data.get("open_id")  # TikTok Open ID from token exchange
 
         # Get creator profile using the access token directly
-        creator_profile = CreatorAPI().get_creator_profile_with_token(access_token)
+        creator_api = CreatorAPI()
+        creator_profile = creator_api.get_creator_profile_with_token(access_token)
         creator_user_id = creator_profile.get("data").get("creator_user_id")
         creator_user_name = creator_profile.get("data").get("username")
 
-        logger.info(f"Code-based auth data - Open ID: {open_id}, Creator User ID: {creator_user_id}")
+        # Get user basic info (display_name) from TikTok Display API
+        user_info = creator_api.get_user_basic_info(access_token)
+        display_name = user_info.get("data", {}).get("user", {}).get("display_name")
+
+        logger.info(f"Code-based auth data - Open ID: {open_id}, Creator User ID: {creator_user_id}, Display Name: {display_name}")
 
         # Check if this TikTok account is already linked
         existing_creator = TTCreator.objects.filter(creator_user_id=creator_user_id).first()
@@ -183,8 +195,9 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
             existing_creator.refresh_expiry_time = refresh_expiry
             existing_creator.username = creator_user_name
             existing_creator.open_id = open_id  # Save TikTok Open ID
+            existing_creator.display_name = display_name  # Save TikTok display name
             existing_creator.save()
-            logger.info(f"Updated existing creator tokens: {creator_user_name}, Open ID: {open_id}")
+            logger.info(f"Updated existing creator tokens: {creator_user_name}, Display Name: {display_name}, Open ID: {open_id}")
             return existing_creator
 
         # Create a temporary user to satisfy the foreign key (will be replaced on /link)
@@ -204,9 +217,10 @@ class CreatorAuthService(TikTokAccessTokenRefreshService):
             creator_user_id=creator_user_id,
             username=creator_user_name,
             open_id=open_id,  # Save TikTok Open ID
+            display_name=display_name,  # Save TikTok display name
         )
 
-        logger.info(f"Created new creator without user link: {creator_user_name}, Creator User ID: {creator_user_id}, Open ID: {open_id}")
+        logger.info(f"Created new creator without user link: {creator_user_name}, Display Name: {display_name}, Creator User ID: {creator_user_id}, Open ID: {open_id}")
         return creator
 
     def get_creator_info_by_discord_id(self, discord_id: str) -> dict:
