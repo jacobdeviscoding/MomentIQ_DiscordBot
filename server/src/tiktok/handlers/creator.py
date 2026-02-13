@@ -36,17 +36,21 @@ class ShowCaseProductHandler(ResponseMixin):
                     data=prepare_creator_auth_link(discord_id),
                     message="Please Auth the creator with TikTok App first.",
                 )
-            creator_marketplace_performance = (
-                self.seller_api.get_creator_marketplace_performance(discord_id)
-            )
-            if not check_creator_qualify_brand_stats(
-                creator_stats=creator_marketplace_performance,
-                brand_stats=serializer.validated_data.get("brand_stats"),
-            ):
-                return self.failure_response(
-                    message="Creator does not qualify for brand stats.",
-                    status=status.HTTP_400_BAD_REQUEST,
+
+            # Only check brand stats qualification if brand_stats is provided
+            brand_stats = serializer.validated_data.get("brand_stats")
+            if brand_stats:
+                creator_marketplace_performance = (
+                    self.seller_api.get_creator_marketplace_performance(discord_id)
                 )
+                if not check_creator_qualify_brand_stats(
+                    creator_stats=creator_marketplace_performance,
+                    brand_stats=brand_stats,
+                ):
+                    return self.failure_response(
+                        message="Creator does not qualify for brand stats.",
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
             creator_showcase_products = self.creator_api.get_the_showcase_products(
                 discord_id=discord_id,
