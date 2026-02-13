@@ -27,7 +27,10 @@ class ShowCaseProductAddSerializer(serializers.Serializer):
         help_text="A list of unique product link objects with commission rates. Max 20 items.",
     )
     discord_id = serializers.CharField(max_length=255, help_text="User discord_id.")
-    brand_stats = BrandStats()
+    brand_stats = BrandStats(
+        required=False,
+        help_text="Optional brand stats for GMV qualification check. If not provided, the check is skipped."
+    )
 
     def validate_products(self, value):
         if not value:
