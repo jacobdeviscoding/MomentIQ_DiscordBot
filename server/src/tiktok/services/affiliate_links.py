@@ -451,7 +451,12 @@ class AffiliateLinkService:
                             discord_id
                         )
                         if isinstance(add_result, dict):
-                            showcase_update.add_api_success = add_result.get('code') == 0
+                            # New format: {"success": [...], "failed": [...], "total": N}
+                            if 'success' in add_result:
+                                showcase_update.add_api_success = len(add_result.get('success', [])) > 0
+                            else:
+                                # Old format with 'code'
+                                showcase_update.add_api_success = add_result.get('code') == 0
                             showcase_update.add_api_response = add_result
                         else:
                             showcase_update.add_api_success = bool(add_result)
