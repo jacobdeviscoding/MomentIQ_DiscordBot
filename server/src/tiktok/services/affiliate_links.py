@@ -2,7 +2,7 @@ from typing import List, Dict, Any, Optional
 from django.db import transaction, models
 from django.utils import timezone
 from core.logger import logger
-from tiktok.models import SampleProductMatch, AffiliateLink, PreExistingAffiliateLink
+from tiktok.models import SampleProductMatch, AffiliateLink
 from integration.tiktok import CreatorAPI
 
 
@@ -95,21 +95,12 @@ class AffiliateLinkService:
         links_failed = 0
         links_skipped = 0
         links_skipped_unavailable = unavailable_count
-        links_used_pre_existing = 0
         errors = []
 
         # Import here to avoid circular imports
         from integration.tiktok import PartnerAPI
 
         partner_api = PartnerAPI()
-
-        # Load pre-existing affiliate links for campaigns (to skip API generation)
-        pre_existing_links = {
-            link.campaign_id: link
-            for link in PreExistingAffiliateLink.objects.filter(is_active=True)
-        }
-        if pre_existing_links:
-            logger.info(f"📦 Loaded {len(pre_existing_links)} pre-existing affiliate links for campaigns")
 
         # Process each match in its own transaction to avoid one failure breaking all
         for i, match in enumerate(matches, 1):
@@ -149,34 +140,19 @@ class AffiliateLinkService:
                     logger.warning(f"⚠️ Commission rate {commission_rate_to_use} is below minimum, setting to 100")
                     commission_rate_to_use = 100
 
-                # Check if campaign has a pre-existing affiliate link
-                pre_existing_link = pre_existing_links.get(match.campaign_id)
-                if pre_existing_link:
-                    logger.info(f"📦 Using pre-existing affiliate link for campaign {match.campaign_id}")
-                    link_result = {
-                        "affiliate_link": pre_existing_link.affiliate_link,
-                        "link_id": f"pre_existing_{pre_existing_link.id}"
-                    }
-                    # Increment usage count for the pre-existing link
-                    pre_existing_link.increment_usage()
-                    links_used_pre_existing += 1
-                else:
-                    # Generate the affiliate link via TikTok API
-                    link_result = partner_api.generate_affiliate_link(
-                        campaign_id=match.campaign_id,
-                        product_id=match.product_id,
-                        creator_commission_rate=commission_rate_to_use
-                    )
+                # Generate the affiliate link
+                link_result = partner_api.generate_affiliate_link(
+                    campaign_id=match.campaign_id,
+                    product_id=match.product_id,
+                    creator_commission_rate=commission_rate_to_use
+                )
 
                 # Create AffiliateLink record in its own transaction
                 with transaction.atomic():
                     affiliate_link = self._create_affiliate_link_record(match, link_result, commission_rate_to_use)
 
                 links_generated += 1
-                if pre_existing_link:
-                    logger.info(f"✅ Used pre-existing link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
-                else:
-                    logger.info(f"✅ Generated affiliate link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
+                logger.info(f"✅ Generated affiliate link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
 
             except Exception as link_error:
                 error_msg = f"Failed to generate link for {match.creator} - {match.product_id}: {str(link_error)}"
@@ -187,7 +163,6 @@ class AffiliateLinkService:
         result = {
             "total_matches": len(matches),
             "links_generated": links_generated,
-            "links_used_pre_existing": links_used_pre_existing,
             "links_failed": links_failed,
             "links_skipped_duplicate": links_skipped,
             "links_skipped_unavailable": links_skipped_unavailable,
@@ -201,8 +176,6 @@ class AffiliateLinkService:
         # 3. replace_showcase_products (03:00) - Removes old + adds new products to showcase
 
         logger.info(f"🎉 Affiliate link generation completed: {result}")
-        if links_used_pre_existing > 0:
-            logger.info(f"📦 Used {links_used_pre_existing} pre-existing affiliate links (skipped API calls)")
         return result
     
     def _create_affiliate_link_record(
@@ -478,12 +451,7 @@ class AffiliateLinkService:
                             discord_id
                         )
                         if isinstance(add_result, dict):
-                            # Check new format with success/failed lists
-                            if 'success' in add_result and 'failed' in add_result:
-                                showcase_update.add_api_success = len(add_result.get('success', [])) > 0
-                            else:
-                                # Old format with code
-                                showcase_update.add_api_success = add_result.get('code') == 0
+                            showcase_update.add_api_success = add_result.get('code') == 0
                             showcase_update.add_api_response = add_result
                         else:
                             showcase_update.add_api_success = bool(add_result)
