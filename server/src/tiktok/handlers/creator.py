@@ -163,13 +163,21 @@ class ShowCaseProductHandler(ResponseMixin):
                     message="Please Auth the creator with TikTok App first.",
                 )
 
-            # Add products directly - only 1 API call
+            # Add products directly - makes 1 API call per link
             logger.info(f"📦 Direct add to showcase: {len(affiliate_links)} links for discord_id={discord_id}")
-            self.creator_api.add_product_to_showcase(affiliate_links, discord_id)
+            result = self.creator_api.add_product_to_showcase(affiliate_links, discord_id)
+
+            success_count = len(result.get("success", []))
+            failed_count = len(result.get("failed", []))
 
             return self.success_response(
-                data={"links_added": len(affiliate_links)},
-                message=f"Successfully added {len(affiliate_links)} product(s) to showcase."
+                data={
+                    "links_added": success_count,
+                    "links_failed": failed_count,
+                    "success": result.get("success", []),
+                    "failed": result.get("failed", [])
+                },
+                message=f"Added {success_count}/{len(affiliate_links)} product(s) to showcase."
             )
 
         except ValidationError as e:
