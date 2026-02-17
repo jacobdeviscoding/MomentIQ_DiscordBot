@@ -88,7 +88,7 @@ class CreatorAPI(TikTokAuthMixin):
             discord_id: The Discord ID of the user.
 
         Returns:
-            Dict containing the API response
+            Dict containing results for all products
 
         Raises:
             ValueError: If required fields are missing
@@ -99,39 +99,61 @@ class CreatorAPI(TikTokAuthMixin):
         )
         self._set_user_from_discord_id(discord_id)
 
-        payload = {
-            "add_type": "PRODUCT_LINK",
-            "product_link": data,
+        # TikTok API expects product_link as a single string, not an array
+        # We need to add products one by one
+        results = {
+            "success": [],
+            "failed": [],
+            "total": len(data)
         }
-        payload = json.dumps(payload, separators=(",", ":"))
 
-        try:
-            signed_url = self.get_signed_url(showcase_products_url, body=payload)
-            logger.info(f"📦 Add to showcase payload: {payload}")
-            resp = self._make_request(
-                method="post",
-                url=signed_url,
-                headers=self.base_headers,
-                timeout=30,
-                data=payload,
-            )
+        for product_link in data:
+            payload = {
+                "add_type": "PRODUCT_LINK",
+                "product_link": product_link,
+            }
+            payload_str = json.dumps(payload, separators=(",", ":"))
 
-            resp.raise_for_status()
-            result = resp.json()
-            return result
+            try:
+                signed_url = self.get_signed_url(showcase_products_url, body=payload_str)
+                logger.info(f"📦 Add to showcase: {product_link}")
+                resp = self._make_request(
+                    method="post",
+                    url=signed_url,
+                    headers=self.base_headers,
+                    timeout=30,
+                    data=payload_str,
+                )
 
-        except RequestException as e:
-            # Try to get the actual error response from TikTok
-            error_detail = str(e)
-            if hasattr(e, 'response') and e.response is not None:
-                try:
-                    error_body = e.response.json()
-                    logger.error(f"TikTok add_product_to_showcase error response: {error_body}")
-                    error_detail = f"{str(e)} - TikTok response: {error_body}"
-                except Exception:
-                    logger.error(f"TikTok add_product_to_showcase error (raw): {e.response.text}")
-                    error_detail = f"{str(e)} - TikTok response: {e.response.text}"
-            raise RequestException(f"Failed to showcase product: {error_detail}")
+                resp.raise_for_status()
+                result = resp.json()
+                results["success"].append({
+                    "link": product_link,
+                    "response": result
+                })
+                logger.info(f"✅ Successfully added to showcase: {product_link}")
+
+            except RequestException as e:
+                # Try to get the actual error response from TikTok
+                error_detail = str(e)
+                if hasattr(e, 'response') and e.response is not None:
+                    try:
+                        error_body = e.response.json()
+                        logger.error(f"TikTok add_product_to_showcase error for {product_link}: {error_body}")
+                        error_detail = error_body.get("message", str(e))
+                    except Exception:
+                        logger.error(f"TikTok add_product_to_showcase error (raw): {e.response.text}")
+
+                results["failed"].append({
+                    "link": product_link,
+                    "error": error_detail
+                })
+
+        # If all failed, raise an exception
+        if len(results["failed"]) == len(data):
+            raise RequestException(f"Failed to add all {len(data)} products to showcase: {results['failed']}")
+
+        return results
 
     def get_the_showcase_products(self, discord_id: str) -> Optional[Dict[str, Any]]:
         """
