@@ -1,5 +1,5 @@
 from django.urls import path
-from .showcase_products import AddShowcaseProductsView, GetShowcaseProductsView
+from .showcase_products import AddShowcaseProductsView, GetShowcaseProductsView, AddShowcaseProductsDirectView
 from .creator_info import CreatorInfoView
 from .sample_applications import SearchSampleApplicationsView
 from .affiliate_orders import SearchCreatorAffiliateOrdersView, GetOpenCollaborationProductsView
@@ -9,6 +9,11 @@ urlpatterns = [
         "add-to-showcase/",
         AddShowcaseProductsView.as_view(),
         name="add_product_to_showcase",
+    ),
+    path(
+        "add-to-showcase-direct/",
+        AddShowcaseProductsDirectView.as_view(),
+        name="add_product_to_showcase_direct",
     ),
     path(
         "get-showcase-products/",

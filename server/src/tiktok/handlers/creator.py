@@ -3,11 +3,10 @@ from rest_framework.exceptions import ValidationError
 from core.responses import Response
 from rest_framework import status
 from core.logger import logger
-from integration.tiktok import CreatorAPI, SellerAPI
+from integration.tiktok import CreatorAPI
 from tiktok.serializers.products import ShowCaseProductAddSerializer, GetShowcaseProductsSerializer, GetShowcaseProductsResponseSerializer
 from tiktok.services.user import UserService
 from tiktok.commons import prepare_creator_auth_link
-from tiktok.utils.stats import check_creator_qualify_brand_stats
 from tiktok.utils.check_commission_rate import (
     get_products_with_higher_commission,
     prepare_payload_to_add_showcase_products,
@@ -18,7 +17,6 @@ from tiktok.utils.check_commission_rate import (
 class ShowCaseProductHandler(ResponseMixin):
     def __init__(self) -> None:
         self.creator_api = CreatorAPI()
-        self.seller_api = SellerAPI()
 
     def add_to_showcase(self, request):
         try:
@@ -36,21 +34,6 @@ class ShowCaseProductHandler(ResponseMixin):
                     data=prepare_creator_auth_link(discord_id),
                     message="Please Auth the creator with TikTok App first.",
                 )
-
-            # Only check brand stats qualification if brand_stats is provided
-            brand_stats = serializer.validated_data.get("brand_stats")
-            if brand_stats:
-                creator_marketplace_performance = (
-                    self.seller_api.get_creator_marketplace_performance(discord_id)
-                )
-                if not check_creator_qualify_brand_stats(
-                    creator_stats=creator_marketplace_performance,
-                    brand_stats=brand_stats,
-                ):
-                    return self.failure_response(
-                        message="Creator does not qualify for brand stats.",
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
 
             creator_showcase_products = self.creator_api.get_the_showcase_products(
                 discord_id=discord_id,

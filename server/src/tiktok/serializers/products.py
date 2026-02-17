@@ -27,10 +27,6 @@ class ShowCaseProductAddSerializer(serializers.Serializer):
         help_text="A list of unique product link objects with commission rates. Max 20 items.",
     )
     discord_id = serializers.CharField(max_length=255, help_text="User discord_id.")
-    brand_stats = BrandStats(
-        required=False,
-        help_text="Optional brand stats for GMV qualification check. If not provided, the check is skipped."
-    )
 
     def validate_products(self, value):
         if not value:
@@ -95,3 +91,31 @@ class GetShowcaseProductsResponseSerializer(serializers.Serializer):
 
     products = ShowcaseProductSerializer(many=True, help_text="List of showcase products")
     total_count = serializers.IntegerField(help_text="Total number of products")
+
+
+class DirectShowcaseAddSerializer(serializers.Serializer):
+    """
+    Serializer for direct showcase add - skips comparison for faster response.
+    Only requires affiliate links and discord_id.
+    """
+
+    discord_id = serializers.CharField(
+        max_length=255,
+        help_text="Discord ID of the creator"
+    )
+    affiliate_links = serializers.ListField(
+        child=serializers.URLField(),
+        help_text="List of affiliate link URLs to add to showcase. Max 20 items.",
+        min_length=1,
+        max_length=20
+    )
+
+    def validate_affiliate_links(self, value):
+        if len(value) > 20:
+            raise serializers.ValidationError("Maximum 20 affiliate links allowed.")
+
+        # Check for duplicates
+        if len(value) != len(set(value)):
+            raise serializers.ValidationError("Duplicate affiliate links are not allowed.")
+
+        return value
