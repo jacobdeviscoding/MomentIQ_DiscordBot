@@ -107,6 +107,7 @@ class CreatorAPI(TikTokAuthMixin):
 
         try:
             signed_url = self.get_signed_url(showcase_products_url, body=payload)
+            logger.info(f"📦 Add to showcase payload: {payload}")
             resp = self._make_request(
                 method="post",
                 url=signed_url,
@@ -120,7 +121,17 @@ class CreatorAPI(TikTokAuthMixin):
             return result
 
         except RequestException as e:
-            raise RequestException(f"Failed to showcase product: {str(e)}")
+            # Try to get the actual error response from TikTok
+            error_detail = str(e)
+            if hasattr(e, 'response') and e.response is not None:
+                try:
+                    error_body = e.response.json()
+                    logger.error(f"TikTok add_product_to_showcase error response: {error_body}")
+                    error_detail = f"{str(e)} - TikTok response: {error_body}"
+                except Exception:
+                    logger.error(f"TikTok add_product_to_showcase error (raw): {e.response.text}")
+                    error_detail = f"{str(e)} - TikTok response: {e.response.text}"
+            raise RequestException(f"Failed to showcase product: {error_detail}")
 
     def get_the_showcase_products(self, discord_id: str) -> Optional[Dict[str, Any]]:
         """
