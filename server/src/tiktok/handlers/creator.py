@@ -4,7 +4,12 @@ from core.responses import Response
 from rest_framework import status
 from core.logger import logger
 from integration.tiktok import CreatorAPI
-from tiktok.serializers.products import ShowCaseProductAddSerializer, GetShowcaseProductsSerializer, GetShowcaseProductsResponseSerializer
+from tiktok.serializers.products import (
+    ShowCaseProductAddSerializer,
+    GetShowcaseProductsSerializer,
+    GetShowcaseProductsResponseSerializer,
+    DirectShowcaseAddSerializer,
+)
 from tiktok.services.user import UserService
 from tiktok.commons import prepare_creator_auth_link
 from tiktok.utils.check_commission_rate import (
@@ -129,4 +134,53 @@ class ShowCaseProductHandler(ResponseMixin):
             return self.failure_response(
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 message="Failed to get showcase products.",
+            )
+
+    def add_to_showcase_direct(self, request):
+        """
+        Add products to showcase directly without fetching/comparing existing products.
+        This is a faster endpoint that only makes 1 TikTok API call instead of 3.
+
+        Use this when you already have the affiliate links and don't need to compare
+        commission rates with existing showcase products.
+        """
+        try:
+            serializer = DirectShowcaseAddSerializer(data=request.data)
+            if not serializer.is_valid():
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors=serializer.errors,
+                )
+
+            discord_id = serializer.validated_data.get("discord_id")
+            affiliate_links = serializer.validated_data.get("affiliate_links")
+
+            # Check if user exists
+            if not UserService().check_if_user_exists(discord_id):
+                return self.success_response(
+                    data=prepare_creator_auth_link(discord_id),
+                    message="Please Auth the creator with TikTok App first.",
+                )
+
+            # Add products directly - only 1 API call
+            logger.info(f"📦 Direct add to showcase: {len(affiliate_links)} links for discord_id={discord_id}")
+            self.creator_api.add_product_to_showcase(affiliate_links, discord_id)
+
+            return self.success_response(
+                data={"links_added": len(affiliate_links)},
+                message=f"Successfully added {len(affiliate_links)} product(s) to showcase."
+            )
+
+        except ValidationError as e:
+            logger.error(f"Validation error in direct add: {e}")
+            return self.failure_response(
+                status=status.HTTP_400_BAD_REQUEST,
+                message=str(e),
+            )
+        except Exception as e:
+            logger.error(f"Error in direct showcase add: {e}")
+            return self.failure_response(
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                message=f"Failed to add products to showcase: {str(e)}",
             )
