@@ -78,13 +78,13 @@ class CreatorAPI(TikTokAuthMixin):
             raise RequestException(f"User with Discord ID {discord_id} not found")
 
     def add_product_to_showcase(
-        self, data: List[str], discord_id: str
+        self, data, discord_id: str
     ) -> Dict[str, Any]:
         """
         Add products to a TikTok showcase.
 
         Args:
-            data: List of products links to be added to the showcase.
+            data: Single product link (str) or list of product links (List[str])
             discord_id: The Discord ID of the user.
 
         Returns:
@@ -99,15 +99,21 @@ class CreatorAPI(TikTokAuthMixin):
         )
         self._set_user_from_discord_id(discord_id)
 
+        # Handle both single string and list of strings
+        if isinstance(data, str):
+            product_links = [data]  # Convert single string to list
+        else:
+            product_links = data  # Already a list
+
         # TikTok API expects product_link as a single string, not an array
         # We need to add products one by one
         results = {
             "success": [],
             "failed": [],
-            "total": len(data)
+            "total": len(product_links)
         }
 
-        for product_link in data:
+        for product_link in product_links:
             payload = {
                 "add_type": "PRODUCT_LINK",
                 "product_link": product_link,
@@ -150,8 +156,8 @@ class CreatorAPI(TikTokAuthMixin):
                 })
 
         # If all failed, raise an exception
-        if len(results["failed"]) == len(data):
-            raise RequestException(f"Failed to add all {len(data)} products to showcase: {results['failed']}")
+        if len(results["failed"]) == len(product_links):
+            raise RequestException(f"Failed to add all {len(product_links)} products to showcase: {results['failed']}")
 
         return results
 
