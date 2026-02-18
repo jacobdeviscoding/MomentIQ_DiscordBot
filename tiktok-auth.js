@@ -73,9 +73,11 @@ client.on(Events.InteractionCreate, async interaction => {
 
           const tikTokAuthResponse = await axios.get(authUrl, { timeout: 10000 });
 
-          console.log('TikTok auth verification response:', tikTokAuthResponse.data);
+          console.log('TikTok auth verification response:', JSON.stringify(tikTokAuthResponse.data, null, 2));
 
           const responseData = tikTokAuthResponse.data.data;
+          console.log('Response data type:', typeof responseData);
+          console.log('Response data value:', responseData);
 
           // Check if the API returns a URL string (user needs to authenticate)
           if (tikTokAuthResponse.data.success && typeof responseData === 'string' && responseData.startsWith('https://')) {
