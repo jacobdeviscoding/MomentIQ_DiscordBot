@@ -624,6 +624,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "lowest_price_formatted",
         "commission_rate_percentage",
         "commission_rates_display",
+        "has_affiliate_link",
         "inventory",
         "product_sales",
         "last_synced_at",
@@ -634,6 +635,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "shop_name",
         "category_name",
         "calculated_commission_rate",
+        "affiliate_link_generated_at",
         "last_synced_at",
         "created_at",
     )
@@ -643,6 +645,7 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "name",
         "shop_name",
         "category_name",
+        "affiliate_link",
     )
     readonly_fields = (
         "created_at",
@@ -654,6 +657,8 @@ class CampaignProductAdmin(admin.ModelAdmin):
         "commission_rates_display",
         "name_truncated",
         "sku_count_display",
+        "affiliate_link_preview",
+        "affiliate_link_generated_at",
     )
     list_per_page = 50
     date_hierarchy = "last_synced_at"
@@ -721,6 +726,13 @@ class CampaignProductAdmin(admin.ModelAdmin):
             "fields": ("raw_data",),
             "classes": ("collapse",),
         }),
+        ("Affiliate Link", {
+            "fields": (
+                "affiliate_link_preview",
+                "affiliate_link",
+                "affiliate_link_generated_at",
+            )
+        }),
         ("Timestamps", {
             "fields": (
                 "last_synced_at",
@@ -743,8 +755,25 @@ class CampaignProductAdmin(admin.ModelAdmin):
         return obj.sku_count
     sku_count_display.short_description = "SKU Count"
 
+    def has_affiliate_link(self, obj):
+        """Display if product has affiliate link."""
+        if obj.affiliate_link:
+            return "✅ Yes"
+        return "❌ No"
+    has_affiliate_link.short_description = "Affiliate Link"
+    has_affiliate_link.admin_order_field = "affiliate_link"
+
+    def affiliate_link_preview(self, obj):
+        """Display clickable affiliate link preview."""
+        from django.utils.html import format_html
+        if obj.affiliate_link:
+            truncated = obj.affiliate_link[:80] + "..." if len(obj.affiliate_link) > 80 else obj.affiliate_link
+            return format_html('<a href="{}" target="_blank">{}</a>', obj.affiliate_link, truncated)
+        return "-"
+    affiliate_link_preview.short_description = "Affiliate Link Preview"
+
     # Add custom actions
-    actions = ['mark_as_synced', 'sync_selected_products']
+    actions = ['mark_as_synced', 'sync_selected_products', 'generate_affiliate_links']
 
     def mark_as_synced(self, request, queryset):
         """Mark selected products as recently synced."""
@@ -758,6 +787,56 @@ class CampaignProductAdmin(admin.ModelAdmin):
         count = queryset.count()
         self.message_user(request, f'Sync triggered for {count} products. (Feature to be implemented)')
     sync_selected_products.short_description = "Sync selected products"
+
+    def generate_affiliate_links(self, request, queryset):
+        """Generate affiliate links for selected products without links."""
+        from django.utils import timezone
+        from integration.tiktok import PartnerAPI
+
+        # Filter to only products without affiliate links
+        products_to_process = queryset.filter(affiliate_link__isnull=True)
+        count = products_to_process.count()
+
+        if count == 0:
+            self.message_user(request, 'All selected products already have affiliate links.', level='WARNING')
+            return
+
+        if count > 10:
+            self.message_user(request, f'Too many products selected ({count}). Please select max 10 at a time to avoid rate limits.', level='ERROR')
+            return
+
+        partner_api = PartnerAPI()
+        success_count = 0
+        failed_count = 0
+
+        for product in products_to_process:
+            try:
+                commission_rate = product.calculated_commission_rate or product.open_collaboration_commission_rate
+                if not commission_rate:
+                    failed_count += 1
+                    continue
+
+                commission_rate_pct = commission_rate // 100
+
+                result = partner_api.generate_affiliate_link(
+                    campaign_id=product.campaign_id,
+                    product_id=product.product_id,
+                    creator_commission_rate=commission_rate_pct
+                )
+
+                if result and 'affiliate_link' in result:
+                    product.affiliate_link = result['affiliate_link']
+                    product.affiliate_link_generated_at = timezone.now()
+                    product.save(update_fields=['affiliate_link', 'affiliate_link_generated_at'])
+                    success_count += 1
+                else:
+                    failed_count += 1
+
+            except Exception as e:
+                failed_count += 1
+
+        self.message_user(request, f'✅ Generated {success_count} affiliate links. ❌ Failed: {failed_count}')
+    generate_affiliate_links.short_description = "🔗 Generate affiliate links for selected"
 
 
 admin.site.register(CampaignProduct, CampaignProductAdmin)
