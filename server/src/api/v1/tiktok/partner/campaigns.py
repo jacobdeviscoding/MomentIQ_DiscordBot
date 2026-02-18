@@ -1410,12 +1410,29 @@ class GetAllCampaignProductsView(APIView):
             # Apply pagination
             products = queryset.order_by('-created_at')[offset:offset + limit]
 
+            # Fetch affiliate links for these products in ONE query (fast with index)
+            from tiktok.tables.affiliate_links import AffiliateLink
+            product_ids_in_page = [p.product_id for p in products]
+            affiliate_links_map = {}
+            if product_ids_in_page:
+                affiliate_links = AffiliateLink.objects.filter(
+                    product_id__in=product_ids_in_page,
+                    link_status='ACTIVE'
+                ).values('product_id', 'affiliate_link', 'used_commission_rate')
+                for link in affiliate_links:
+                    # Use first link found for each product (or could use highest commission)
+                    if link['product_id'] not in affiliate_links_map:
+                        affiliate_links_map[link['product_id']] = link
+
             # Serialize products
             products_data = []
             for product in products:
                 # Convert commission rates from integers to percentages
                 def rate_to_percentage(rate):
                     return round(rate / 100.0, 2) if rate is not None else None
+
+                # Get affiliate link for this product (if exists)
+                affiliate_link_data = affiliate_links_map.get(product.product_id)
 
                 product_data = {
                     "id": product.id,
@@ -1442,6 +1459,8 @@ class GetAllCampaignProductsView(APIView):
                     "partner_commission_rate": rate_to_percentage(product.partner_commission_rate),
                     "open_collaboration_commission_rate": rate_to_percentage(product.open_collaboration_commission_rate),
                     "calculated_commission_rate": rate_to_percentage(product.calculated_commission_rate) if hasattr(product, 'calculated_commission_rate') and product.calculated_commission_rate else None,
+                    "affiliate_link": affiliate_link_data['affiliate_link'] if affiliate_link_data else None,
+                    "affiliate_commission_rate": rate_to_percentage(affiliate_link_data['used_commission_rate']) if affiliate_link_data else None,
                     "created_at": product.created_at.isoformat(),
                     "updated_at": product.updated_at.isoformat(),
                     "last_synced_at": product.last_synced_at.isoformat(),
