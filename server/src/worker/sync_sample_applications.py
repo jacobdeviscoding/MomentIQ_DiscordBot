@@ -1477,7 +1477,7 @@ def populate_campaign_product_affiliate_links(
                     continue
 
                 # Convert to percentage (e.g., 1500 -> 15)
-                commission_rate_pct = commission_rate // 100
+                commission_rate_pct = commission_rate
 
                 logger.info(f"🔗 [{processed + 1}/{total_to_generate}] Generating link for {product.product_id} @ {commission_rate_pct}%")
 
