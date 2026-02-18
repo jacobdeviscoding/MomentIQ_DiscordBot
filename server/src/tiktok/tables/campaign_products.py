@@ -51,7 +51,19 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
         blank=True,
         help_text="Calculated commission rate using formula: FLOOR(open_collab_rate + (partner_rate - open_collab_rate) * 0.50) - 50% split"
     )
-    
+
+    # Affiliate link for this product
+    affiliate_link = models.TextField(
+        null=True,
+        blank=True,
+        help_text="Generated affiliate link URL for this product"
+    )
+    affiliate_link_generated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the affiliate link was generated"
+    )
+
     # SKU information (stored as JSON for flexibility)
     sku_information_list = models.JSONField(null=True, blank=True)
     
@@ -71,6 +83,7 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
             models.Index(fields=['shop_name', 'is_available']),
             models.Index(fields=['category_id', 'review_status']),
             models.Index(fields=['last_synced_at']),
+            models.Index(fields=['affiliate_link_generated_at']),  # For finding products without links
         ]
         
     def __str__(self):
