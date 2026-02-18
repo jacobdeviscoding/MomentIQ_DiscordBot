@@ -1364,3 +1364,170 @@ def send_weekly_report_dms():
             "error": str(e),
             "message": "Failed to send weekly report DMs"
         }
+
+
+
+@shared_task(serializer="json", name=f"{CeleryQueue.DEFAULT}:populate_campaign_product_affiliate_links")
+def populate_campaign_product_affiliate_links(
+    batch_size: int = 100,
+    delay_seconds: float = 1.0,
+    max_products: int = None
+):
+    """
+    Populate affiliate_link field on CampaignProduct table.
+
+    Strategy:
+    1. First, copy existing links from AffiliateLink table (fast, no API calls)
+    2. Then, generate new links for products without affiliate links (with delays)
+
+    Args:
+        batch_size: Number of products to process in each batch
+        delay_seconds: Delay between API calls to avoid rate limiting
+        max_products: Maximum number of products to generate links for (None = all)
+
+    Returns:
+        Dict with statistics about the operation
+    """
+    import time
+    from django.utils import timezone
+    from tiktok.tables.campaign_products import CampaignProduct
+    from tiktok.tables.affiliate_links import AffiliateLink
+    from integration.tiktok import PartnerAPI
+
+    start_time = timezone.now()
+    stats = {
+        "copied_from_existing": 0,
+        "generated_new": 0,
+        "failed": 0,
+        "skipped": 0,
+        "total_processed": 0,
+        "errors": []
+    }
+
+    logger.info("🔗 Starting affiliate link population for CampaignProducts")
+
+    try:
+        # Step 1: Copy existing affiliate links from AffiliateLink table (FAST - no API calls)
+        logger.info("📋 Step 1: Copying existing affiliate links from AffiliateLink table...")
+
+        # Get all existing affiliate links with product_id mapping
+        existing_links = AffiliateLink.objects.filter(
+            link_status='ACTIVE'
+        ).values('product_id', 'affiliate_link')
+
+        # Create a map: product_id -> affiliate_link
+        link_map = {}
+        for link in existing_links:
+            if link['product_id'] not in link_map:
+                link_map[link['product_id']] = link['affiliate_link']
+
+        logger.info(f"📦 Found {len(link_map)} existing affiliate links")
+
+        # Update campaign products that have matching affiliate links
+        products_with_links = CampaignProduct.objects.filter(
+            product_id__in=link_map.keys(),
+            affiliate_link__isnull=True  # Only update if not already set
+        )
+
+        for product in products_with_links:
+            if product.product_id in link_map:
+                product.affiliate_link = link_map[product.product_id]
+                product.affiliate_link_generated_at = timezone.now()
+                product.save(update_fields=['affiliate_link', 'affiliate_link_generated_at'])
+                stats["copied_from_existing"] += 1
+
+        logger.info(f"✅ Copied {stats['copied_from_existing']} affiliate links from existing records")
+
+        # Step 2: Generate new affiliate links for products without links
+        logger.info("🔧 Step 2: Generating new affiliate links for remaining products...")
+
+        # Get products without affiliate links (only APPROVED products)
+        products_without_links = CampaignProduct.objects.filter(
+            affiliate_link__isnull=True,
+            review_status='APPROVED',
+            is_available=True
+        ).order_by('created_at')
+
+        if max_products:
+            products_without_links = products_without_links[:max_products]
+
+        total_to_generate = products_without_links.count()
+        logger.info(f"📊 Found {total_to_generate} products without affiliate links")
+
+        if total_to_generate == 0:
+            logger.info("✅ All products already have affiliate links!")
+            stats["total_processed"] = stats["copied_from_existing"]
+            return stats
+
+        # Initialize Partner API
+        partner_api = PartnerAPI()
+
+        # Process in batches
+        processed = 0
+        for product in products_without_links:
+            try:
+                # Generate affiliate link using the calculated commission rate
+                commission_rate = product.calculated_commission_rate
+                if not commission_rate:
+                    commission_rate = product.open_collaboration_commission_rate
+
+                if not commission_rate:
+                    stats["skipped"] += 1
+                    logger.debug(f"⏭️ Skipping {product.product_id} - no commission rate")
+                    continue
+
+                # Convert to percentage (e.g., 1500 -> 15)
+                commission_rate_pct = commission_rate // 100
+
+                logger.info(f"🔗 [{processed + 1}/{total_to_generate}] Generating link for {product.product_id} @ {commission_rate_pct}%")
+
+                # Call TikTok API to generate affiliate link
+                result = partner_api.generate_affiliate_link(
+                    campaign_id=product.campaign_id,
+                    product_id=product.product_id,
+                    creator_commission_rate=commission_rate_pct
+                )
+
+                if result and 'affiliate_link' in result:
+                    product.affiliate_link = result['affiliate_link']
+                    product.affiliate_link_generated_at = timezone.now()
+                    product.save(update_fields=['affiliate_link', 'affiliate_link_generated_at'])
+                    stats["generated_new"] += 1
+                    logger.info(f"✅ Generated affiliate link for {product.product_id}")
+                else:
+                    stats["failed"] += 1
+                    error_msg = f"No affiliate_link in response for {product.product_id}"
+                    stats["errors"].append(error_msg)
+                    logger.warning(f"⚠️ {error_msg}")
+
+                processed += 1
+
+                # Add delay to avoid rate limiting
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
+            except Exception as e:
+                stats["failed"] += 1
+                error_msg = f"Failed to generate link for {product.product_id}: {str(e)}"
+                stats["errors"].append(error_msg)
+                logger.error(f"❌ {error_msg}")
+
+                # Still add delay even on error
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
+        stats["total_processed"] = stats["copied_from_existing"] + stats["generated_new"] + stats["failed"] + stats["skipped"]
+
+        processing_time = (timezone.now() - start_time).total_seconds()
+        stats["processing_time_seconds"] = processing_time
+
+        logger.info(f"🎉 Affiliate link population complete!")
+        logger.info(f"📊 Stats: Copied={stats['copied_from_existing']}, Generated={stats['generated_new']}, Failed={stats['failed']}, Skipped={stats['skipped']}")
+        logger.info(f"⏱️ Processing time: {processing_time:.1f}s")
+
+        return stats
+
+    except Exception as e:
+        logger.error(f"❌ Error in populate_campaign_product_affiliate_links: {str(e)}")
+        stats["errors"].append(str(e))
+        return stats
