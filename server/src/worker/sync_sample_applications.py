@@ -1672,15 +1672,16 @@ def update_product_gmv_growth(
         products = list(products_query[:max_products])
         logger.info(f"🎯 Will process {len(products)} products in this batch")
 
-        # Initialize Partner API
-        partner_api = PartnerAPI()
+        # Initialize Seller API (has permission to access analytics)
+        from integration.tiktok import SellerAPI
+        seller_api = SellerAPI()
 
         for idx, product in enumerate(products):
             try:
                 logger.info(f"📊 [{idx + 1}/{len(products)}] Processing {product.product_id} - {product.name[:30]}...")
 
                 # Get current month GMV
-                current_result = partner_api.get_product_performance(
+                current_result = seller_api.get_product_performance(
                     product_id=product.product_id,
                     start_date=current_month_start_str,
                     end_date=current_month_end_str
@@ -1691,7 +1692,7 @@ def update_product_gmv_growth(
                     time.sleep(delay_seconds)
 
                 # Get previous month GMV
-                previous_result = partner_api.get_product_performance(
+                previous_result = seller_api.get_product_performance(
                     product_id=product.product_id,
                     start_date=previous_month_start_str,
                     end_date=previous_month_end_str
