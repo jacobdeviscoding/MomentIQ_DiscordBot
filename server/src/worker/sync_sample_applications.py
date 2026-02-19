@@ -1371,7 +1371,8 @@ def send_weekly_report_dms():
 def populate_campaign_product_affiliate_links(
     batch_size: int = 100,
     delay_seconds: float = 1.0,
-    max_products: int = None
+    max_products: int = 100,
+    skip_copy_existing: bool = False
 ):
     """
     Populate affiliate_link field on CampaignProduct table.
@@ -1381,12 +1382,23 @@ def populate_campaign_product_affiliate_links(
     2. Then, generate new links for products without affiliate links (with delays)
 
     Args:
-        batch_size: Number of products to process in each batch
+        batch_size: Number of products to process in each batch (for logging)
         delay_seconds: Delay between API calls to avoid rate limiting
-        max_products: Maximum number of products to generate links for (None = all)
+        max_products: Maximum number of products to generate links for (default: 100)
+        skip_copy_existing: Skip step 1 (copying from existing links) - use after first run
 
     Returns:
         Dict with statistics about the operation
+
+    Usage:
+        # First run - copy existing links + generate 100 new
+        populate_campaign_product_affiliate_links(max_products=100)
+
+        # Subsequent runs - just generate new links (skip copying)
+        populate_campaign_product_affiliate_links(max_products=100, skip_copy_existing=True)
+
+        # Generate 500 at a time
+        populate_campaign_product_affiliate_links(max_products=500, skip_copy_existing=True)
     """
     import time
     from django.utils import timezone
@@ -1401,42 +1413,46 @@ def populate_campaign_product_affiliate_links(
         "failed": 0,
         "skipped": 0,
         "total_processed": 0,
+        "total_remaining": 0,
         "errors": []
     }
 
-    logger.info("🔗 Starting affiliate link population for CampaignProducts")
+    logger.info(f"🔗 Starting affiliate link population (max_products={max_products}, delay={delay_seconds}s)")
 
     try:
         # Step 1: Copy existing affiliate links from AffiliateLink table (FAST - no API calls)
-        logger.info("📋 Step 1: Copying existing affiliate links from AffiliateLink table...")
+        if not skip_copy_existing:
+            logger.info("📋 Step 1: Copying existing affiliate links from AffiliateLink table...")
 
-        # Get all existing affiliate links with product_id mapping
-        existing_links = AffiliateLink.objects.filter(
-            link_status='ACTIVE'
-        ).values('product_id', 'affiliate_link')
+            # Get all existing affiliate links with product_id mapping
+            existing_links = AffiliateLink.objects.filter(
+                link_status='ACTIVE'
+            ).values('product_id', 'affiliate_link')
 
-        # Create a map: product_id -> affiliate_link
-        link_map = {}
-        for link in existing_links:
-            if link['product_id'] not in link_map:
-                link_map[link['product_id']] = link['affiliate_link']
+            # Create a map: product_id -> affiliate_link
+            link_map = {}
+            for link in existing_links:
+                if link['product_id'] not in link_map:
+                    link_map[link['product_id']] = link['affiliate_link']
 
-        logger.info(f"📦 Found {len(link_map)} existing affiliate links")
+            logger.info(f"📦 Found {len(link_map)} existing affiliate links")
 
-        # Update campaign products that have matching affiliate links
-        products_with_links = CampaignProduct.objects.filter(
-            product_id__in=link_map.keys(),
-            affiliate_link__isnull=True  # Only update if not already set
-        )
+            # Update campaign products that have matching affiliate links
+            products_with_links = CampaignProduct.objects.filter(
+                product_id__in=link_map.keys(),
+                affiliate_link__isnull=True  # Only update if not already set
+            )
 
-        for product in products_with_links:
-            if product.product_id in link_map:
-                product.affiliate_link = link_map[product.product_id]
-                product.affiliate_link_generated_at = timezone.now()
-                product.save(update_fields=['affiliate_link', 'affiliate_link_generated_at'])
-                stats["copied_from_existing"] += 1
+            for product in products_with_links:
+                if product.product_id in link_map:
+                    product.affiliate_link = link_map[product.product_id]
+                    product.affiliate_link_generated_at = timezone.now()
+                    product.save(update_fields=['affiliate_link', 'affiliate_link_generated_at'])
+                    stats["copied_from_existing"] += 1
 
-        logger.info(f"✅ Copied {stats['copied_from_existing']} affiliate links from existing records")
+            logger.info(f"✅ Copied {stats['copied_from_existing']} affiliate links from existing records")
+        else:
+            logger.info("⏭️ Skipping Step 1 (copy existing links)")
 
         # Step 2: Generate new affiliate links for products without links
         logger.info("🔧 Step 2: Generating new affiliate links for remaining products...")
@@ -1448,11 +1464,16 @@ def populate_campaign_product_affiliate_links(
             is_available=True
         ).order_by('created_at')
 
+        # Count total remaining BEFORE limiting
+        total_remaining = products_without_links.count()
+        stats["total_remaining"] = total_remaining
+        logger.info(f"📊 Total products without affiliate links: {total_remaining:,}")
+
         if max_products:
             products_without_links = products_without_links[:max_products]
 
-        total_to_generate = products_without_links.count()
-        logger.info(f"📊 Found {total_to_generate} products without affiliate links")
+        total_to_generate = min(max_products or total_remaining, total_remaining)
+        logger.info(f"🎯 Will process {total_to_generate} products in this batch")
 
         if total_to_generate == 0:
             logger.info("✅ All products already have affiliate links!")
@@ -1518,11 +1539,20 @@ def populate_campaign_product_affiliate_links(
 
         stats["total_processed"] = stats["copied_from_existing"] + stats["generated_new"] + stats["failed"] + stats["skipped"]
 
+        # Re-count remaining after processing
+        remaining_after = CampaignProduct.objects.filter(
+            affiliate_link__isnull=True,
+            review_status='APPROVED',
+            is_available=True
+        ).count()
+        stats["remaining_after"] = remaining_after
+
         processing_time = (timezone.now() - start_time).total_seconds()
         stats["processing_time_seconds"] = processing_time
 
-        logger.info(f"🎉 Affiliate link population complete!")
+        logger.info(f"🎉 Affiliate link population batch complete!")
         logger.info(f"📊 Stats: Copied={stats['copied_from_existing']}, Generated={stats['generated_new']}, Failed={stats['failed']}, Skipped={stats['skipped']}")
+        logger.info(f"📦 Remaining products without links: {remaining_after:,}")
         logger.info(f"⏱️ Processing time: {processing_time:.1f}s")
 
         return stats
