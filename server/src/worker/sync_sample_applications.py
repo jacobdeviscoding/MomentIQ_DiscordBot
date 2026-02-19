@@ -1458,8 +1458,10 @@ def populate_campaign_product_affiliate_links(
         logger.info("🔧 Step 2: Generating new affiliate links for remaining products...")
 
         # Get products without affiliate links (only APPROVED products)
+        # Skip products that have already failed (affiliate_link_failed_at is set)
         products_without_links = CampaignProduct.objects.filter(
             affiliate_link__isnull=True,
+            affiliate_link_failed_at__isnull=True,  # Skip previously failed products
             review_status='APPROVED',
             is_available=True
         ).order_by('created_at')
@@ -1529,9 +1531,14 @@ def populate_campaign_product_affiliate_links(
 
             except Exception as e:
                 stats["failed"] += 1
-                error_msg = f"Failed to generate link for {product.product_id}: {str(e)}"
-                stats["errors"].append(error_msg)
-                logger.error(f"❌ {error_msg}")
+                error_msg = str(e)
+                stats["errors"].append(f"{product.product_id}: {error_msg}")
+                logger.error(f"❌ Failed to generate link for {product.product_id}: {error_msg}")
+
+                # Save the error so we don't retry this product
+                product.affiliate_link_error = error_msg[:500]  # Truncate to 500 chars
+                product.affiliate_link_failed_at = timezone.now()
+                product.save(update_fields=['affiliate_link_error', 'affiliate_link_failed_at'])
 
                 # Still add delay even on error
                 if delay_seconds > 0:
@@ -1539,9 +1546,10 @@ def populate_campaign_product_affiliate_links(
 
         stats["total_processed"] = stats["copied_from_existing"] + stats["generated_new"] + stats["failed"] + stats["skipped"]
 
-        # Re-count remaining after processing
+        # Re-count remaining after processing (exclude failed products)
         remaining_after = CampaignProduct.objects.filter(
             affiliate_link__isnull=True,
+            affiliate_link_failed_at__isnull=True,  # Exclude failed products
             review_status='APPROVED',
             is_available=True
         ).count()

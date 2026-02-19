@@ -63,6 +63,16 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
         blank=True,
         help_text="When the affiliate link was generated"
     )
+    affiliate_link_error = models.TextField(
+        null=True,
+        blank=True,
+        help_text="Error message if affiliate link generation failed"
+    )
+    affiliate_link_failed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When the affiliate link generation failed"
+    )
 
     # SKU information (stored as JSON for flexibility)
     sku_information_list = models.JSONField(null=True, blank=True)
