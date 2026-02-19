@@ -1593,6 +1593,7 @@ def update_product_gmv_growth(
         Dict with processing statistics
     """
     from django.utils import timezone
+    from django.db import models
     from datetime import datetime, timedelta
     from decimal import Decimal
     import time
