@@ -2258,3 +2258,112 @@ class PartnerAPI(TikTokAuthMixin):
 
         except Exception as e:
             raise RequestException(f"Failed to get authorized category assets: {str(e)}")
+
+    def get_product_performance(
+        self,
+        product_id: str,
+        start_date: str,
+        end_date: str,
+        granularity: str = "ALL",
+        currency: str = "LOCAL"
+    ) -> Dict[str, Any]:
+        """
+        Get performance data for a specific product.
+
+        API: GET /analytics/202509/shop_products/{product_id}/performance
+
+        Args:
+            product_id: TikTok product ID
+            start_date: Start date in YYYY-MM-DD format (inclusive)
+            end_date: End date in YYYY-MM-DD format (exclusive)
+            granularity: Data granularity (ALL, DAY, WEEK, MONTH)
+            currency: Currency type (LOCAL, USD)
+
+        Returns:
+            Dict containing performance data with GMV
+
+        Example:
+            get_product_performance("1732xxxxx629", "2026-01-01", "2026-02-01")
+            Returns: {"gmv": {"amount": "233", "currency": "USD"}, ...}
+        """
+        logger.info(f"📊 Getting performance for product {product_id} ({start_date} to {end_date})")
+
+        try:
+            # Get shop cipher for the API call
+            from tiktok.services.partner import PartnerService
+            partner_service = PartnerService()
+
+            category_assets = partner_service.get_category_assets(None)
+            shop_cipher = None
+
+            # Find shop cipher from category assets
+            for asset in category_assets:
+                if hasattr(asset, 'cipher') and asset.cipher:
+                    shop_cipher = asset.cipher
+                    break
+
+            if not shop_cipher:
+                raise RequestException("No shop cipher found for product performance API")
+
+            # Build URL
+            url = f"{self.BASE_URL}analytics/202509/shop_products/{product_id}/performance"
+
+            # Build params
+            params = self._get_base_params(shop=None, access_token=None, auth=False)
+            params.update({
+                "shop_cipher": shop_cipher,
+                "start_date_ge": start_date,
+                "end_date_lt": end_date,
+                "granularity": granularity,
+                "currency": currency,
+            })
+
+            # Generate signature
+            params["sign"] = self._generate_sign(url, params)
+
+            headers = {
+                "x-tts-access-token": self.partner_auth_info.access_token,
+                "content-type": "application/json",
+            }
+
+            response = requests.get(
+                url,
+                params=params,
+                headers=headers,
+                timeout=30,
+            )
+
+            response_data = response.json()
+
+            if response_data.get("code") != 0:
+                error_msg = response_data.get("message", "Unknown error")
+                logger.warning(f"⚠️ Product performance API error: {error_msg}")
+                return None
+
+            # Extract GMV from response
+            performance = response_data.get("data", {}).get("performance", {})
+            intervals = performance.get("intervals", [])
+
+            if intervals:
+                interval = intervals[0]
+                sales = interval.get("sales", {})
+                gmv_data = sales.get("gmv", {})
+
+                result = {
+                    "product_id": product_id,
+                    "start_date": start_date,
+                    "end_date": end_date,
+                    "gmv_amount": gmv_data.get("amount"),
+                    "gmv_currency": gmv_data.get("currency"),
+                    "raw_response": response_data
+                }
+
+                logger.info(f"✅ Product {product_id}: GMV = {gmv_data.get('currency')} {gmv_data.get('amount')}")
+                return result
+
+            logger.warning(f"⚠️ No performance data found for product {product_id}")
+            return None
+
+        except Exception as e:
+            logger.error(f"❌ Failed to get product performance: {str(e)}")
+            return None

@@ -1569,3 +1569,210 @@ def populate_campaign_product_affiliate_links(
         logger.error(f"❌ Error in populate_campaign_product_affiliate_links: {str(e)}")
         stats["errors"].append(str(e))
         return stats
+
+
+def update_product_gmv_growth(
+    max_products: int = 100,
+    delay_seconds: float = 1.0,
+    force_update: bool = False
+) -> Dict[str, Any]:
+    """
+    Update GMV growth percentage for campaign products.
+
+    Makes 2 API calls per product:
+    1. Current month GMV
+    2. Previous month GMV
+    Then calculates: (current - previous) / previous * 100
+
+    Args:
+        max_products: Maximum products to process in this batch (default: 100)
+        delay_seconds: Delay between API calls to avoid rate limiting (default: 1.0)
+        force_update: If True, update all products regardless of last update time
+
+    Returns:
+        Dict with processing statistics
+    """
+    from django.utils import timezone
+    from datetime import datetime, timedelta
+    from decimal import Decimal
+    import time
+    import calendar
+
+    start_time = timezone.now()
+    stats = {
+        "total_processed": 0,
+        "updated": 0,
+        "skipped": 0,
+        "failed": 0,
+        "errors": [],
+        "remaining_after": 0,
+    }
+
+    try:
+        logger.info("=" * 60)
+        logger.info("📊 Starting Product GMV Growth Update")
+        logger.info("=" * 60)
+
+        # Calculate date ranges for current and previous month
+        today = timezone.now().date()
+
+        # Current month: 1st of current month to 1st of next month
+        current_month_start = today.replace(day=1)
+
+        # Previous month: 1st of previous month to 1st of current month
+        if current_month_start.month == 1:
+            previous_month_start = current_month_start.replace(year=current_month_start.year - 1, month=12)
+        else:
+            previous_month_start = current_month_start.replace(month=current_month_start.month - 1)
+
+        # Next month for end date
+        if current_month_start.month == 12:
+            next_month_start = current_month_start.replace(year=current_month_start.year + 1, month=1)
+        else:
+            next_month_start = current_month_start.replace(month=current_month_start.month + 1)
+
+        current_month_start_str = current_month_start.strftime("%Y-%m-%d")
+        current_month_end_str = next_month_start.strftime("%Y-%m-%d")
+        previous_month_start_str = previous_month_start.strftime("%Y-%m-%d")
+        previous_month_end_str = current_month_start_str
+
+        logger.info(f"📅 Current month: {current_month_start_str} to {current_month_end_str}")
+        logger.info(f"📅 Previous month: {previous_month_start_str} to {previous_month_end_str}")
+
+        # Get products to update
+        # Priority: products never updated, then oldest updated first
+        products_query = CampaignProduct.objects.filter(
+            review_status='APPROVED',
+            is_available=True,
+        )
+
+        if not force_update:
+            # Only update products not updated this month
+            month_start = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            products_query = products_query.filter(
+                models.Q(gmv_last_updated_at__isnull=True) |
+                models.Q(gmv_last_updated_at__lt=month_start)
+            )
+
+        # Order: never updated first, then by oldest update
+        products_query = products_query.order_by(
+            models.F('gmv_last_updated_at').asc(nulls_first=True)
+        )
+
+        total_to_update = products_query.count()
+        stats["total_remaining"] = total_to_update
+        logger.info(f"📦 Total products needing GMV update: {total_to_update:,}")
+
+        if total_to_update == 0:
+            logger.info("✅ All products have been updated this month!")
+            return stats
+
+        # Limit to max_products
+        products = list(products_query[:max_products])
+        logger.info(f"🎯 Will process {len(products)} products in this batch")
+
+        # Initialize Partner API
+        partner_api = PartnerAPI()
+
+        for idx, product in enumerate(products):
+            try:
+                logger.info(f"📊 [{idx + 1}/{len(products)}] Processing {product.product_id} - {product.name[:30]}...")
+
+                # Get current month GMV
+                current_result = partner_api.get_product_performance(
+                    product_id=product.product_id,
+                    start_date=current_month_start_str,
+                    end_date=current_month_end_str
+                )
+
+                # Add delay between API calls
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
+                # Get previous month GMV
+                previous_result = partner_api.get_product_performance(
+                    product_id=product.product_id,
+                    start_date=previous_month_start_str,
+                    end_date=previous_month_end_str
+                )
+
+                # Update product with GMV data
+                if current_result and current_result.get('gmv_amount'):
+                    product.current_month_gmv = Decimal(current_result['gmv_amount'])
+                    product.current_month_gmv_currency = current_result.get('gmv_currency')
+                else:
+                    product.current_month_gmv = Decimal('0.00')
+                    product.current_month_gmv_currency = None
+
+                if previous_result and previous_result.get('gmv_amount'):
+                    product.previous_month_gmv = Decimal(previous_result['gmv_amount'])
+                    product.previous_month_gmv_currency = previous_result.get('gmv_currency')
+                else:
+                    product.previous_month_gmv = Decimal('0.00')
+                    product.previous_month_gmv_currency = None
+
+                # Calculate growth percentage
+                product.monthly_gmv_growth_percentage = product.calculate_gmv_growth()
+                product.gmv_last_updated_at = timezone.now()
+
+                product.save(update_fields=[
+                    'current_month_gmv',
+                    'current_month_gmv_currency',
+                    'previous_month_gmv',
+                    'previous_month_gmv_currency',
+                    'monthly_gmv_growth_percentage',
+                    'gmv_last_updated_at'
+                ])
+
+                stats["updated"] += 1
+                logger.info(
+                    f"✅ Updated {product.product_id}: "
+                    f"Current={product.current_month_gmv}, "
+                    f"Previous={product.previous_month_gmv}, "
+                    f"Growth={product.monthly_gmv_growth_percentage}%"
+                )
+
+                # Add delay between products
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
+            except Exception as e:
+                stats["failed"] += 1
+                error_msg = str(e)
+                stats["errors"].append(f"{product.product_id}: {error_msg}")
+                logger.error(f"❌ Failed to update GMV for {product.product_id}: {error_msg}")
+
+                # Still add delay even on error
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+
+        stats["total_processed"] = stats["updated"] + stats["failed"] + stats["skipped"]
+
+        # Count remaining
+        remaining_query = CampaignProduct.objects.filter(
+            review_status='APPROVED',
+            is_available=True,
+        )
+        month_start = timezone.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        remaining_query = remaining_query.filter(
+            models.Q(gmv_last_updated_at__isnull=True) |
+            models.Q(gmv_last_updated_at__lt=month_start)
+        )
+        stats["remaining_after"] = remaining_query.count()
+
+        processing_time = (timezone.now() - start_time).total_seconds()
+        stats["processing_time_seconds"] = processing_time
+
+        logger.info("=" * 60)
+        logger.info("🎉 Product GMV Growth Update Complete!")
+        logger.info(f"📊 Stats: Updated={stats['updated']}, Failed={stats['failed']}, Skipped={stats['skipped']}")
+        logger.info(f"📦 Remaining products: {stats['remaining_after']:,}")
+        logger.info(f"⏱️ Processing time: {processing_time:.1f}s")
+        logger.info("=" * 60)
+
+        return stats
+
+    except Exception as e:
+        logger.error(f"❌ Error in update_product_gmv_growth: {str(e)}")
+        stats["errors"].append(str(e))
+        return stats

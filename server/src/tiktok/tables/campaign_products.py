@@ -74,6 +74,46 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
         help_text="When the affiliate link generation failed"
     )
 
+    # GMV tracking fields
+    current_month_gmv = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="GMV for the current month"
+    )
+    current_month_gmv_currency = models.CharField(
+        max_length=10,
+        null=True,
+        blank=True,
+        help_text="Currency of current month GMV"
+    )
+    previous_month_gmv = models.DecimalField(
+        max_digits=15,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="GMV for the previous month"
+    )
+    previous_month_gmv_currency = models.CharField(
+        max_length=10,
+        null=True,
+        blank=True,
+        help_text="Currency of previous month GMV"
+    )
+    monthly_gmv_growth_percentage = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        help_text="Monthly GMV growth percentage ((current - previous) / previous * 100)"
+    )
+    gmv_last_updated_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="When GMV data was last updated"
+    )
+
     # SKU information (stored as JSON for flexibility)
     sku_information_list = models.JSONField(null=True, blank=True)
     
@@ -94,6 +134,8 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
             models.Index(fields=['category_id', 'review_status']),
             models.Index(fields=['last_synced_at']),
             models.Index(fields=['affiliate_link_generated_at']),  # For finding products without links
+            models.Index(fields=['gmv_last_updated_at']),  # For finding products needing GMV update
+            models.Index(fields=['monthly_gmv_growth_percentage']),  # For sorting by growth
         ]
         
     def __str__(self):
@@ -196,3 +238,56 @@ class CampaignProduct(CreatedAndUpdatedAtMixin):
         if self.sku_information_list and isinstance(self.sku_information_list, list):
             return len(self.sku_information_list)
         return 0
+
+    @property
+    def gmv_growth_display(self):
+        """Return formatted GMV growth percentage with indicator"""
+        if self.monthly_gmv_growth_percentage is not None:
+            growth = float(self.monthly_gmv_growth_percentage)
+            if growth > 0:
+                return f"🔺 +{growth:.2f}%"
+            elif growth < 0:
+                return f"🔻 {growth:.2f}%"
+            else:
+                return "➡️ 0.00%"
+        return None
+
+    @property
+    def current_month_gmv_formatted(self):
+        """Return formatted current month GMV"""
+        if self.current_month_gmv is not None:
+            currency = self.current_month_gmv_currency or "USD"
+            return f"{currency} {self.current_month_gmv:,.2f}"
+        return None
+
+    @property
+    def previous_month_gmv_formatted(self):
+        """Return formatted previous month GMV"""
+        if self.previous_month_gmv is not None:
+            currency = self.previous_month_gmv_currency or "USD"
+            return f"{currency} {self.previous_month_gmv:,.2f}"
+        return None
+
+    def calculate_gmv_growth(self):
+        """
+        Calculate GMV growth percentage from current and previous month GMV.
+        Formula: (current - previous) / previous * 100
+
+        Returns:
+            Decimal: Growth percentage (can be negative)
+            None: If previous month GMV is 0 or None
+        """
+        from decimal import Decimal
+
+        if self.current_month_gmv is None or self.previous_month_gmv is None:
+            return None
+
+        if self.previous_month_gmv == 0:
+            # If previous month was 0 but current is > 0, it's infinite growth
+            # Return None or a large number based on your preference
+            if self.current_month_gmv > 0:
+                return Decimal('999.99')  # Cap at 999.99% for display
+            return Decimal('0.00')
+
+        growth = ((self.current_month_gmv - self.previous_month_gmv) / self.previous_month_gmv) * 100
+        return round(growth, 2)
