@@ -2308,27 +2308,30 @@ class PartnerAPI(TikTokAuthMixin):
             # Build URL
             url = f"{self.BASE_URL}analytics/202509/shop_products/{product_id}/performance"
 
-            # Build params
-            params = self._get_base_params(shop=None, access_token=None, auth=False)
-            params.update({
+            # Build additional params for signing
+            additional_params = {
                 "shop_cipher": shop_cipher,
                 "start_date_ge": start_date,
                 "end_date_lt": end_date,
                 "granularity": granularity,
                 "currency": currency,
-            })
+            }
 
-            # Generate signature
-            params["sign"] = self._generate_sign(url, params)
+            # Use get_signed_url like other methods in this class
+            signed_url = self.get_signed_url(
+                base_url=url,
+                additional_params=additional_params,
+                shop=False,  # Partner APIs don't use shop ciphers for auth
+            )
 
             headers = {
                 "x-tts-access-token": self.partner_auth_info.access_token,
                 "content-type": "application/json",
             }
 
-            response = requests.get(
-                url,
-                params=params,
+            response = self._make_request(
+                method="get",
+                url=signed_url,
                 headers=headers,
                 timeout=30,
             )
