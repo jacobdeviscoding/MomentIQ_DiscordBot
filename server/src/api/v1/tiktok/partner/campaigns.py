@@ -1549,8 +1549,30 @@ class GetCampaignProductsWithAffiliateLinkView(APIView):
                 name="category_id",
                 type=str,
                 location=OpenApiParameter.QUERY,
-                description="Filter by category ID",
+                description="Filter by single category ID (use category_ids for multiple)",
                 required=False
+            ),
+            OpenApiParameter(
+                name="category_ids",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by multiple category IDs (comma-separated). Example: 601226,601227,601228",
+                required=False
+            ),
+            OpenApiParameter(
+                name="category_names",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by multiple category names (comma-separated). Example: Ab Training,Acne Treatments,Activity Books",
+                required=False
+            ),
+            OpenApiParameter(
+                name="commission_range",
+                type=str,
+                location=OpenApiParameter.QUERY,
+                description="Filter by commission rate range. Options: 'above_30' (>30%), 'below_15' (≤15%), '16_to_25' (16%-25%), '26_to_30' (26%-30%)",
+                required=False,
+                enum=['above_30', 'below_15', '16_to_25', '26_to_30']
             ),
             OpenApiParameter(
                 name="search",
@@ -1571,6 +1593,13 @@ class GetCampaignProductsWithAffiliateLinkView(APIView):
                 type=bool,
                 location=OpenApiParameter.QUERY,
                 description="Filter by availability (true/false)",
+                required=False
+            ),
+            OpenApiParameter(
+                name="bonus_commission_only",
+                type=bool,
+                location=OpenApiParameter.QUERY,
+                description="Filter products with bonus commission (calculated_commission_rate > open_collaboration_commission_rate)",
                 required=False
             ),
         ],
@@ -1651,6 +1680,10 @@ class GetCampaignProductsWithAffiliateLinkView(APIView):
             shop_name = request.GET.get('shop_name')
             product_id = request.GET.get('product_id')
             category_id = request.GET.get('category_id')
+            category_ids = request.GET.get('category_ids')  # Multiple category IDs
+            category_names = request.GET.get('category_names')  # Multiple category names
+            commission_range = request.GET.get('commission_range')  # Commission filter
+            bonus_commission_only = request.GET.get('bonus_commission_only')  # Bonus commission filter
             search = request.GET.get('search')
             is_available = request.GET.get('is_available')
 
@@ -1686,8 +1719,47 @@ class GetCampaignProductsWithAffiliateLinkView(APIView):
             if product_id:
                 queryset = queryset.filter(product_id=product_id)
 
-            if category_id:
+            # Category filters (single or multiple)
+            if category_ids:
+                # Multiple category IDs (comma-separated)
+                cat_id_list = [c.strip() for c in category_ids.split(',') if c.strip()]
+                if cat_id_list:
+                    queryset = queryset.filter(category_id__in=cat_id_list)
+            elif category_id:
+                # Single category ID (backward compatible)
                 queryset = queryset.filter(category_id=category_id)
+
+            if category_names:
+                # Multiple category names (comma-separated, case-insensitive)
+                from django.db.models import Q
+                cat_name_list = [c.strip() for c in category_names.split(',') if c.strip()]
+                if cat_name_list:
+                    name_filter = Q()
+                    for cat_name in cat_name_list:
+                        name_filter |= Q(category_name__iexact=cat_name)
+                    queryset = queryset.filter(name_filter)
+
+            # Commission rate range filter
+            # Database stores commission as integers (e.g., 3000 = 30.00%)
+            if commission_range:
+                if commission_range == 'above_30':
+                    # >30% means > 3000 in database
+                    queryset = queryset.filter(calculated_commission_rate__gt=3000)
+                elif commission_range == 'below_15':
+                    # ≤15% means ≤ 1500 in database
+                    queryset = queryset.filter(calculated_commission_rate__lte=1500)
+                elif commission_range == '16_to_25':
+                    # 16%-25% means 1600-2500 in database
+                    queryset = queryset.filter(
+                        calculated_commission_rate__gte=1600,
+                        calculated_commission_rate__lte=2500
+                    )
+                elif commission_range == '26_to_30':
+                    # 26%-30% means 2600-3000 in database
+                    queryset = queryset.filter(
+                        calculated_commission_rate__gte=2600,
+                        calculated_commission_rate__lte=3000
+                    )
 
             if search:
                 queryset = queryset.filter(name__icontains=search)
@@ -1695,6 +1767,15 @@ class GetCampaignProductsWithAffiliateLinkView(APIView):
             if is_available is not None:
                 is_available_bool = is_available.lower() in ['true', '1', 'yes']
                 queryset = queryset.filter(is_available=is_available_bool)
+
+            # Bonus commission filter - products where calculated_commission_rate > open_collaboration_commission_rate
+            if bonus_commission_only and bonus_commission_only.lower() in ['true', '1', 'yes']:
+                from django.db.models import F
+                queryset = queryset.filter(
+                    calculated_commission_rate__isnull=False,
+                    open_collaboration_commission_rate__isnull=False,
+                    calculated_commission_rate__gt=F('open_collaboration_commission_rate')
+                )
 
             # Get total count before pagination
             total_count = queryset.count()
