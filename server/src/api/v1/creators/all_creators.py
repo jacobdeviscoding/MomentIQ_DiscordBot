@@ -7,6 +7,7 @@ Provides endpoint to fetch all TikTok creators information.
 from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework import status
+from django.db.models import Count, Q
 from drf_spectacular.utils import extend_schema, OpenApiResponse
 from core.responses import Response
 from core.logger import logger
@@ -19,7 +20,7 @@ class GetAllCreatorsView(APIView):
     Get all TikTok creators information including total count.
     """
     permission_classes = [AllowAny]
-    
+
     @extend_schema(
         summary="📋 Get All Creators",
         description="""
@@ -36,6 +37,7 @@ class GetAllCreatorsView(APIView):
           - Open ID (TikTok Open ID from token exchange)
           - Products Substituted (total count of successful product substitutions)
           - GMV Generated (total Gross Merchandise Value generated)
+          - Referrals (number of completed referrals made by this creator)
           - Created/Updated timestamps
         """,
         responses={
@@ -64,6 +66,7 @@ class GetAllCreatorsView(APIView):
                                             "open_id": {"type": "string"},
                                             "products_substituted": {"type": "integer"},
                                             "gmv_generated": {"type": "number", "format": "decimal"},
+                                            "referrals": {"type": "integer"},
                                             "created_at": {"type": "string", "format": "date-time"},
                                             "updated_at": {"type": "string", "format": "date-time"}
                                         }
@@ -81,12 +84,17 @@ class GetAllCreatorsView(APIView):
     def get(self, request):
         """Get all TikTok creators information."""
         try:
-            # Fetch all creators with related discord user info
-            creators = TTCreator.objects.select_related('discord_id').all()
-            
+            # Fetch all creators with related discord user info and referral counts
+            creators = TTCreator.objects.select_related('discord_id').annotate(
+                referral_count=Count(
+                    'referrals_made',
+                    filter=Q(referrals_made__status='completed')
+                )
+            ).all()
+
             # Get total count
             total_count = creators.count()
-            
+
             # Prepare creators data
             creators_data = []
             for creator in creators:
@@ -100,13 +108,14 @@ class GetAllCreatorsView(APIView):
                     "open_id": creator.open_id,
                     "products_substituted": creator.products_substituted,
                     "gmv_generated": float(creator.gmv_generated) if creator.gmv_generated else 0.0,
+                    "referrals": creator.referral_count,
                     "created_at": creator.created_at.isoformat() if creator.created_at else None,
                     "updated_at": creator.updated_at.isoformat() if creator.updated_at else None,
                 }
                 creators_data.append(creator_data)
-            
+
             logger.info(f"Successfully retrieved {total_count} creators")
-            
+
             return Response(
                 success=True,
                 status_code=status.HTTP_200_OK,
