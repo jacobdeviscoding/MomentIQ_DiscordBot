@@ -30,6 +30,7 @@ class TTCreatorAdmin(admin.ModelAdmin):
         "region",
         "open_id",
         "creator_user_id",
+        "referral_count_display",
         "products_substituted",
         "gmv_generated_display",
         "metrics_last_updated_display",
@@ -37,7 +38,7 @@ class TTCreatorAdmin(admin.ModelAdmin):
     )
     search_fields = ("username", "display_name", "discord_id__discord_id", "discord_username", "open_id", "creator_user_id")
     list_filter = ("region", "created_at", "updated_at", "metrics_last_updated")
-    readonly_fields = ("created_at", "updated_at", "discord_username_status", "metrics_last_updated", "gmv_generated_display", "metrics_last_updated_display")
+    readonly_fields = ("created_at", "updated_at", "discord_username_status", "metrics_last_updated", "gmv_generated_display", "metrics_last_updated_display", "referral_count_display")
 
     fieldsets = (
         ("Creator Information", {
@@ -52,6 +53,9 @@ class TTCreatorAdmin(admin.ModelAdmin):
         }),
         ("Creator Metrics", {
             "fields": ("products_substituted", "gmv_generated_display", "metrics_last_updated_display")
+        }),
+        ("Referrals", {
+            "fields": ("referral_count_display",)
         }),
         ("Timestamps", {
             "fields": ("created_at", "updated_at")
@@ -84,6 +88,17 @@ class TTCreatorAdmin(admin.ModelAdmin):
         else:
             return "❓ Unknown format"
     discord_username_status.short_description = "Username Status"
+
+    def referral_count_display(self, obj):
+        """Display the number of creators this creator has referred."""
+        count = obj.referrals_made.filter(status="COMPLETED").count()
+        pending = obj.referrals_made.filter(status="PENDING").count()
+        if count > 0 or pending > 0:
+            if pending > 0:
+                return f"✅ {count} (+{pending} pending)"
+            return f"✅ {count}"
+        return "0"
+    referral_count_display.short_description = "Referrals"
 
     def update_discord_usernames(self, request, queryset):
         """Update Discord usernames for selected creators."""
