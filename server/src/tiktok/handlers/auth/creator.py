@@ -21,14 +21,33 @@ class TiktokAuthHandler(ResponseMixin):
         """
         Generate a unique code and redirect to TikTok authorization.
         This is the universal entry point for auth from any platform.
+
+        Query params:
+        - platform: Platform where user is coming from (discord, telegram, web, other)
+        - ref: Referrer's creator_user_id for referral tracking
         """
-        from tiktok.models import AuthSession
+        from tiktok.models import AuthSession, TTCreator
 
         platform = request.query_params.get("platform", "other")
+        referrer_id = request.query_params.get("ref")  # Referrer's creator_user_id
 
-        # Create auth session with unique code
-        session = AuthSession.create_session(platform=platform)
-        logger.info(f"🔐 Created auth session: code={session.code}, platform={platform}")
+        # Validate referrer if provided
+        referrer_creator_user_id = None
+        if referrer_id:
+            # Check if referrer exists
+            referrer = TTCreator.objects.filter(creator_user_id=referrer_id).first()
+            if referrer:
+                referrer_creator_user_id = referrer_id
+                logger.info(f"📢 Referral detected: referrer={referrer.username} ({referrer_id})")
+            else:
+                logger.warning(f"⚠️ Invalid referrer ID: {referrer_id}")
+
+        # Create auth session with unique code (and referrer if provided)
+        session = AuthSession.create_session(
+            platform=platform,
+            referrer_creator_user_id=referrer_creator_user_id
+        )
+        logger.info(f"🔐 Created auth session: code={session.code}, platform={platform}, referrer={referrer_creator_user_id}")
 
         # Build TikTok auth URL with the code as state
         auth_url = f"{settings.CREATOR_AUTH_WITH_APP_URL}?app_key={settings.APP_KEY}&state={session.code}"
@@ -77,6 +96,8 @@ class TiktokAuthHandler(ResponseMixin):
 
     def _handle_code_based_auth(self, code, auth_session):
         """Handle authorization using 5-digit code."""
+        from tiktok.models import CreatorReferral, TTCreator
+
         try:
             response = self.creator_api.exchange_code_for_token(code)
 
@@ -87,6 +108,31 @@ class TiktokAuthHandler(ResponseMixin):
             auth_session.mark_as_used(creator=creator)
 
             logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
+
+            # Handle referral tracking
+            if auth_session.referrer_creator_user_id:
+                try:
+                    referrer = TTCreator.objects.filter(
+                        creator_user_id=auth_session.referrer_creator_user_id
+                    ).first()
+
+                    if referrer and referrer.creator_user_id != creator.creator_user_id:
+                        # Create completed referral record
+                        referral = CreatorReferral.objects.create(
+                            referrer=referrer,
+                            referred=creator,
+                            auth_session=auth_session,
+                            referrer_creator_user_id=referrer.creator_user_id,
+                            referred_creator_user_id=creator.creator_user_id,
+                            status=CreatorReferral.Status.COMPLETED,
+                        )
+                        referral.mark_completed(creator)
+                        logger.info(f"🎉 Referral completed: {referrer.username} -> {creator.username}")
+                    elif referrer and referrer.creator_user_id == creator.creator_user_id:
+                        logger.info(f"⚠️ Self-referral ignored: {creator.username}")
+                except Exception as ref_err:
+                    logger.error(f"Error processing referral: {ref_err}")
+                    # Don't fail auth due to referral error
 
             # Show success page with Discord OAuth button
             html_content = get_success_html_with_code(

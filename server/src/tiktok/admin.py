@@ -16,6 +16,7 @@ from .models import (
     DailyMetric,
     DMLog,
     AuthSession,
+    CreatorReferral,
 )
 
 
@@ -1733,3 +1734,109 @@ class AuthSessionAdmin(admin.ModelAdmin):
 
 
 admin.site.register(AuthSession, AuthSessionAdmin)
+
+
+class CreatorReferralAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "referrer_username",
+        "referred_username",
+        "status",
+        "referrer_creator_user_id",
+        "referred_creator_user_id",
+        "completed_at",
+        "created_at",
+    )
+    list_filter = (
+        "status",
+        "created_at",
+        "completed_at",
+    )
+    search_fields = (
+        "referrer__username",
+        "referred__username",
+        "referrer_creator_user_id",
+        "referred_creator_user_id",
+    )
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "completed_at",
+        "expired_at",
+    )
+    list_per_page = 50
+    date_hierarchy = "created_at"
+    ordering = ("-created_at",)
+
+    fieldsets = (
+        ("Referrer Information", {
+            "fields": (
+                "referrer",
+                "referrer_creator_user_id",
+            )
+        }),
+        ("Referred Information", {
+            "fields": (
+                "referred",
+                "referred_creator_user_id",
+            )
+        }),
+        ("Status", {
+            "fields": (
+                "status",
+                "completed_at",
+                "expired_at",
+            )
+        }),
+        ("Related Records", {
+            "fields": (
+                "auth_session",
+            )
+        }),
+        ("Timestamps", {
+            "fields": (
+                "created_at",
+                "updated_at",
+            ),
+            "classes": ("collapse",)
+        }),
+    )
+
+    def referrer_username(self, obj):
+        if obj.referrer:
+            return f"@{obj.referrer.username}"
+        return "-"
+    referrer_username.short_description = "Referrer"
+    referrer_username.admin_order_field = "referrer__username"
+
+    def referred_username(self, obj):
+        if obj.referred:
+            return f"@{obj.referred.username}"
+        return "-"
+    referred_username.short_description = "Referred"
+    referred_username.admin_order_field = "referred__username"
+
+    actions = ['mark_as_completed', 'mark_as_expired']
+
+    def mark_as_completed(self, request, queryset):
+        """Mark selected referrals as completed."""
+        from django.utils import timezone
+        updated = queryset.filter(status='pending').update(
+            status='completed',
+            completed_at=timezone.now()
+        )
+        self.message_user(request, f'{updated} referrals marked as completed.')
+    mark_as_completed.short_description = "Mark selected as completed"
+
+    def mark_as_expired(self, request, queryset):
+        """Mark selected referrals as expired."""
+        from django.utils import timezone
+        updated = queryset.filter(status='pending').update(
+            status='expired',
+            expired_at=timezone.now()
+        )
+        self.message_user(request, f'{updated} referrals marked as expired.')
+    mark_as_expired.short_description = "Mark selected as expired"
+
+
+admin.site.register(CreatorReferral, CreatorReferralAdmin)

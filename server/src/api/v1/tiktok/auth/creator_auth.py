@@ -19,11 +19,17 @@ class TikTokAuthStartView(APIView):
         tags=[TIKTOK_AUTH],
         operation_id="tt_auth_start",
         summary="Start TikTok Authorization",
-        description="Generates a unique 5-digit code and redirects to TikTok authorization. Share this link on any platform.",
+        description="Generates a unique 5-digit code and redirects to TikTok authorization. Share this link on any platform. Supports referral tracking via 'ref' parameter.",
         parameters=[
             OpenApiParameter(
                 name="platform",
                 description="Platform where user is coming from (discord, telegram, web, other)",
+                type=OpenApiTypes.STR,
+                required=False,
+            ),
+            OpenApiParameter(
+                name="ref",
+                description="Referrer's creator_user_id for referral tracking. Example: ?ref=7123456789012345678",
                 type=OpenApiTypes.STR,
                 required=False,
             )

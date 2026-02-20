@@ -11,6 +11,7 @@ from .tables.daily_metrics import DailyMetric
 from .tables.timeout_campaigns import TimeoutCampaign
 from .tables.dm_logs import DMLog
 from .tables.auth_session import AuthSession
+from .tables.creator_referral import CreatorReferral
 
 __all__ = [
     "TTCreator",
@@ -30,4 +31,5 @@ __all__ = [
     "TimeoutCampaign",
     "DMLog",
     "AuthSession",
+    "CreatorReferral",
 ]

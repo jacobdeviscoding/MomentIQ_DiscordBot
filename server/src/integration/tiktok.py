@@ -678,6 +678,253 @@ class CreatorAPI(TikTokAuthMixin):
         except Exception as e:
             raise RequestException(f"Failed to get open collaboration products: {str(e)}")
 
+    def get_sample_label(
+        self, discord_id: str, product_id: str
+    ) -> Dict[str, Any]:
+        """
+        Get sample application label for a product.
+
+        This API checks if a creator can apply for a free sample of a product.
+
+        API: GET /affiliate_creator/202412/samples/labels
+
+        Args:
+            discord_id: The Discord ID of the user.
+            product_id: The TikTok product ID to check.
+
+        Returns:
+            Dict containing:
+                - can_apply: bool - Whether creator can apply for sample
+                - status: str - Status of application (TO_APPLY, ONGOING, etc.)
+                - application_id: str - If already applied, the application ID
+                - reach_limit: bool - Whether creator has reached sample limit
+                - sample_product: dict - SKU details if available
+                - can_request_sample: bool - Computed field: True if can apply AND not reached limit AND status is TO_APPLY
+        """
+        logger.info(f"🏷️ Getting sample label for product {product_id}")
+
+        try:
+            self._set_user_from_discord_id(discord_id)
+
+            sample_labels_url = f"{self.BASE_URL}affiliate_creator/202412/samples/labels"
+
+            additional_params = {
+                "product_id": product_id,
+            }
+
+            signed_url = self.get_signed_url(
+                sample_labels_url,
+                additional_params=additional_params,
+            )
+
+            response = self._make_request(
+                method="get",
+                url=signed_url,
+                headers=self.base_headers,
+                timeout=30,
+            )
+
+            response_data = response.json()
+
+            if response_data.get("code") != 0:
+                error_msg = response_data.get("message", "Unknown error")
+                logger.warning(f"⚠️ Sample label API error: {error_msg}")
+                return {
+                    "success": False,
+                    "error": error_msg,
+                    "code": response_data.get("code"),
+                }
+
+            # Extract label data
+            label = response_data.get("data", {}).get("label", {})
+
+            can_apply = label.get("can_apply", False)
+            reach_limit = label.get("reach_limit", False)
+            status = label.get("status", "")
+            application_id = label.get("application_id")
+
+            # Compute if creator CAN request sample
+            # Conditions: can_apply=True, reach_limit=False, status=TO_APPLY, no application_id
+            can_request_sample = (
+                can_apply is True and
+                reach_limit is False and
+                status == "TO_APPLY" and
+                (application_id is None or application_id == "")
+            )
+
+            result = {
+                "success": True,
+                "product_id": product_id,
+                "can_apply": can_apply,
+                "status": status,
+                "application_id": application_id,
+                "reach_limit": reach_limit,
+                "sample_product": label.get("sample_product"),
+                "can_request_sample": can_request_sample,
+                "raw_response": response_data,
+            }
+
+            logger.info(f"✅ Sample label for {product_id}: can_request={can_request_sample}, status={status}")
+            return result
+
+        except Exception as e:
+            logger.error(f"❌ Failed to get sample label: {str(e)}")
+            return {
+                "success": False,
+                "error": str(e),
+            }
+
+    def generate_affiliate_sharing_link(
+        self, discord_id: str, product_id: str, campaign_id: str, link_type: str = "TOKO"
+    ) -> Dict[str, Any]:
+        """
+        Generate affiliate sharing link (deep link) for a product.
+
+        API: POST /affiliate_creator/202505/affiliate_sharing_links/general_publishers/generate_batch
+
+        Args:
+            discord_id: The Discord ID of the user.
+            product_id: The TikTok product ID.
+            campaign_id: The campaign ID for the affiliate link.
+            link_type: Type of link to generate (TOKO, TIKTOK, etc.). Default: TOKO
+
+        Returns:
+            Dict containing:
+                - sharing_link: Web link
+                - deep_link: Deep link for app
+                - one_link: OneLink URL
+        """
+        logger.info(f"🔗 Generating affiliate sharing link for product {product_id}")
+
+        try:
+            self._set_user_from_discord_id(discord_id)
+
+            url = f"{self.BASE_URL}affiliate_creator/202505/affiliate_sharing_links/general_publishers/generate_batch"
+
+            payload = {
+                "material": {
+                    "ids": [product_id],
+                    "type": "PRODUCT"
+                },
+                "campaign_id": campaign_id,
+                "link_type": link_type
+            }
+
+            payload_json = json.dumps(payload, separators=(",", ":"))
+            signed_url = self.get_signed_url(url, body=payload_json)
+
+            response = self._make_request(
+                method="post",
+                url=signed_url,
+                headers=self.base_headers,
+                data=payload_json,
+                timeout=30,
+            )
+
+            response_data = response.json()
+
+            if response_data.get("code") != 0:
+                error_msg = response_data.get("message", "Unknown error")
+                logger.warning(f"⚠️ Generate sharing link API error: {error_msg}")
+                return {
+                    "success": False,
+                    "error": error_msg,
+                    "code": response_data.get("code"),
+                }
+
+            # Extract sharing links
+            data = response_data.get("data", {})
+            sharing_links = data.get("sharing_links", [])
+            failed_materials = data.get("failed_materials", [])
+
+            if failed_materials:
+                failed = failed_materials[0]
+                logger.warning(f"⚠️ Failed to generate link: {failed.get('fail_reason')}")
+                return {
+                    "success": False,
+                    "error": failed.get("fail_reason", "Unknown error"),
+                    "material_id": failed.get("material_id"),
+                }
+
+            if sharing_links:
+                link_data = sharing_links[0]
+                result = {
+                    "success": True,
+                    "product_id": product_id,
+                    "material_id": link_data.get("material_id"),
+                    "sharing_link": link_data.get("sharing_link"),
+                    "deep_link": link_data.get("deep_link"),
+                    "one_link": link_data.get("one_link"),
+                    "raw_response": response_data,
+                }
+
+                logger.info(f"✅ Generated sharing link for {product_id}")
+                return result
+
+            return {
+                "success": False,
+                "error": "No sharing links returned",
+            }
+
+        except Exception as e:
+            logger.error(f"❌ Failed to generate sharing link: {str(e)}")
+            return {
+                "success": False,
+                "error": str(e),
+            }
+
+    def get_sample_label_with_deep_link(
+        self, discord_id: str, product_id: str, campaign_id: str = None, link_type: str = "TOKO"
+    ) -> Dict[str, Any]:
+        """
+        Get sample label AND automatically generate deep link if creator can request sample.
+
+        This combines get_sample_label() and generate_affiliate_sharing_link() into one call.
+        If can_request_sample is True and campaign_id is provided, automatically generates deep link.
+
+        Args:
+            discord_id: The Discord ID of the user.
+            product_id: The TikTok product ID.
+            campaign_id: Optional campaign ID for generating deep link.
+            link_type: Type of link to generate (TOKO, TIKTOK, etc.). Default: TOKO
+
+        Returns:
+            Dict containing sample label data plus deep_link if eligible.
+        """
+        # First get the sample label
+        result = self.get_sample_label(discord_id, product_id)
+
+        if not result.get("success"):
+            return result
+
+        # If creator can request sample AND campaign_id provided, generate deep link
+        if result.get("can_request_sample") and campaign_id:
+            logger.info(f"🎯 Creator can request sample, generating deep link...")
+
+            link_result = self.generate_affiliate_sharing_link(
+                discord_id=discord_id,
+                product_id=product_id,
+                campaign_id=campaign_id,
+                link_type=link_type
+            )
+
+            if link_result.get("success"):
+                result["sharing_link"] = link_result.get("sharing_link")
+                result["deep_link"] = link_result.get("deep_link")
+                result["one_link"] = link_result.get("one_link")
+                result["link_generated"] = True
+            else:
+                result["link_generated"] = False
+                result["link_error"] = link_result.get("error")
+        else:
+            result["link_generated"] = False
+            if not result.get("can_request_sample"):
+                result["link_error"] = "Creator cannot request sample"
+            elif not campaign_id:
+                result["link_error"] = "No campaign_id provided"
+
+        return result
+
 
 class SellerAPI(TikTokAuthMixin):
     """API client for TikTok Seller operations."""

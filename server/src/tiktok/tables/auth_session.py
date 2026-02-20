@@ -50,6 +50,15 @@ class AuthSession(CreatedAndUpdatedAtMixin):
         blank=True,
         help_text="Unique Discord invite code for auto-linking"
     )
+
+    # Referrer tracking for referral campaign
+    referrer_creator_user_id = models.CharField(
+        max_length=255,
+        null=True,
+        blank=True,
+        db_index=True,
+        help_text="Creator user ID of the referrer (for referral tracking)"
+    )
     
     class Meta:
         ordering = ['-created_at']
@@ -90,16 +99,17 @@ class AuthSession(CreatedAndUpdatedAtMixin):
         return f"{code}{int(timezone.now().timestamp()) % 1000}"
     
     @classmethod
-    def create_session(cls, platform='other', platform_user_id=None, expiry_minutes=30):
+    def create_session(cls, platform='other', platform_user_id=None, expiry_minutes=30, referrer_creator_user_id=None):
         """Create a new auth session with unique code."""
         code = cls.generate_unique_code()
         expires_at = timezone.now() + timedelta(minutes=expiry_minutes)
-        
+
         return cls.objects.create(
             code=code,
             platform=platform,
             platform_user_id=platform_user_id,
-            expires_at=expires_at
+            expires_at=expires_at,
+            referrer_creator_user_id=referrer_creator_user_id
         )
     
     @classmethod
