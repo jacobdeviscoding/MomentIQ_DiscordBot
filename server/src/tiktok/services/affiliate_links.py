@@ -95,6 +95,7 @@ class AffiliateLinkService:
         links_failed = 0
         links_skipped = 0
         links_skipped_unavailable = unavailable_count
+        links_reused_from_campaign = 0  # 🚀 Track links reused from CampaignProduct
         errors = []
 
         # Import here to avoid circular imports
@@ -140,19 +141,48 @@ class AffiliateLinkService:
                     logger.warning(f"⚠️ Commission rate {commission_rate_to_use} is below minimum, setting to 100")
                     commission_rate_to_use = 100
 
-                # Generate the affiliate link
-                link_result = partner_api.generate_affiliate_link(
-                    campaign_id=match.campaign_id,
-                    product_id=match.product_id,
-                    creator_commission_rate=commission_rate_to_use
-                )
+                # 🚀 OPTIMIZATION: Check if CampaignProduct already has an affiliate link
+                # This skips API calls for products that already have links
+                existing_campaign_link = None
+                if campaign_product and campaign_product.affiliate_link:
+                    existing_campaign_link = campaign_product.affiliate_link
+                    logger.info(f"📦 Found existing affiliate link in CampaignProduct for {match.product_id}")
+
+                if existing_campaign_link:
+                    # Use existing affiliate link from CampaignProduct (no API call needed!)
+                    link_result = {
+                        "affiliate_link": existing_campaign_link,
+                        "link_id": f"campaign_product_{campaign_product.id}"
+                    }
+                    links_reused_from_campaign += 1
+                    logger.info(f"✅ Using existing CampaignProduct affiliate link (skipped API call)")
+                else:
+                    # Generate the affiliate link via API
+                    link_result = partner_api.generate_affiliate_link(
+                        campaign_id=match.campaign_id,
+                        product_id=match.product_id,
+                        creator_commission_rate=commission_rate_to_use
+                    )
+                    logger.info(f"🔗 Generated new affiliate link via TikTok API")
+
+                    # 🚀 Save the generated link to CampaignProduct for future reuse
+                    if campaign_product and link_result.get("affiliate_link"):
+                        campaign_product.affiliate_link = link_result["affiliate_link"]
+                        campaign_product.affiliate_link_generated_at = timezone.now()
+                        campaign_product.affiliate_link_error = None  # Clear any previous error
+                        campaign_product.save(update_fields=[
+                            'affiliate_link',
+                            'affiliate_link_generated_at',
+                            'affiliate_link_error'
+                        ])
+                        logger.info(f"💾 Saved affiliate link to CampaignProduct {campaign_product.id}")
 
                 # Create AffiliateLink record in its own transaction
                 with transaction.atomic():
                     affiliate_link = self._create_affiliate_link_record(match, link_result, commission_rate_to_use)
 
                 links_generated += 1
-                logger.info(f"✅ Generated affiliate link for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
+                logger.info(f"✅ Created AffiliateLink for {match.creator}: {affiliate_link.affiliate_link[:50]}...")
 
             except Exception as link_error:
                 error_msg = f"Failed to generate link for {match.creator} - {match.product_id}: {str(link_error)}"
@@ -163,6 +193,7 @@ class AffiliateLinkService:
         result = {
             "total_matches": len(matches),
             "links_generated": links_generated,
+            "links_reused_from_campaign": links_reused_from_campaign,  # 🚀 How many skipped API calls
             "links_failed": links_failed,
             "links_skipped_duplicate": links_skipped,
             "links_skipped_unavailable": links_skipped_unavailable,

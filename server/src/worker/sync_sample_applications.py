@@ -414,6 +414,9 @@ def generate_affiliate_links():
 
     Note: Showcase product replacement is handled by a separate task
     (replace_showcase_products) that runs 30 minutes after this one.
+
+    🚀 OPTIMIZATION: If a CampaignProduct already has an affiliate_link, we reuse it
+    instead of making an API call. This significantly reduces TikTok API calls.
     """
     try:
         affiliate_service = AffiliateLinkService()
@@ -422,6 +425,7 @@ def generate_affiliate_links():
         return {
             "status": "completed",
             "links_generated": result.get("links_generated", 0),
+            "links_reused_from_campaign": result.get("links_reused_from_campaign", 0),  # 🚀 Skipped API calls
             "links_failed": result.get("links_failed", 0),
             "links_skipped_duplicate": result.get("links_skipped_duplicate", 0),
             "links_skipped_unavailable": result.get("links_skipped_unavailable", 0),
