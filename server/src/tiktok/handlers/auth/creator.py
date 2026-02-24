@@ -58,12 +58,17 @@ class TiktokAuthHandler(ResponseMixin):
         code = request.query_params.get("code")
         state = request.query_params.get("state")
 
-        # 🔀 External app routing: If state is "ScriptSage", redirect to external callback
+        # 🔀 External app routing: Route ScriptSage requests to their respective environments
         # This allows multiple apps to share the same TikTok OAuth redirect URL
-        if state == "ScriptSage":
-            external_callback_url = "https://content-dev.bemomentiq.com/tiktok/callback"
+        scriptsage_routes = {
+            "ScriptSage-Prod": "https://content.bemomentiq.com/tiktok/callback",
+            "ScriptSage-Staging": "https://content-staging.bemomentiq.com/tiktok/callback",
+            "ScriptSage-Dev": "https://content-dev.bemomentiq.com/tiktok/callback",
+        }
+        if state in scriptsage_routes:
+            external_callback_url = scriptsage_routes[state]
             redirect_url = f"{external_callback_url}?code={code}&state={state}"
-            logger.info(f"🔀 Routing to external app (ScriptSage): {redirect_url}")
+            logger.info(f"🔀 Routing to external app ({state}): {redirect_url}")
             return HttpResponseRedirect(redirect_url)
 
         if not state and code:
