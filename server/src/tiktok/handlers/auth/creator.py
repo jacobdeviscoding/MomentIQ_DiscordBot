@@ -9,6 +9,69 @@ from tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
 from tiktok.commons import prepare_creator_auth_link, get_success_html, get_failure_html, get_success_html_with_code
+import requests
+
+
+# ScriptSage webhook URLs for different environments
+SCRIPTSAGE_WEBHOOK_URLS = {
+    "ScriptSage-Prod": "https://content.bemomentiq.com/api/webhook/creator-auth",
+    "ScriptSage-Staging": "https://content-staging.bemomentiq.com/api/webhook/creator-auth",
+    "ScriptSage-Dev": "https://content-dev.bemomentiq.com/api/webhook/creator-auth",
+}
+
+
+def send_creator_webhook_to_scriptsage(creator, environment: str) -> bool:
+    """
+    Send creator auth data to ScriptSage webhook.
+
+    Args:
+        creator: TTCreator instance with auth data
+        environment: One of "ScriptSage-Prod", "ScriptSage-Staging", "ScriptSage-Dev"
+
+    Returns:
+        bool: True if webhook succeeded, False otherwise
+    """
+    webhook_url = SCRIPTSAGE_WEBHOOK_URLS.get(environment)
+    if not webhook_url:
+        logger.warning(f"⚠️ No webhook URL configured for environment: {environment}")
+        return False
+
+    try:
+        payload = {
+            "creator_user_id": creator.creator_user_id,
+            "username": creator.username,
+            "display_name": creator.display_name,
+            "access_token": creator.access_token,
+            "refresh_token": creator.refresh_token,
+            "access_expiry_time": creator.access_expiry_time.isoformat() if creator.access_expiry_time else None,
+            "refresh_expiry_time": creator.refresh_expiry_time.isoformat() if creator.refresh_expiry_time else None,
+            "region": creator.region,
+            "source": "momentiq_discord_bot",
+            "environment": environment,
+        }
+
+        logger.info(f"📤 Sending creator webhook to ScriptSage ({environment}): {creator.username}")
+
+        response = requests.post(
+            webhook_url,
+            json=payload,
+            headers={"Content-Type": "application/json"},
+            timeout=10
+        )
+
+        if response.status_code == 200:
+            logger.info(f"✅ ScriptSage webhook succeeded for {creator.username}")
+            return True
+        else:
+            logger.error(f"❌ ScriptSage webhook failed: {response.status_code} - {response.text}")
+            return False
+
+    except requests.RequestException as e:
+        logger.error(f"❌ ScriptSage webhook request failed: {str(e)}")
+        return False
+    except Exception as e:
+        logger.error(f"❌ ScriptSage webhook error: {str(e)}")
+        return False
 
 
 class TiktokAuthHandler(ResponseMixin):
@@ -123,6 +186,14 @@ class TiktokAuthHandler(ResponseMixin):
 
             logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
 
+            # 📤 Send webhook to ALL ScriptSage environments (sync creator to their databases)
+            for env in SCRIPTSAGE_WEBHOOK_URLS.keys():
+                try:
+                    send_creator_webhook_to_scriptsage(creator, env)
+                except Exception as webhook_err:
+                    logger.error(f"⚠️ Webhook to {env} failed: {webhook_err}")
+                    # Don't fail auth due to webhook error
+
             # Handle referral tracking
             if auth_session.referrer_creator_user_id:
                 try:
@@ -201,10 +272,26 @@ class TiktokAuthHandler(ResponseMixin):
 
     def _handle_discord_id_auth(self, code, discord_id):
         """Handle legacy authorization using Discord ID as state."""
+        from tiktok.models import TTCreator
+
         try:
             user = UserService().get_create_user(discord_id)
             response = self.creator_api.exchange_code_for_token(code)
             CreatorAuthService().update_or_create_auth_info(response, user, discord_id)
+
+            # 📤 Send webhook to ALL ScriptSage environments (sync creator to their databases)
+            try:
+                creator = TTCreator.objects.filter(discord_id=user).first()
+                if creator:
+                    for env in SCRIPTSAGE_WEBHOOK_URLS.keys():
+                        try:
+                            send_creator_webhook_to_scriptsage(creator, env)
+                        except Exception as webhook_err:
+                            logger.error(f"⚠️ Webhook to {env} failed: {webhook_err}")
+            except Exception as webhook_err:
+                logger.error(f"⚠️ Webhook sync failed: {webhook_err}")
+                # Don't fail auth due to webhook error
+
             html_content = get_success_html()
         except ValidationError as err:
             print("Validation error: {}".format(err))
