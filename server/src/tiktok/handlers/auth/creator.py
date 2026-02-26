@@ -12,11 +12,11 @@ from tiktok.commons import prepare_creator_auth_link, get_success_html, get_fail
 import requests
 
 
-# ScriptSage webhook URLs for different environments
+# ScriptSage webhook URLs for different environments (backend APIs)
 SCRIPTSAGE_WEBHOOK_URLS = {
-    "ScriptSage-Prod": "https://content.bemomentiq.com/api/webhook/creator-auth",
-    "ScriptSage-Staging": "https://content-staging.bemomentiq.com/api/webhook/creator-auth",
-    "ScriptSage-Dev": "https://content-dev.bemomentiq.com/api/webhook/creator-auth",
+    "ScriptSage-Prod": "https://content-api.bemomentiq.com/api/webhook/creator-auth",
+    "ScriptSage-Staging": "https://content-staging-api.bemomentiq.com/api/webhook/creator-auth",
+    "ScriptSage-Dev": "https://content-dev-api.bemomentiq.com/api/webhook/creator-auth",
 }
 
 
@@ -88,11 +88,20 @@ class TiktokAuthHandler(ResponseMixin):
         Query params:
         - platform: Platform where user is coming from (discord, telegram, web, other)
         - ref: Referrer's creator_user_id for referral tracking
+        - state: Optional custom state (e.g., "ScriptSage-Prod") - if provided, skips session creation
         """
         from tiktok.models import AuthSession, TTCreator
 
         platform = request.query_params.get("platform", "other")
         referrer_id = request.query_params.get("ref")  # Referrer's creator_user_id
+        custom_state = request.query_params.get("state")  # Custom state for external apps
+
+        # If custom state is provided (e.g., ScriptSage-Prod), use it directly
+        # This allows external apps to use their own state without creating an auth session
+        if custom_state:
+            logger.info(f"🔀 Using custom state for external app: {custom_state}")
+            auth_url = f"{settings.CREATOR_AUTH_WITH_APP_URL}?app_key={settings.APP_KEY}&state={custom_state}"
+            return HttpResponseRedirect(auth_url)
 
         # Validate referrer if provided
         referrer_creator_user_id = None
