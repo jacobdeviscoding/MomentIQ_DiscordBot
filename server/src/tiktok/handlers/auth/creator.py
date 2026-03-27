@@ -176,9 +176,19 @@ class TiktokAuthHandler(ResponseMixin):
             logger.info(f"✅ Using code-based auth flow for code: {state}")
             return self._handle_code_based_auth(code, auth_session)
         else:
-            # State is a discord ID - handle legacy auth
-            logger.info(f"ℹ️ Using legacy auth flow (state={state} is not a valid auth code)")
-            return self._handle_discord_id_auth(code, state)
+            # Check if state looks like a Discord ID (numeric, 17-20 digits)
+            if state and state.isdigit() and 17 <= len(state) <= 20:
+                # Legacy flow: Handle Discord ID as state
+                logger.info(f"ℹ️ Using legacy auth flow (state={state} is a Discord ID)")
+                return self._handle_discord_id_auth(code, state)
+            else:
+                # Truly invalid - return error response (never redirect to frontend)
+                logger.error(f"❌ Invalid state in callback: {state}")
+                return Response(
+                    success=False,
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    errors="Invalid or expired session.",
+                )
 
     def _handle_code_based_auth(self, code, auth_session):
         """Handle authorization using 5-digit code."""
