@@ -130,6 +130,9 @@ class TiktokAuthHandler(ResponseMixin):
         code = request.query_params.get("code")
         state = request.query_params.get("state")
 
+        # DEBUG: Log entry point with all details
+        logger.info(f"🔍 CALLBACK ENTRY: code={'present' if code else 'missing'}({len(code) if code else 0}), state={state}, full_path={request.get_full_path()}")
+
         # 🔀 External app routing: Route ScriptSage requests to their respective environments
         # This allows multiple apps to share the same TikTok OAuth redirect URL
         scriptsage_routes = {
@@ -142,6 +145,8 @@ class TiktokAuthHandler(ResponseMixin):
             redirect_url = f"{external_callback_url}?code={code}&state={state}"
             logger.info(f"🔀 Routing to external app ({state}): {redirect_url}")
             return HttpResponseRedirect(redirect_url)
+        else:
+            logger.info(f"🔍 State '{state}' not in scriptsage_routes")
 
         if not state and code:
             # If state is not provided, we cannot proceed with the Seller authentication
@@ -177,6 +182,9 @@ class TiktokAuthHandler(ResponseMixin):
             return self._handle_code_based_auth(code, auth_session)
         else:
             # Check if state looks like a Discord ID (numeric, 17-20 digits)
+            state_is_numeric = state and state.isdigit()
+            state_len = len(state) if state else 0
+            logger.info(f"🔍 No auth session. state_is_numeric={state_is_numeric}, state_len={state_len}")
             if state and state.isdigit() and 17 <= len(state) <= 20:
                 # Legacy flow: Handle Discord ID as state
                 logger.info(f"ℹ️ Using legacy auth flow (state={state} is a Discord ID)")
@@ -293,10 +301,15 @@ class TiktokAuthHandler(ResponseMixin):
         """Handle legacy authorization using Discord ID as state."""
         from tiktok.models import TTCreator
 
+        logger.info(f"🔍 ENTER _handle_discord_id_auth: discord_id={discord_id}, code_len={len(code) if code else 0}")
+
         try:
             user = UserService().get_create_user(discord_id)
+            logger.info(f"🔍 Created/got user: {user}")
             response = self.creator_api.exchange_code_for_token(code)
+            logger.info(f"🔍 Token exchange response keys: {list(response.keys()) if response else 'None'}")
             CreatorAuthService().update_or_create_auth_info(response, user, discord_id)
+            logger.info(f"🔍 Auth info updated for user: {user}")
 
             # 📤 Send webhook to ALL ScriptSage environments (sync creator to their databases)
             try:
@@ -312,13 +325,16 @@ class TiktokAuthHandler(ResponseMixin):
                 # Don't fail auth due to webhook error
 
             html_content = get_success_html()
+            logger.info(f"🔍 SUCCESS: Returning success HTML")
         except ValidationError as err:
-            print("Validation error: {}".format(err))
+            logger.error(f"❌ Validation error in _handle_discord_id_auth: {err}")
             error_msg = "This shop is already associated with another user"
             html_content = get_failure_html(error_msg)
         except Exception as err:
-            print("Exception: {}".format(err))
-            error_msg = "An error occurred"
+            logger.error(f"❌ Exception in _handle_discord_id_auth: {type(err).__name__}: {err}")
+            import traceback
+            logger.error(f"❌ Traceback: {traceback.format_exc()}")
+            error_msg = f"An error occurred: {str(err)}"
             html_content = get_failure_html(error_msg)
         return HttpResponse(html_content, content_type="text/html")
 
