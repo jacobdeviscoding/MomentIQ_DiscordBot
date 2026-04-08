@@ -148,6 +148,15 @@ class TiktokAuthHandler(ResponseMixin):
         else:
             logger.info(f"🔍 State '{state}' not in scriptsage_routes")
 
+        # 🔀 Platform V2 routing: Route Platform V2 requests using state prefix matching
+        # State format: platform-v2::eyJ1c2VyX2lkIjoi... (signed HMAC payload after ::)
+        PLATFORM_V2_CALLBACK_URL = "https://api-platform-v2.bemomentiq.com/api/integrations/tiktok/callback/"
+        if state and state.startswith("platform-v2::"):
+            redirect_url = f"{PLATFORM_V2_CALLBACK_URL}?code={code}&state={state}"
+            return HttpResponseRedirect(redirect_url)
+        else:
+            logger.info(f"🔍 State '{state}' does not match platform-v2:: prefix")
+
         if not state and code:
             # If state is not provided, we cannot proceed with the Seller authentication
             response = self.creator_api.exchange_code_for_token(code)
