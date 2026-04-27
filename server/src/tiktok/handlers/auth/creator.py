@@ -9,69 +9,6 @@ from tiktok.services.user import UserService
 from core.logger import logger
 from core.responses import Response
 from tiktok.commons import prepare_creator_auth_link, get_success_html, get_failure_html, get_success_html_with_code
-import requests
-
-
-# ScriptSage webhook URLs for different environments (backend APIs)
-SCRIPTSAGE_WEBHOOK_URLS = {
-    "ScriptSage-Prod": "https://content-api.bemomentiq.com/api/webhook/creator-auth",
-    "ScriptSage-Staging": "https://content-staging-api.bemomentiq.com/api/webhook/creator-auth",
-    "ScriptSage-Dev": "https://content-dev-api.bemomentiq.com/api/webhook/creator-auth",
-}
-
-
-def send_creator_webhook_to_scriptsage(creator, environment: str) -> bool:
-    """
-    Send creator auth data to ScriptSage webhook.
-
-    Args:
-        creator: TTCreator instance with auth data
-        environment: One of "ScriptSage-Prod", "ScriptSage-Staging", "ScriptSage-Dev"
-
-    Returns:
-        bool: True if webhook succeeded, False otherwise
-    """
-    webhook_url = SCRIPTSAGE_WEBHOOK_URLS.get(environment)
-    if not webhook_url:
-        logger.warning(f"⚠️ No webhook URL configured for environment: {environment}")
-        return False
-
-    try:
-        payload = {
-            "creator_user_id": creator.creator_user_id,
-            "username": creator.username,
-            "display_name": creator.display_name,
-            "access_token": creator.access_token,
-            "refresh_token": creator.refresh_token,
-            "access_expiry_time": creator.access_expiry_time.isoformat() if creator.access_expiry_time else None,
-            "refresh_expiry_time": creator.refresh_expiry_time.isoformat() if creator.refresh_expiry_time else None,
-            "region": creator.region,
-            "source": "momentiq_discord_bot",
-            "environment": environment,
-        }
-
-        logger.info(f"📤 Sending creator webhook to ScriptSage ({environment}): {creator.username}")
-
-        response = requests.post(
-            webhook_url,
-            json=payload,
-            headers={"Content-Type": "application/json"},
-            timeout=10
-        )
-
-        if response.status_code == 200:
-            logger.info(f"✅ ScriptSage webhook succeeded for {creator.username}")
-            return True
-        else:
-            logger.error(f"❌ ScriptSage webhook failed: {response.status_code} - {response.text}")
-            return False
-
-    except requests.RequestException as e:
-        logger.error(f"❌ ScriptSage webhook request failed: {str(e)}")
-        return False
-    except Exception as e:
-        logger.error(f"❌ ScriptSage webhook error: {str(e)}")
-        return False
 
 
 class TiktokAuthHandler(ResponseMixin):
@@ -88,20 +25,11 @@ class TiktokAuthHandler(ResponseMixin):
         Query params:
         - platform: Platform where user is coming from (discord, telegram, web, other)
         - ref: Referrer's creator_user_id for referral tracking
-        - state: Optional custom state (e.g., "ScriptSage-Prod") - if provided, skips session creation
         """
         from tiktok.models import AuthSession, TTCreator
 
         platform = request.query_params.get("platform", "other")
         referrer_id = request.query_params.get("ref")  # Referrer's creator_user_id
-        custom_state = request.query_params.get("state")  # Custom state for external apps
-
-        # If custom state is provided (e.g., ScriptSage-Prod), use it directly
-        # This allows external apps to use their own state without creating an auth session
-        if custom_state:
-            logger.info(f"🔀 Using custom state for external app: {custom_state}")
-            auth_url = f"{settings.CREATOR_AUTH_WITH_APP_URL}?app_key={settings.APP_KEY}&state={custom_state}"
-            return HttpResponseRedirect(auth_url)
 
         # Validate referrer if provided
         referrer_creator_user_id = None
@@ -129,34 +57,6 @@ class TiktokAuthHandler(ResponseMixin):
     def tiktok_auth_callback(self, request):
         code = request.query_params.get("code")
         state = request.query_params.get("state")
-
-        # DEBUG: Log entry point with all details
-        logger.info(f"🔍 CALLBACK ENTRY: code={'present' if code else 'missing'}({len(code) if code else 0}), state={state}, full_path={request.get_full_path()}")
-
-        # 🔀 External app routing: Route ScriptSage requests to their respective environments
-        # This allows multiple apps to share the same TikTok OAuth redirect URL
-        scriptsage_routes = {
-            "ScriptSage-Prod": "https://content.bemomentiq.com/tiktok/callback",
-            "ScriptSage-Staging": "https://content-staging.bemomentiq.com/tiktok/callback",
-            "ScriptSage-Dev": "https://content-dev.bemomentiq.com/tiktok/callback",
-        }
-        if state in scriptsage_routes:
-            external_callback_url = scriptsage_routes[state]
-            redirect_url = f"{external_callback_url}?code={code}&state={state}"
-            logger.info(f"🔀 Routing to external app ({state}): {redirect_url}")
-            return HttpResponseRedirect(redirect_url)
-        else:
-            logger.info(f"🔍 State '{state}' not in scriptsage_routes")
-
-        # 🔀 Platform V2 routing: Route Platform V2 requests using state prefix matching
-        # State format: platform-v2::eyJ1c2VyX2lkIjoi... (signed HMAC payload after ::)
-        PLATFORM_V2_CALLBACK_URL = "https://api-platform-v2.bemomentiq.com/api/integrations/tiktok/callback/"
-        if state and state.startswith("platform-v2::"):
-            redirect_url = f"{PLATFORM_V2_CALLBACK_URL}?code={code}&state={state}"
-            return HttpResponseRedirect(redirect_url)
-        else:
-            logger.info(f"🔍 State '{state}' does not match platform-v2:: prefix")
-
         if not state and code:
             # If state is not provided, we cannot proceed with the Seller authentication
             response = self.creator_api.exchange_code_for_token(code)
@@ -190,22 +90,9 @@ class TiktokAuthHandler(ResponseMixin):
             logger.info(f"✅ Using code-based auth flow for code: {state}")
             return self._handle_code_based_auth(code, auth_session)
         else:
-            # Check if state looks like a Discord ID (numeric, 17-20 digits)
-            state_is_numeric = state and state.isdigit()
-            state_len = len(state) if state else 0
-            logger.info(f"🔍 No auth session. state_is_numeric={state_is_numeric}, state_len={state_len}")
-            if state and state.isdigit() and 17 <= len(state) <= 20:
-                # Legacy flow: Handle Discord ID as state
-                logger.info(f"ℹ️ Using legacy auth flow (state={state} is a Discord ID)")
-                return self._handle_discord_id_auth(code, state)
-            else:
-                # Truly invalid - return error response (never redirect to frontend)
-                logger.error(f"❌ Invalid state in callback: {state}")
-                return Response(
-                    success=False,
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    errors="Invalid or expired session.",
-                )
+            # State is a discord ID - handle legacy auth
+            logger.info(f"ℹ️ Using legacy auth flow (state={state} is not a valid auth code)")
+            return self._handle_discord_id_auth(code, state)
 
     def _handle_code_based_auth(self, code, auth_session):
         """Handle authorization using 5-digit code."""
@@ -221,14 +108,6 @@ class TiktokAuthHandler(ResponseMixin):
             auth_session.mark_as_used(creator=creator)
 
             logger.info(f"✅ Code-based auth successful: code={auth_session.code}, creator={creator.username}")
-
-            # 📤 Send webhook to ALL ScriptSage environments (sync creator to their databases)
-            for env in SCRIPTSAGE_WEBHOOK_URLS.keys():
-                try:
-                    send_creator_webhook_to_scriptsage(creator, env)
-                except Exception as webhook_err:
-                    logger.error(f"⚠️ Webhook to {env} failed: {webhook_err}")
-                    # Don't fail auth due to webhook error
 
             # Handle referral tracking
             if auth_session.referrer_creator_user_id:
@@ -308,42 +187,18 @@ class TiktokAuthHandler(ResponseMixin):
 
     def _handle_discord_id_auth(self, code, discord_id):
         """Handle legacy authorization using Discord ID as state."""
-        from tiktok.models import TTCreator
-
-        logger.info(f"🔍 ENTER _handle_discord_id_auth: discord_id={discord_id}, code_len={len(code) if code else 0}")
-
         try:
             user = UserService().get_create_user(discord_id)
-            logger.info(f"🔍 Created/got user: {user}")
             response = self.creator_api.exchange_code_for_token(code)
-            logger.info(f"🔍 Token exchange response keys: {list(response.keys()) if response else 'None'}")
             CreatorAuthService().update_or_create_auth_info(response, user, discord_id)
-            logger.info(f"🔍 Auth info updated for user: {user}")
-
-            # 📤 Send webhook to ALL ScriptSage environments (sync creator to their databases)
-            try:
-                creator = TTCreator.objects.filter(discord_id=user).first()
-                if creator:
-                    for env in SCRIPTSAGE_WEBHOOK_URLS.keys():
-                        try:
-                            send_creator_webhook_to_scriptsage(creator, env)
-                        except Exception as webhook_err:
-                            logger.error(f"⚠️ Webhook to {env} failed: {webhook_err}")
-            except Exception as webhook_err:
-                logger.error(f"⚠️ Webhook sync failed: {webhook_err}")
-                # Don't fail auth due to webhook error
-
             html_content = get_success_html()
-            logger.info(f"🔍 SUCCESS: Returning success HTML")
         except ValidationError as err:
-            logger.error(f"❌ Validation error in _handle_discord_id_auth: {err}")
+            print("Validation error: {}".format(err))
             error_msg = "This shop is already associated with another user"
             html_content = get_failure_html(error_msg)
         except Exception as err:
-            logger.error(f"❌ Exception in _handle_discord_id_auth: {type(err).__name__}: {err}")
-            import traceback
-            logger.error(f"❌ Traceback: {traceback.format_exc()}")
-            error_msg = f"An error occurred: {str(err)}"
+            print("Exception: {}".format(err))
+            error_msg = "An error occurred"
             html_content = get_failure_html(error_msg)
         return HttpResponse(html_content, content_type="text/html")
 
